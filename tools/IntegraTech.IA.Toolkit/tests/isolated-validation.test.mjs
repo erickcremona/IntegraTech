@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { validateIsolated as actualValidateIsolated } from '../scripts/lib/isolated-validation.mjs';
 import { symlinkCapability } from '../scripts/lib/host-capabilities.mjs';
+import { fileSymlinkTest } from './host-capability-fixture.mjs';
 const validateIsolated = options => actualValidateIsolated({...options,oracles:options.oracles ?? {root:options.repo,files:options.files}});
 const parentTap='TAP version 13\n# Subtest: registered\nok 1 - registered\n1..1\n# tests 1\n# suites 1\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 1\n';
 const leafTap=parentTap.replaceAll('registered','assertion').replace('# suites 1','# suites 0');
@@ -14,6 +15,13 @@ async function fixture(fn) { const repo = await mkdtemp(join(tmpdir(), 'isolatio
 async function withHostControl(fn) {
  return await fn();
 }
+test('host capability distinguishes file symlinks from directory junctions',()=>{
+ const capability=symlinkCapability();
+ assert.ok(['available','unavailable'].includes(capability.status));
+ assert.ok(['available','unavailable'].includes(capability.directory?.status));
+ assert.ok(['available','unavailable'].includes(capability.file?.status));
+ assert.equal(capability.status,capability.directory.status==='available'&&capability.file.status==='available'?'available':'unavailable');
+});
 test('rejects arbitrary command profiles without executing candidate', () => fixture(async repo => {
  const r = await validateIsolated({repo,files:{},profile:'sh -c true'}); assert.equal(r.status,'blocked'); assert.equal(r.reason_code,'unsupported_profile');
 }));
@@ -24,13 +32,10 @@ test('rejects inventory escapes, changed bytes and secrets', () => fixture(async
  const secret=['-----BEGIN', 'PRIVATE KEY-----'].join(' '); await writeFile(join(repo,'secret.test.mjs'),secret);
  assert.equal((await validateIsolated({repo,files:{'secret.test.mjs':digest(secret)},profile:'node-tests-v1'})).reason_code,'secret_detected');
 }));
-test('rejects symlinked inventory paths when the host can create directory junctions',t=>{
- const capability=symlinkCapability();if(capability.status==='unavailable')return t.skip(`${capability.reason_code} (${capability.error_code}); this host cannot execute the symlink security oracle.`);
- return fixture(async repo=>{
+fileSymlinkTest(test,'rejects symlinked inventory paths when the host can create file symlinks',()=>fixture(async repo=>{
   await writeFile(join(repo,'target.test.mjs'),'test');await symlink(join(repo,'target.test.mjs'),join(repo,'linked.test.mjs'));
   const r=await validateIsolated({repo,files:{'linked.test.mjs':digest('test')},profile:'node-tests-v1'});assert.equal(r.reason_code,'unsafe_inventory');
- });
-});
+}));
 test('preflights symlink-dependent frozen tests and reports a host capability block',()=>fixture(async repo=>{
  const source="import test from 'node:test'; import {symlinkSync} from 'node:fs'; test('junction security',()=>symlinkSync('outside','link'));";
  await writeFile(join(repo,'junction.test.mjs'),source);let spawned=false;

@@ -4,6 +4,8 @@
 
 `npm run verify` executa o baseline (somente no modelo), suíte do toolkit, consistência dos adaptadores, avaliações locais e padrões de segredos. Não compila nem cria produtos de exemplo e não exige runtime de produto. Os testes de criação e adoção usam decisões e fontes simuladas por fixtures explícitas; isso não comprova pesquisa de domínio real nem execução de modelos de IA. Requer Node.js; outros utilitários podem depender de recursos locais documentados. É o comando usado em `.github/workflows/validate.yml`.
 
+Os oráculos de segurança que exercitam junctions de diretório e symlinks de arquivo dependem das permissões efetivas do host. Um teste pulado por `symlink_unavailable` mantém `verify` bloqueado; o toolkit não converte a indisponibilidade em aprovação.
+
 O CI usa ações oficiais fixadas por SHA, conteúdo read-only, checkout sem persistir credenciais e nenhum secret de modelo. Não faz deploy nem chama modelos reais. Uma execução local não comprova que o workflow remoto passou; confira GitHub Actions.
 
 `npm run toolkit -- secret-scan` verifica padrões conhecidos nos arquivos rastreados do working tree e sinaliza artefatos sensíveis. Não revela o trecho encontrado. Arquivos binários são contabilizados como não examinados; não é um scanner completo de todos os tipos de segredo ou de histórico Git.

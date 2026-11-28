@@ -8,7 +8,7 @@ import { inspectSDDPlan } from '../scripts/lib/sdd-plan.mjs';
 import { architectureDigest, architectureContextHash, architectureTechnologyHash } from '../scripts/lib/architecture-decision.mjs';
 import { fullContext } from './domain-fixture.mjs';
 import { symlinkCapability } from '../scripts/lib/host-capabilities.mjs';
-const symlinkHost=symlinkCapability();
+const symlinkHost=symlinkCapability('directory');
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 function fixture(t) {

@@ -18,22 +18,47 @@ export function buildInvocation(provider, { workspace, schemaPath, outputPath, j
       '--output-format', 'json', '--json-schema', JSON.stringify(jsonSchema ?? loadSchema('review'))];
   return { command: provider, args, cwd: workspace, shell: false, outputPath: provider === 'codex' ? outputPath : undefined };
 }
-export function runProcess({ command, args, cwd, input = '', outputPath, timeoutMs = 120000 }) {
+export function runProcess({ command, args, cwd, input = '', outputPath, timeoutMs = 120000, platform = process.platform, spawnProcess = spawn }) {
   return new Promise(resolve => {
-    let child;
+    let child, killer, fallbackTimer, finalizeTimer;
     let stdout = '', stderr = '', timedOut = false, overflow = false, settled = false, stopping = false, receivedBytes = 0;
-    const finish = value => { if (!settled) { settled = true; clearTimeout(timer); resolve(value); } };
+    let terminationStatus = 'not_requested';
+    const finish = value => { if (!settled) { settled = true; clearTimeout(timer); clearTimeout(fallbackTimer); clearTimeout(finalizeTimer); resolve(value); } };
     const stop = () => {
       if (stopping) return;
       stopping = true;
-      if (process.platform === 'win32' && child?.pid) {
-        const killer = spawn('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { shell: false, windowsHide: true, stdio: 'ignore' });
-        killer.on('error', () => child.kill());
+      terminationStatus = 'unconfirmed';
+      finalizeTimer = setTimeout(() => {
+        if (settled) return;
+        clearTimeout(fallbackTimer);
+        if (child && child.exitCode === null && child.signalCode === null) child.kill();
+        killer?.kill();
+        child?.stdin?.destroy();
+        child?.stdout?.destroy();
+        child?.stderr?.destroy();
+        finish({ code: child?.exitCode ?? null, stdout, timedOut, overflow, termination_status: 'unconfirmed' });
+      }, 1500);
+      if (platform === 'win32' && child?.pid) {
+        let fallbackTriggered = false;
+        const fallback = () => {
+          if (fallbackTriggered) return;
+          fallbackTriggered = true;
+          clearTimeout(fallbackTimer);
+          if (child && child.exitCode === null && child.signalCode === null) child.kill();
+        };
+        // Kill the process tree first, but never leave the direct child alive if
+        // taskkill is unavailable, denied, or returns a nonzero exit code.
+        fallbackTimer = setTimeout(fallback, 1000);
+        try {
+          killer = spawnProcess('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { shell: false, windowsHide: true, stdio: 'ignore' });
+          killer.on('error', fallback);
+          killer.on('close', code => { if (code !== 0) fallback(); });
+        } catch { fallback(); }
       } else child?.kill('SIGKILL');
     };
     const timer = setTimeout(() => { timedOut = true; stop(); }, timeoutMs);
     try {
-      child = spawn(command, args, { cwd, shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+      child = spawnProcess(command, args, { cwd, shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
       child.on('error', error => finish({ code: null, error: error.code, stdout: '' }));
       child.stdin.on('error', () => {});
       child.stdout.setEncoding('utf8');
@@ -50,7 +75,7 @@ export function runProcess({ command, args, cwd, input = '', outputPath, timeout
           if (statSync(outputPath).size <= 2 * 1024 * 1024) stdout = readFileSync(outputPath, 'utf8'); else overflow = true;
         }
         // Raw stderr is intentionally not propagated to persisted reports.
-        finish({ code, stdout, timedOut, overflow });
+        finish({ code, stdout, timedOut, overflow, termination_status: terminationStatus });
       });
       child.stdin.end(input, 'utf8');
     } catch (error) { finish({ code: null, error: error.code ?? 'SPAWN_FAILED', stdout: '' }); }
