@@ -82,6 +82,10 @@ Para acompanhar um projeto aprovado, use `sdd-status`: ele calcula a fase atual 
 | Validação e revisão | Acompanha resultados e resolve decisões pendentes | Testes, pareceres vinculados à versão do código e análise de bloqueios |
 | Entrega e evolução | Revisa a entrega e informa mudanças | Resumo verificável, próximos passos, handoff e análise de impacto |
 
+Após a adoção, a fábrica, seus adaptadores e o manifesto local usam a identidade do produto adotado. A proveniência e os avisos de licença continuam registrados; a execução não depende da cópia do modelo.
+
+A avaliação arquitetural recomenda o menor perfil que atende aos sinais documentados. A adoção bloqueia perfis diferentes dessa recomendação até revisar os requisitos; ela registra arquitetura, mas não gera código ou estrutura da aplicação.
+
 ## Sistemas existentes
 
 O toolkit também pode manter um sistema já existente, preservando seu código na pasta original. Informe que deseja trabalhar em um legado e forneça o local quando solicitado. Cada sistema terá contexto, planos SDD, grafo e evidências em uma área de gestão separada dentro da instalação do toolkit. O vínculo não modifica o sistema; as alterações de manutenção são implementadas na origem após os gates aplicáveis. Sinais de interface sem perfil aprovado bloqueiam o candidato de manutenção; finalizar a coerência preserva a entrega quando apenas os metadados de encerramento mudam.

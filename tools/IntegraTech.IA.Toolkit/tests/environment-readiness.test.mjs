@@ -41,7 +41,7 @@ function fixture(provider = 'all') {
       mkdirSync(join(repo, '.cursor', 'skills', 'ponytail'), { recursive: true });
       mkdirSync(join(repo, '.cursor', 'agents'), { recursive: true });
       mkdirSync(join(repo, '.cursor', 'rules'), { recursive: true });
-      writeFileSync(join(repo, '.cursor', 'rules', 'integratech.mdc'), '# Cursor');
+      writeFileSync(join(repo, '.cursor', 'rules', 'demo.mdc'), '# Cursor');
       for (const skill of [role.skill, 'ponytail']) writeFileSync(join(repo, '.cursor', 'skills', skill, 'SKILL.md'), '# skill');
       writeFileSync(join(repo, '.cursor', 'agents', `${role.name}.md`), '# agent');
     }

@@ -2,6 +2,8 @@
 
 Após entender o produto e pesquisar as tecnologias, o CTO encaminha a avaliação a **architecture-analyst**. O agente recomenda o menor perfil que preserve os limites e atributos de qualidade encontrados, explicando alternativas, custos e riscos. Nenhuma arquitetura ou stack é predefinida pelo modelo.
 
+A decisão aceita deve usar o perfil retornado por `architecture-assess`. Um perfil maior ou menor que a recomendação bloqueia a criação/adoção até que os requisitos e sinais contextuais sejam revistos e a avaliação recomputada. Justificativa em texto livre não substitui evidência nos requisitos.
+
 | Perfil | Quando considerar |
 |---|---|
 | `simple-application` | Escopo pequeno, poucas regras e uma unidade de publicação |

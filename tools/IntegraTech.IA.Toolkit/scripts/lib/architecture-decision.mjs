@@ -38,8 +38,9 @@ export function inspectArchitectureDecision({repo,context,technologyDecision,dec
   const d=decision;
   if(!d||d.schema_version!==1||!['initial','evolution'].includes(d.mode)||!architectureProfiles.includes(d.profile))fail('decisão inválida');
   if(d.context_sha256!==architectureContextHash(context)||d.technology_sha256!==architectureTechnologyHash(technologyDecision))fail('contexto ou tecnologias alterados');
-  if(assessArchitecture({context,requirements:d.requirements,repo}).status==='needs_input')fail('avaliação necessita esclarecer perguntas pendentes');
-  if(d.profile==='distributed'&&assessArchitecture({context,requirements:d.requirements,repo}).recommended_profile!=='distributed')fail('distribuição exige necessidade e evidências operacionais');
+  const assessment=assessArchitecture({context,requirements:d.requirements,repo});
+  if(assessment.status==='needs_input')fail('avaliação necessita esclarecer perguntas pendentes');
+  if(d.profile!==assessment.recommended_profile)fail(`perfil ${d.profile} diverge do menor perfil recomendado pelo contexto (${assessment.recommended_profile}); revise os requisitos e seus sinais contextuais`);
   if(!d.layout||!text(d.layout.name)||!text(d.layout.stack)||!text(d.layout.presentation)||!list(d.rationale)||!list(d.validation_strategy)||!Array.isArray(d.alternatives)||!d.alternatives.length||d.alternatives.some(a=>!text(a.profile)||!text(a.reason)))fail('justificativas, alternativas e validação obrigatórias');
   if(!Array.isArray(d.research)||!d.research.length||d.research.some(r=>{try{const u=new URL(r.url);return u.protocol!=='https:'||u.username||u.password||!/^\d{4}-\d{2}-\d{2}$/.test(r.accessed_at)||!Number.isFinite(Date.parse(r.accessed_at))||Date.parse(r.accessed_at)>Date.now()||!text(r.findings);}catch{return true;}}))fail('pesquisa externa com URL, data e achados obrigatória');
   if(d.mode==='initial'&&d.migration!==null)fail('criação não aceita migração implícita');

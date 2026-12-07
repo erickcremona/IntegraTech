@@ -35,6 +35,7 @@ export async function diagnoseLocalSetup({ repo, nodeVersion = process.version, 
 
   const identity = readJson(join(root, 'project.json'));
   const projectName = typeof identity?.name === 'string' && /^[A-Za-z][A-Za-z0-9]{0,49}$/.test(identity.name) ? identity.name : null;
+  const projectSlug = typeof identity?.slug === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(identity.slug) ? identity.slug : projectName?.toLowerCase();
   const providerSelection = identity?.provider;
   const toolkit = projectName ? join(root, 'tools', `${projectName}.IA.Toolkit`) : null;
   const factory = toolkit && join(toolkit, 'fabrica');
@@ -59,7 +60,7 @@ export async function diagnoseLocalSetup({ repo, nodeVersion = process.version, 
       for (const role of roles) if (!existsSync(join(root, agentPaths[provider](role.name)))) missingAgents.push({ provider, agent: role.name, path: agentPaths[provider](role.name) });
       const entrypoints = provider === 'codex' ? ['AGENTS.md']
         : provider === 'claude' ? ['CLAUDE.md']
-          : ['AGENTS.md', '.cursor/rules/integratech.mdc'];
+          : ['AGENTS.md', `.cursor/rules/${projectSlug}.mdc`];
       for (const path of entrypoints) if (!existsSync(join(root, path))) missingEntrypoints.push({ provider, path });
     }
   }
@@ -79,7 +80,7 @@ export async function diagnoseLocalSetup({ repo, nodeVersion = process.version, 
   if (runtime.status === 'unsupported' || runtime.status === 'unknown') instructions.push('Instale Node.js 22 ou superior e reabra o terminal: https://nodejs.org/');
   if (tools.curl.status === 'missing') instructions.push('Instale curl pelo gerenciador de pacotes do seu sistema operacional ou use https://curl.se/download.html; pesquisa externa ficará bloqueada até então.');
   if (tools.curl.status === 'unverified') instructions.push('A inspeção do curl não pôde ser concluída; não presuma que está ausente. Repita o diagnóstico em um ambiente que permita executar o comando.');
-  if (missingCoreSkills.length) instructions.push(`Skill(s) do núcleo ausente(s): ${missingCoreSkills.join(', ')}. Restaure da cópia oficial do IntegraTech antes das tarefas que dependam dessa especialização.`);
+  if (missingCoreSkills.length) instructions.push(`Skill(s) do núcleo ausente(s): ${missingCoreSkills.join(', ')}. Restaure os arquivos ausentes do toolkit local antes das tarefas que dependam dessa especialização.`);
   if (missingSkills.length || missingAgents.length || missingEntrypoints.length) instructions.push(`Revise e simule a recuperação com: npm run toolkit -- install --provider ${providerSelection} --dry-run. Resolva qualquer conflito antes de executar sem --dry-run; personalizações são preservadas.`);
   if (configurationErrors.length) instructions.push('Confira project.json, o catálogo e a integridade da pasta tools/<Nome>.IA.Toolkit.');
   const status = runtime.status === 'ready' && adapterStatus === 'ready' && tools.curl.status === 'available' ? 'ready' : 'degraded';
@@ -98,7 +99,7 @@ export async function diagnoseLocalSetup({ repo, nodeVersion = process.version, 
     fallback: {
       missing_agent: 'O CTO pode executar diretamente com a skill canônica disponível.',
       missing_adapter_skill: 'Leia a skill correspondente em tools/<Nome>.IA.Toolkit/fabrica/skills e prossiga na sessão nativa.',
-      missing_core_skill: 'Use integratech-fabrica-autonoma e os registros/contexto disponíveis; continue trabalho independente e sinalize a limitação da especialização.',
+      missing_core_skill: 'Use a skill de governança disponível no toolkit local e os registros/contexto do projeto; continue trabalho independente e sinalize a limitação da especialização.',
       independent_work: ['discovery', 'manutenção que não dependa de pesquisa externa', 'tarefas não relacionadas à especialização ausente'],
       research_external: tools.curl.status === 'available' && runtime.status === 'ready' ? 'available' : 'blocked_until_prerequisite'
     },

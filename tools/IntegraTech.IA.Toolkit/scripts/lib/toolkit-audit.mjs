@@ -20,7 +20,10 @@ export function toolkitSourceFingerprint(repo) {
 }
 
 export function auditToolkit(repo, { provider, hostDependencies } = {}) {
-  const toolkit = join(repo, 'tools/IntegraTech.IA.Toolkit');
+  const identity = readJson(join(repo, 'project.json'));
+  if (typeof identity.name !== 'string' || !/^[A-Z][A-Za-z0-9]{0,49}$/.test(identity.name)
+    || /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i.test(identity.name)) throw new Error('nome de fábrica inválido em project.json');
+  const toolkit = join(repo, 'tools', `${identity.name}.IA.Toolkit`);
   const factory = join(toolkit, 'fabrica');
   const catalog = readJson(join(factory, 'team/catalog.yaml'));
   const roles = catalog.specialists;
