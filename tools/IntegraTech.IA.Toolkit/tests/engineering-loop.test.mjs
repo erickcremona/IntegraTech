@@ -8,19 +8,32 @@ import { fingerprint } from '../scripts/lib/candidate.mjs';
 import * as engineering from '../scripts/lib/engineering-loop.mjs';
 import {inventory,changes,owns} from '../scripts/lib/candidate.mjs';
 
-function fixture({ includeTest = true, architectureImpact = null } = {}) {
+function fixture({ includeTest = true, architectureImpact = null, documentation = false } = {}) {
   const repo = mkdtempSync(join(tmpdir(), 'engineering-loop-'));
   mkdirSync(join(repo, 'src')); mkdirSync(join(repo, 'references'));
   writeFileSync(join(repo, 'src/main.mjs'), 'export const value = 1;');
   if (includeTest) writeFileSync(join(repo, 'src/main.test.mjs'), "import test from 'node:test'; test('original assertion', () => {});");
+  if (documentation) { mkdirSync(join(repo, 'docs')); writeFileSync(join(repo, 'docs/guide.md'), 'Initial guide'); }
   writeFileSync(join(repo, 'references/project-state.json'), JSON.stringify({ scope_status: 'pending', plan_gate: 'pending' }));
   writeFileSync(join(repo, 'references/business-context.json'), '{}');
-  const delegation = { schema_version: 1, task_id: 'cycle', objective: 'Maintain test fixture', business_context: '', technical_context: '', scope: ['src'], out_of_scope: [], assigned_agent: 'platform-engineer', supporting_agents: [], required_inputs: [], expected_deliverables: ['code'], constraints: [], file_ownership: { read: ['.'], write: ['src'] }, risks: [], acceptance_criteria: ['tests pass'], validation_commands: [], evidence_required: [], deadline_or_priority: 'normal', human_gate: 'none', ...(architectureImpact?{sdd:{plan_sha256:'a'.repeat(64),task_id:'architecture-task',architecture_impact:architectureImpact}}:{}) };
+  const delegation = { schema_version: 1, task_id: 'cycle', objective: 'Maintain test fixture', business_context: '', technical_context: '', scope: documentation ? ['docs'] : ['src'], out_of_scope: [], assigned_agent: 'platform-engineer', supporting_agents: [], required_inputs: [], expected_deliverables: ['code'], constraints: [], file_ownership: { read: ['.'], write: documentation ? ['docs'] : ['src'] }, risks: [], acceptance_criteria: ['tests pass'], validation_commands: [], evidence_required: [], deadline_or_priority: 'normal', human_gate: 'none', ...(architectureImpact?{sdd:{plan_sha256:'a'.repeat(64),task_id:'architecture-task',architecture_impact:architectureImpact}}:{}) };
   startTask({ repo, delegation, phase: 'toolkit', provider: 'codex' });
   advanceTask({ repo, id: 'cycle', expectedRevision: 1, event: { type: 'gate_checked' } });
   advanceTask({ repo, id: 'cycle', expectedRevision: 2, event: { type: 'gate_checked' } });
   return { repo, id: 'cycle', expectedRevision: 3 };
 }
+test('documentation-only task validates the snapshot without code tests or external reviewers', async () => {
+  const f = fixture({ documentation: true });
+  try {
+    writeFileSync(join(f.repo, 'docs/guide.md'), 'Updated guide');
+    const accepted = engineering.acceptCandidate({ ...f, profile: 'node-tests-v1' });
+    assert.deepEqual(accepted.engineering.required_reviews, []);
+    const result = await engineering.validateCandidate({ ...f, expectedRevision: accepted.revision, validator: async () => { throw new Error('must not launch code tests'); } });
+    assert.equal(result.status, 'ready_for_delivery');
+    assert.equal(result.engineering.validation.execution_mode, 'not_applicable');
+    assert.equal(engineering.engineeringStatus(f).delivery_valid, true);
+  } finally { rmSync(f.repo, { recursive: true, force: true }); }
+});
 const observed = async () => ({ status: 'passed', isolation: 'unverified', execution_mode: 'host_controlled', checks: ['inventory', 'frozen_oracles', 'host_controls', 'node-tests-v1'].map(id => ({ id, code: 0 })), environment: { platform: 'synthetic-test', runtime: 'test' } });
 const reviewer = async ({ repo, task, files, candidate }) => {
   const path = join(repo, 'qa-artifacts', `${task.task_id}.json`);

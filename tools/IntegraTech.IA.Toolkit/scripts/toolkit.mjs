@@ -40,6 +40,8 @@ import { validateGraph, graphImpact } from './lib/traceability-graph.mjs';
 import { scanRepository } from './lib/secret-scan.mjs';
 import { acceptCandidate, validateCandidate, reviewCandidate, engineeringStatus, handoffTask } from './lib/engineering-loop.mjs';
 import { startTask, inspectTask, advanceTask, recoverTask } from './lib/task-loop.mjs';
+import { captureFeedback, listFeedback, exportFeedback, updateFeedback, importFeedback } from './lib/toolkit-feedback.mjs';
+import { diagnoseWindowsLaunchFailure } from './lib/windows-diagnostics.mjs';
 
 const help = `IntegraTech Toolkit — Node.js >=22
   help
@@ -114,6 +116,12 @@ const help = `IntegraTech Toolkit — Node.js >=22
   contract --kind ${contractKinds.join('|')} --file PATH
   dispatch --provider codex|claude --task PATH --files PATH --phase toolkit|discovery|design|business [--repo PATH] [--timeout 120000]
   resume --file PATH
+  feedback-add --file PATH [--repo PATH]
+  feedback-list [--repo PATH]
+  feedback-export [--repo PATH]
+  feedback-import --file PACOTE_SANITIZADO.json [--repo PATH]
+  feedback-triage --id ID --status triado|rejeitado|adiado|"promovido ao modelo" --file PATH [--repo PATH]
+  windows-diagnose --message "ERRO OBSERVADO"
 
 --project ID seleciona explicitamente um sistema anexado nos comandos de SDD, loop,
 especialista, coerência, grafo, interface, precheck e dispatch. --repo continua
@@ -159,6 +167,8 @@ export async function main(argv, services = {}) {
     contract: ['kind', 'file'], dispatch: ['provider', 'task', 'files', 'phase', 'repo', 'timeout'], resume: ['file'],
     'loop-handoff': ['id', 'revision', 'provider', 'repo'], 'loop-candidate': ['id', 'revision', 'profile', 'repo'], 'loop-validate': ['id', 'revision', 'repo'], 'loop-review': ['id', 'revision', 'files', 'repo'],
     'loop-start': ['task', 'phase', 'provider', 'repo'], 'loop-status': ['id', 'repo'],
+    'feedback-add':['repo','file'],'feedback-list':['repo'],'feedback-export':['repo'],'feedback-import':['repo','file'], 'feedback-triage':['repo','id','status','file'],
+    'windows-diagnose':['message'],
     'loop-advance': ['id', 'revision', 'event', 'repo'], 'loop-recover': ['id', 'repo']
   };
   Object.assign(allowed,{'system-design-assess':['context-file','specification-file'],'architecture-assess':['repo','context-file','requirements-file'],'architecture-check':['repo','context-file','technology-file','decision-file'],'architecture-hash':['decision-file'],'architecture-status':['repo'],'architecture-baseline':['repo'],'architecture-complete':['repo']});
@@ -223,6 +233,12 @@ export async function main(argv, services = {}) {
     case 'release-check':return checkRelease({repo:resolve(options.repo??repoRoot),id:options.id,stage:options.stage});
     case 'release-deploy':return deployRelease({repo:resolve(options.repo??repoRoot),id:options.id,stage:options.stage,approvalFile:options['approval-file'],dryRun:options['dry-run']??false});
     case 'help': return help;
+    case 'feedback-add': return captureFeedback({repo:resolve(options.repo??repoRoot),record:read(options.file)});
+    case 'feedback-list': return listFeedback({repo:resolve(options.repo??repoRoot)});
+    case 'feedback-export': return exportFeedback({repo:resolve(options.repo??repoRoot)});
+    case 'feedback-import': return importFeedback({repo:resolve(options.repo??repoRoot),package:read(options.file)});
+    case 'windows-diagnose': return diagnoseWindowsLaunchFailure(options.message);
+    case 'feedback-triage': return updateFeedback({repo:resolve(options.repo??repoRoot),id:options.id,status:options.status,...read(options.file)});
     case 'doctor': {
       const local = await diagnoseLocalSetup({ repo: resolve(options.repo ?? repoRoot), runner: services.environmentRunner });
       return options.quick ? local : { ...local, provider_clis: await diagnoseProviders() };

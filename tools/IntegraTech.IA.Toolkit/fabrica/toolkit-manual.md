@@ -4,6 +4,10 @@ Núcleo comum para Codex, Claude Code e Cursor. [Uso no Cursor](../../docs/inici
 
 [Orientação ao usuário e fluxo completo](../../docs/inicio/fluxo-toolkit.md). Este manual detalha a operação direta; o README principal apresenta o uso pela conversa. Mudanças de comportamento devem atualizar ambos, os guias afetados e o mapa mental quando o fluxo mudar.
 
+Papéis, rotas e comandos em relatórios são inventário de capacidade, não requisitos para toda adoção. Use gates conforme tipo e risco; segurança permanece obrigatória quando os controles aplicáveis são afetados. Em tarefas somente documentais, o loop confere inventário/snapshot sem aguardar testes de código. Para registrar observações de adoção, use a rota `adoption-feedback`; veja o guia local `references/toolkit-feedback.md` e o processo do modelo [triagem](../../../docs/inicio/triagem-feedback-adocao.md).
+
+No Windows, primeiro diferencie bloqueio de `npm.ps1` por Execution Policy de `EPERM`/`Access is denied` ao iniciar processos no host. Sem administrador, tente `node .\\node_modules\\npm\\bin\\npm-cli.js ...` ou `npm.cmd ...` quando disponíveis. Se Node direto também falhar, registre a restrição de host; não desative políticas nem eleve privilégios como primeira recuperação.
+
 ## Uso a partir da raiz
 
 Adoção na cópia atual: `onboarding` identifica somente os dados ausentes; `adopt-project --name Nome --context-file PATH --technology-file DECISAO --dry-run` simula e o mesmo comando sem --dry-run aplica a identidade e o contexto, preservando a pasta raiz e o Git. Consulte [adoção guiada](../../docs/inicio/adotar-projeto.md). A operação exige baseline sem conflitos e bloqueia remotos canônicos. `restore-adoption --journal PATH` ou o recover.mjs do backup permite recuperação protegida por hashes.

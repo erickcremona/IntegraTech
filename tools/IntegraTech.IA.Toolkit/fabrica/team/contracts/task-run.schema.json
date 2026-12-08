@@ -505,7 +505,7 @@
         },
         "required_reviews": {
           "type": "array",
-          "minItems": 2,
+          "minItems": 0,
           "maxItems": 5,
           "items": {
             "type": "string",
@@ -608,6 +608,10 @@
           ],
           "additionalProperties": false,
           "properties": {
+            "validation_kind": {
+              "type": "string",
+              "enum": ["documentation_snapshot"]
+            },
             "status": {
               "type": "string",
               "enum": [
@@ -624,14 +628,16 @@
               "type": "string",
               "enum": [
                 "verified",
-                "unverified"
+                "unverified",
+                "not_applicable"
               ]
             },
             "execution_mode": {
               "type": "string",
               "enum": [
                 "host_controlled",
-                "unknown"
+                "unknown",
+                "not_applicable"
               ]
             },
             "checks": {

@@ -76,6 +76,8 @@ export function prepareProject({ name, provider = 'both', source = sourceRoot, c
   files.set('references/technology-approval.md', evidence);
   files.set('references/technology-decision.json', JSON.stringify(decision, null, 2) + '\n');
   files.set('references/business-context.json', JSON.stringify(initialContext, null, 2) + '\n');
+  files.set('references/toolkit-feedback.jsonl', '');
+  files.set('references/toolkit-feedback.md', '# Feedback da adoção\n\nEste registro é local ao projeto e append-only. Use feedback-add com um arquivo JSON durante onboarding, adoção, planejamento ou retomada; a captura não interrompe o trabalho. Campos: id opcional, stage, description, evidence, project_impact, classification (modelo/ambiente/produto/inconclusivo), suggested_improvement e os campos opcionais sanitized_description, sanitized_evidence, sanitized_impact e sanitized_improvement. No encerramento, use feedback-list e feedback-export para gerar pacote sanitizado. Revise o pacote e inclua apenas descrição, evidência e impacto técnicos mínimos sem dados privados; nunca exporte código, manuscritos, credenciais ou contexto do produto. Solicite consolidação no IntegraTech. Decisões são anexadas sem apagar entradas antigas; rejeições e adiamentos exigem motivo, e promoção exige alteração do modelo existente e validação registrada.\n');
   for (const [path, text] of specialistFiles({ name, provider, context, preparation })) files.set(path, text);
   for (const [path, text] of interfaceFiles({ name, provider, context, decision })) files.set(path, text);
   const finalState = {

@@ -11,11 +11,32 @@ test('CLI: erro de contexto não inclui seu conteúdo no diagnóstico', async ()
   writeFileSync(file, '{"problem": "conteudo-privado"');
   await assert.rejects(main(['adopt-project', '--name', 'Projeto', '--context-file', file]), error => !error.message.includes('conteudo-privado') && error.message.includes('contexto inicial'));
 });
+
+test('CLI captura feedback local sem bloquear e exporta somente campos sanitizados', async t => {
+  const repo = mkdtempSync(join(tmpdir(), 'feedback-cli-')); t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const input = join(repo, 'input.json');
+  writeFileSync(input, JSON.stringify({ id: 'TF-cli-0000001', stage: 'onboarding', description: 'observação privada', evidence: { excerpt: 'privado' }, classification: 'ambiente', sanitized_description: 'Node funciona, launcher PowerShell é bloqueado.' }));
+  assert.equal((await main(['feedback-add', '--repo', repo, '--file', input])).status, 'capturado');
+  const output = await main(['feedback-export', '--repo', repo]);
+  assert.equal(output.records[0].technical_description, 'Node funciona, launcher PowerShell é bloqueado.');
+  assert.equal(JSON.stringify(output).includes('observação privada'), false);
+  assert.ok((await main(['feedback-list', '--repo', repo])).records.length === 1);
+});
 test('CLI: rejeita opção desconhecida, duplicada, fase e provedor inválidos', async () => {
   for (const args of [['precheck', '--phase', 'unknown'], ['install', '--provider', 'unknown'], ['help', '--secret', 'x'], ['route', '--category', 'qa', '--category', 'worker'], ['dispatch', '--provider']])
     await assert.rejects(main(args));
   assert.equal((await main(['route', '--category', 'qa'])).name, 'qa-engineer');
   assert.ok((await main(['help'])).includes('resume'));
+});
+
+test('Windows diagnostic separates npm.ps1 policy from AppContainer/process permission failures', async () => {
+  const policy = await main(['windows-diagnose', '--message', 'npm.ps1 cannot be loaded because running scripts is disabled by Execution Policy']);
+  assert.equal(policy.cause, 'powershell_execution_policy');
+  assert.equal(policy.administrator_required, false);
+  assert.ok(policy.recovery.some(item => item.startsWith('npm.cmd')));
+  const host = await main(['windows-diagnose', '--message', 'spawn node EPERM: operation not permitted in AppContainer']);
+  assert.equal(host.cause, 'host_process_or_filesystem_restriction');
+  assert.notEqual(host.cause, policy.cause);
 });
 
 test('CLI install reports a managed-file conflict without exposing file contents', t => {

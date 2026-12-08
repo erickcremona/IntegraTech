@@ -16,8 +16,12 @@ import { evaluateUxGate } from './ux-gate.mjs';
 
 const limits = Object.freeze({ attempts: 3, corrections: 2, active_ms: 600000 });
 const profiles = ['node-tests-v1', 'dotnet-offline-v1'];
-const baseReviewTypes = Object.freeze(['code', 'security']);
+const executableChange = changed => changed.some(path => /\.(?:[cm]?[jt]sx?|[cm]?[jt]s|cs|py|go|rs|java|kt|kts|swift|rb|php|sh|ps1|sql|yml|yaml|toml|xml|json)$/i.test(path));
+const documentationOnly = changed => changed.length > 0 && changed.every(path => /\.(?:md|mdx|txt|rst|adoc)$/i.test(path));
 function requiredReviewTypes(repo,state,changed){
+ const codeChanges=executableChange(changed);
+ const securityPaths=changed.some(path=>/(?:^|\/)(?:security|auth|authorization|crypto|secrets?|privacy|governance|policy|risk)(?:\/|\.)|(?:package-lock|pnpm-lock|yarn\.lock|Directory\.Packages\.props)/i.test(path));
+ const baseReviews=[...(codeChanges?['code']:[]),...(codeChanges||securityPaths?['security']:[])];
  const architectureImpact=state.delegation.sdd?.architecture_impact;
  const architectureReviews=[];
  if(architectureImpact){
@@ -43,14 +47,14 @@ function requiredReviewTypes(repo,state,changed){
   }
 
   if(state.assigned_agent==='ui-engineer')throw new Error('agente UI exige especialização aprovada');
-  return [...baseReviewTypes,...architectureReviews];
+  return [...baseReviews,...architectureReviews];
  }
  const meta=inspectInterface(repo);
  const changedUI=state.assigned_agent==='ui-engineer'||changed.some(path=>owns(meta.selection.source_roots,path));
  if(impact?.classification==='not_applicable'&&changedUI)throw new Error('impacto UX marcado como não aplicável diverge das alterações de interface');
  const affectsUI=changedUI||['direct','indirect'].includes(impact?.classification);
  if(affectsUI)inspectDesign(repo);
- return affectsUI?[...baseReviewTypes,...architectureReviews,'ux_accessibility']:[...baseReviewTypes,...architectureReviews];
+ return affectsUI?[...baseReviews,...architectureReviews,'ux_accessibility']:[...baseReviews,...architectureReviews];
 }
 function gate(repo, state) {
   validateContract('delegation', state.delegation);
@@ -123,6 +127,8 @@ function uiValidationChecks(repo,state){
  return meta.selection.platform==='web'?['ui_build','ui_browser','ui_accessibility']:['ui_build','ui_native'];
 }
 function validValidation(value, profile, extraChecks=[]) {
+  if (value?.status === 'passed' && value.execution_mode === 'not_applicable' && value.isolation === 'not_applicable')
+    return value.validation_kind === 'documentation_snapshot' && value.checks?.some(check => check.id === 'inventory' && check.code === 0);
   return value?.status === 'passed' && value.execution_mode === 'host_controlled' && value.isolation === 'unverified'
     && Array.isArray(value.checks) && value.checks.length > 0 && value.checks.every(check => check.code === 0)
     && ['inventory', 'frozen_oracles', 'host_controls', profile,...extraChecks].every(id => value.checks.some(check => check.id === id && check.code === 0))
@@ -131,6 +137,7 @@ function validValidation(value, profile, extraChecks=[]) {
 function sanitizeValidation(result, profile, extraChecks=[]) {
   const status = validValidation(result, profile, extraChecks) ? 'passed' : result?.status === 'failed' && result.execution_mode === 'host_controlled' ? 'failed' : 'blocked';
   const checks = Array.isArray(result?.checks) ? result.checks.slice(0, 50).map(item => ({ id: /^[a-z0-9_-]{1,80}$/.test(item.id) ? item.id : 'criterion', code: Number.isInteger(item.code) ? item.code : null })) : [];
+  if (result?.validation_kind === 'documentation_snapshot' && status === 'passed') return { status, validation_kind: result.validation_kind, test_files: [], reason_code: 'documentation_snapshot_current', isolation: 'not_applicable', execution_mode: 'not_applicable', checks, environment: { platform: process.platform, runtime: process.version } };
   return { status, test_files:Array.isArray(result?.test_files)?result.test_files.filter(item=>typeof item.path==='string'&&typeof item.sha256==='string').slice(0,2048):[], reason_code: typeof result?.reason_code === 'string' && /^[a-z0-9_]{1,100}$/.test(result.reason_code) ? result.reason_code : status === 'blocked' ? 'validation_unavailable_or_candidate_changed' : 'criteria_observed', isolation: 'unverified', execution_mode: result?.execution_mode === 'host_controlled' ? 'host_controlled' : 'unknown', checks,
     environment: { platform: typeof result?.environment?.platform === 'string' && /^[a-zA-Z0-9._-]{1,100}$/.test(result.environment.platform) ? result.environment.platform : 'unknown', runtime: typeof result?.environment?.runtime === 'string' && /^[a-zA-Z0-9._-]{1,100}$/.test(result.environment.runtime) ? result.environment.runtime : 'unknown' } };
 }
@@ -150,8 +157,12 @@ export async function validateCandidate({ repo, id, expectedRevision, validator 
     const started = performance.now();
     let observed;
     try {
+      if (documentationOnly(state.engineering.changed_files)) {
+        observed = { status: 'passed', validation_kind: 'documentation_snapshot', execution_mode: 'not_applicable', isolation: 'not_applicable', checks: [{ id: 'inventory', code: 0 }], environment: { platform: process.platform, runtime: process.version } };
+      } else {
       const files = Object.fromEntries(state.engineering.files.filter(item => owns([...state.ownership.read, ...state.ownership.write], item.path)).map(item => [item.path, item.sha256]));
       observed = await validator({ repo:sourceRoot(repo), files, profile: state.engineering.profile, timeoutMs, requestedTests:state.delegation.sdd?state.delegation.evidence_required:[], oracles: { root: contained(taskPaths(repo, id).dir, 'oracles'), files: Object.fromEntries((state.oracle_files ?? []).map(item => [item.path, item.sha256])) } });
+      }
       gate(repo, state);
       if (!current(repo, state) || !inspectTask({ repo, id }).snapshot_matches) observed = { status: 'blocked' };
     } catch { observed = { status: 'blocked' }; }
@@ -159,7 +170,7 @@ export async function validateCandidate({ repo, id, expectedRevision, validator 
     delete state.engineering.operation;
     const evidence = sanitizeValidation(observed, state.engineering.profile, extraChecks);
     state.engineering.validation = { ...evidence, candidate_sha256: state.engineering.candidate_sha256, oracle_sha256: fingerprint(state.oracle_files ?? []), profile_sha256: state.engineering.profile_sha256 };
-    state.status = evidence.status === 'passed' ? 'review_pending' : evidence.status === 'failed' ? 'correction_pending' : 'validation_blocked';
+    state.status = evidence.status === 'passed' ? state.engineering.required_reviews.length ? 'review_pending' : 'ready_for_delivery' : evidence.status === 'failed' ? 'correction_pending' : 'validation_blocked';
     return save(repo, state, 'validation_finished');
   } finally { release(); }
 }

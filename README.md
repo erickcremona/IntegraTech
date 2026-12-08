@@ -203,7 +203,7 @@ Este README é a entrada para o usuário. **Toda mudança no funcionamento ou fl
 
 Quem mantém o toolkit deve revisar o baseline dos arquivos controlados após atualizar a documentação, validar adaptadores, geração/adoção e executar os checks aplicáveis. Projetos existentes não são atualizados silenciosamente: preserve customizações e atualize sua documentação junto com o toolkit instalado.
 
-[Guia completo de uso](docs/inicio/fluxo-toolkit.md) · [Operação do toolkit](tools/IntegraTech.IA.Toolkit/README.md) · [Arquitetura](docs/arquitetura/base.md) · [Retomada](references/README.md).
+[Guia completo de uso](docs/inicio/fluxo-toolkit.md) · [Triagem do feedback de adoção](docs/inicio/triagem-feedback-adocao.md) · [Operação do toolkit](tools/IntegraTech.IA.Toolkit/README.md) · [Arquitetura](docs/arquitetura/base.md) · [Retomada](references/README.md).
 
 Documentos em `docs/superpowers` e `docs/validacao` registram a manutenção do modelo e são excluídos da geração. Avisos legais são preservados em `THIRD-PARTY-NOTICES.md`.
 

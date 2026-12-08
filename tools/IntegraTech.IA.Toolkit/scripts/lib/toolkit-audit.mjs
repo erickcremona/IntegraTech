@@ -78,6 +78,10 @@ Status: **${status}**
 
 Este relatório é gerado durante a criação/adoção e deve ser apresentado ao usuário antes de iniciar trabalho de produto. Ele inspeciona o inventário versionado desta cópia; não representa execução ao vivo de provedores, sistemas externos ou todos os cenários funcionais.
 
+## Capacidades inventariadas (não são gates de adoção)
+
+Papéis, skills, rotas, comandos, contratos e testes abaixo descrevem o que esta cópia contém. A lista não é um checklist de trabalho do produto: use somente os fluxos exigidos pelo contexto, tipo e risco da tarefa. Pré-requisitos bloqueadores e capacidades efetivamente verificadas aparecem em seções separadas.
+
 ## Cobertura inspecionada
 
 - Papéis especializados: ${roles.length}

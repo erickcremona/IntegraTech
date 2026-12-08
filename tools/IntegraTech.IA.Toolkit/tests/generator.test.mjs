@@ -40,6 +40,8 @@ test('gerador: materializa identidade e provedores independentes', async () => {
     const target = mkdtempSync(join(tmpdir(), 'model-generated-'));
     const result = createProject({ name, target, provider, presentation });
     assert.equal(result.status, 'created');
+    assert.ok(existsSync(join(target, 'references/toolkit-feedback.jsonl')));
+    assert.ok(readFileSync(join(target, 'references/toolkit-feedback.md'), 'utf8').includes('a captura não interrompe'));
     assert.equal(existsSync(join(target, `${name}.sln`)), false);
     assert.equal(Object.hasOwn(read(join(target, 'project.json')), 'presentation'), false);
     assert.equal(read(join(target, 'references/technology-decision.json')).options[0].presentation, presentation);

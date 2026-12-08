@@ -1,11 +1,15 @@
 # Retomada da fábrica
 
 1. Leia project.json, SOLUTION_CONTEXT.md, project-state.json e business-context.json.
+   `project-state.json`, o plano aprovado e as tarefas SDD são autoritativos. Trate README/handoff como resumo: confira seus hashes/links e compare fase, plano e próximo passo com `sdd-status`, `loop-status` e `project-state.json` antes de continuar. Se divergirem, sinalize o resumo como desatualizado e regenere apenas o resumo atual; preserve o histórico de execuções e IDs de tarefa.
 2. Sem contexto definido, use discovery e o guia docs/inicio/primeiro-projeto.md.
 3. Para desenho, valide o contexto em design. Para implementar, exija plano/aceite e precheck business.
    Antes de apresentar referências de capacidades como atuais, confira `capability-status`; após mudança de contexto, gere nova avaliação com `capability-report` e preserve a versão anterior.
 4. Para manter o toolkit, use toolkit. Essa fase não libera implementação de negócio.
 5. Ao alternar Codex/Claude Code/Cursor, confira handoff, arquivos e autorização atuais.
+6. Para feedback da adoção, consulte `references/toolkit-feedback.jsonl`; não sobrescreva eventos antigos. No fechamento, apresente oportunidades capturadas e ofereça exportação sanitizada.
+
+Mantenha este arquivo como orientação curta de retomada. Estado vivo vem de `references/project-state.json` e `sdd-status`; execução, tentativas e revisões ficam em `qa-artifacts/loops/<ID>/state.json`. Não copie o histórico detalhado para este resumo. Se o texto de retomada divergir do plano/estado, marque-o como desatualizado e atualize somente o resumo depois de conferir o próximo passo liberado.
 
 Novos projetos não herdam resultados, contexto, evidências ou aprovações do modelo. Integrações, persistência e autenticação só entram quando necessárias ao problema.
 

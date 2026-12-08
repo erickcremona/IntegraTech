@@ -129,6 +129,7 @@
     }
   ],
   "routes": {
+    "adoption-feedback": "platform-engineer",
     "discovery": "business-analyst",
     "worker": "application-engineer",
     "application": "application-engineer",
