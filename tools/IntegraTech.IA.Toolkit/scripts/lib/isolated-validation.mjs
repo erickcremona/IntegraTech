@@ -7,8 +7,41 @@ import { join, dirname, isAbsolute } from 'node:path';
 import { scanText } from './secret-scan.mjs';
 import { symlinkCapability } from './host-capabilities.mjs';
 const MAX_FILE = 2 * 1024 * 1024, MAX_TOTAL = 32 * 1024 * 1024, MAX_FILES = 2048;
+const errorNames = new Set(['AssertionError', 'TypeError', 'ReferenceError', 'SyntaxError', 'RangeError', 'URIError', 'AggregateError', 'Error']);
+const errorCodes = new Set(['ERR_TEST_FAILURE', 'ERR_ASSERTION', 'ERR_MODULE_NOT_FOUND', 'ERR_REQUIRE_ESM', 'ERR_INVALID_ARG_TYPE', 'ENOENT', 'EACCES', 'EPERM', 'ETIMEDOUT']);
 function result(status, isolation, checks, reason_code) {
  return {status,isolation,execution_mode:'host_controlled',checks,environment:{platform:platform(),runtime:`node-${process.versions.node}`},...(reason_code?{reason_code}:{})};
+}
+function tapDiagnostics(output, oracleTests, fallbackKind) {
+ const fileId=path=>`file-${createHash('sha256').update(path).digest('hex').slice(0,16)}`;
+ const diagnostics=[];
+ const lines=output.split(/\r?\n/);
+ const occurrences=new Map();
+ let activeFile=null;
+ for(let index=0;index<lines.length&&diagnostics.length<10;index++){
+  const subtest=lines[index].match(/^\s*# Subtest:\s*(.*?)\s*$/)?.[1];
+  const failure=lines[index].match(/^\s*not ok \d+(?: - (.*))?\s*$/);
+  if(subtest){activeFile=oracleTests.find(path=>subtest===path||subtest===path.split('/').at(-1)||subtest.endsWith(`/${path}`)||subtest.endsWith(`\\${path.replaceAll('/','\\')}`))??activeFile;continue;}
+  if(!failure)continue;
+  const title=failure[1]??'';
+  const matchedFile=oracleTests.find(path=>{
+   const basename=path.split('/').at(-1);
+   return title===path||title===basename||title.endsWith(`/${path}`)||title.endsWith(`\\${path.replaceAll('/','\\')}`)||subtest===path||subtest===basename;
+  })??activeFile;
+  const nearby=lines.slice(index+1,index+20).join('\n');
+  const nameMatch=nearby.match(/^\s*name:\s*['"]?([A-Za-z][A-Za-z0-9_]*)/m)?.[1];
+  const codeMatch=nearby.match(/^\s*code:\s*['"]?([A-Z][A-Z0-9_]{1,63})/m)?.[1];
+  const file=matchedFile??(oracleTests.length===1?oracleTests[0]:null);
+  const identity=`${file??''}\0${title||'unnamed'}`;
+  const occurrence=occurrences.get(identity)??0;occurrences.set(identity,occurrence+1);
+  diagnostics.push({kind:matchedFile?'file_or_hook_failure':'test_failure',case_id:`case-${createHash('sha256').update(`${identity}\0${occurrence}`).digest('hex').slice(0,16)}`,
+   file:file??null,file_id:file?fileId(file):null,error_name:errorNames.has(nameMatch)?nameMatch:'unknown',error_code:errorCodes.has(codeMatch)?codeMatch:null});
+ }
+ if(!diagnostics.length&&fallbackKind&&oracleTests.length){
+  const files=oracleTests.length===1?[oracleTests[0]]:oracleTests.slice(0,10);
+  for(const file of files)diagnostics.push({kind:fallbackKind,case_id:`case-${createHash('sha256').update(`${file}\0${fallbackKind}`).digest('hex').slice(0,16)}`,file,file_id:fileId(file),error_name:'unknown',error_code:fallbackKind==='timeout'?'ETIMEDOUT':null});
+ }
+ return diagnostics;
 }
 // This runner constrains commands, environment, output and time. It does not isolate
 // candidate code from the current user's OS permissions, network or files.
@@ -38,7 +71,8 @@ async function run(executable,args,deadline,oracleTests,{cwd,env,allowLeafTests=
     incomplete=!summary||fallback||Number(summary[4])<1||Number(summary[5])!==0||Number(summary[6])!==0||Number(summary[7])!==0||Number(summary[8])!==0||observedFiles<oracleTests.length||Number(summary[1])<1||Number(summary[1])>Number(summary[2])||Number(summary[4])+Number(summary[7])!==Number(summary[2]);
     passedTests=incomplete?0:Number(summary[4]);
    }
-   resolveRun({code:code??-1,timed,overflow,passedTests,incomplete});
+   const fallbackKind=timed?'timeout':overflow?'output_limit':incomplete?'incomplete_oracles':code!==0?'file_or_hook_failure':null;
+   resolveRun({code:code??-1,timed,overflow,passedTests,incomplete,diagnostics:tapDiagnostics(output,oracleTests??[],fallbackKind)});
   });
  });
 }
@@ -79,7 +113,7 @@ async function inventoryBytes(root,entries,deadline) {
 }
 export async function validateIsolated({repo,files,profile,timeoutMs=120000,oracles,requestedTests=[],symlinkProbe=symlinkCapability}={}) {
  const checks=[]; let staging;
- const blocked=code=>result('blocked','unverified',checks,code);
+ const blocked=(code,diagnostics=[])=>({...result('blocked','unverified',checks,code),...(diagnostics.length?{diagnostics}: {})});
  if(!['node-tests-v1','dotnet-offline-v1'].includes(profile)) return blocked('unsupported_profile');
  if(!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>600000) return blocked('invalid_timeout');
  const deadline=Date.now()+timeoutMs;
@@ -143,7 +177,7 @@ export async function validateIsolated({repo,files,profile,timeoutMs=120000,orac
   let observed;
   for(const command of commands) {
    observed=await run(command[0],command.slice(1),deadline,profile==='node-tests-v1'?tests:undefined,{cwd:candidate,env:safeEnv});
-   if(observed.startError) return blocked('host_execution_unavailable');
+   if(observed.startError) return blocked('host_execution_unavailable',tapDiagnostics('',profile==='node-tests-v1'?tests:[], 'host_execution_unavailable'));
    if(profile==='dotnet-offline-v1' && ['restore','build'].includes(command[1]) && observed.code===0&&!observed.timed&&!observed.overflow) continue;
    if(observed.code!==0||observed.timed||observed.overflow||observed.passedTests===0) break;
   }
@@ -160,7 +194,7 @@ export async function validateIsolated({repo,files,profile,timeoutMs=120000,orac
     // Aggregate counts could otherwise hide an empty suite behind another file.
     for(const path of requestedTests){
      observed=await run(process.execPath,['--test','--test-reporter=tap','--test-isolation=process',path],deadline,[path],{cwd:supplement,env:safeEnv,allowLeafTests:true});
-     if(observed.startError) return blocked('host_execution_unavailable');
+     if(observed.startError) return blocked('host_execution_unavailable',tapDiagnostics('',requestedTests,'host_execution_unavailable'));
      if(observed.code!==0||observed.timed||observed.overflow||observed.passedTests===0)break;
     }
     executed=executed.filter(item=>!requestedTests.includes(item.path)).concat(requestedTests.map(path=>({path,sha256:files[path]})));
@@ -168,7 +202,7 @@ export async function validateIsolated({repo,files,profile,timeoutMs=120000,orac
   }
   checks.push({id:profile,code:observed.timed?124:observed.overflow?125:observed.code===0&&observed.passedTests>0?0:observed.passedTests===0?2:1});
   const finalResult=result(observed.code===0&&observed.passedTests>0&&!observed.timed&&!observed.overflow?'passed':'failed','unverified',checks,observed.timed?'timeout':observed.overflow?'output_limit':observed.incomplete?'incomplete_oracles':undefined);
-  return {...finalResult,test_files:finalResult.status==='passed'?executed:[]};
+  return {...finalResult,test_files:finalResult.status==='passed'?executed:[],...(observed.diagnostics?.length?{diagnostics:observed.diagnostics}: {})};
  } catch(error) {return blocked(['unsafe_inventory','invalid_inventory','inventory_limit','inventory_mismatch','secret_detected','timeout'].includes(error.message)?error.message:'host_execution_unavailable');}
  finally {if(staging) await rm(staging,{recursive:true,force:true});}
 }

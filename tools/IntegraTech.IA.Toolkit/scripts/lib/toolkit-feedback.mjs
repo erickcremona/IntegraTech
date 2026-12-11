@@ -6,6 +6,8 @@ import { contained } from './paths.mjs';
 const pathFor = repo => contained(resolve(repo), 'references/toolkit-feedback.jsonl');
 const classifications = ['modelo', 'ambiente', 'produto', 'inconclusivo'];
 const states = ['capturado', 'triado', 'promovido ao modelo', 'rejeitado', 'adiado'];
+const validId = value => typeof value === 'string'
+  && (/^TF-[A-Za-z0-9-]{8,64}$/.test(value) || /^feedback-[A-Za-z0-9][A-Za-z0-9_-]{0,120}$/.test(value));
 const readEvents = repo => {
   const path = pathFor(repo);
   if (!existsSync(path)) return [];
@@ -21,7 +23,7 @@ export function captureFeedback({ repo, record }) {
   if (!record || typeof record.stage !== 'string' || !record.stage.trim() || typeof record.description !== 'string' || !record.description.trim()) throw new Error('etapa e descrição observada são obrigatórias');
   if (!classifications.includes(record.classification)) throw new Error('classificação inválida');
   const id = record.id ?? `TF-${randomUUID()}`;
-  if (!/^TF-[A-Za-z0-9-]{8,64}$/.test(id) || readEvents(repo).some(event => event.id === id)) throw new Error('ID inválido ou já registrado');
+  if (!validId(id) || readEvents(repo).some(event => event.id === id)) throw new Error('ID inválido ou já registrado');
   const now = new Date().toISOString();
   return append(repo, { id, type: 'captured', at: now, stage: record.stage.trim(), description: record.description.trim(), evidence: record.evidence ?? null,
     project_impact: record.project_impact ?? '', classification: record.classification, suggested_improvement: record.suggested_improvement ?? '',

@@ -42,6 +42,7 @@ import { acceptCandidate, validateCandidate, reviewCandidate, engineeringStatus,
 import { startTask, inspectTask, advanceTask, recoverTask } from './lib/task-loop.mjs';
 import { captureFeedback, listFeedback, exportFeedback, updateFeedback, importFeedback } from './lib/toolkit-feedback.mjs';
 import { diagnoseWindowsLaunchFailure } from './lib/windows-diagnostics.mjs';
+import { taskRunSummary, traceabilitySummary } from './lib/task-run-summary.mjs';
 
 const help = `IntegraTech Toolkit — Node.js >=22
   help
@@ -87,6 +88,7 @@ const help = `IntegraTech Toolkit — Node.js >=22
   loop-handoff --id RUN_ID --revision N --provider codex|claude|cursor [--repo PATH]
   loop-review --id RUN_ID --revision N [--files a,b] [--repo PATH]
   loop-status --id RUN_ID [--repo PATH]
+  Lifecycle commands return compact versioned summaries by default; add --full for diagnostics.
   loop-recover --id RUN_ID [--repo PATH]
   loop-advance --id RUN_ID --revision N --event gate_checked [--repo PATH]
   close-interrupted-run --id RUN_ID [--repo PATH]
@@ -145,7 +147,7 @@ export async function main(argv, services = {}) {
     if (!/^--[a-z-]+$/.test(args[i])) throw new Error('argumento inválido');
     const name = args[i].slice(2);
     if (Object.hasOwn(options, name)) throw new Error('argumento duplicado');
-    if (['dry-run', 'live', 'accept-changes', 'local', 'quick'].includes(name)) options[name] = true;
+    if (['dry-run', 'live', 'accept-changes', 'local', 'quick', 'full'].includes(name)) options[name] = true;
     else {
       if (!args[i + 1] || args[i + 1].startsWith('--')) throw new Error('valor de argumento ausente');
       options[name] = args[++i];
@@ -161,15 +163,15 @@ export async function main(argv, services = {}) {
     'attach-project':['repo','id','source','name','provider','context-file','dry-run'], 'attached-projects':['repo'], 'project-status':['repo','project'],
     help: [], 'create-project': ['repo', 'name', 'target', 'provider', 'dry-run', 'context-file', 'technology-file', 'preparation-file'], precheck: ['repo', 'phase'], route: ['category','request','last-asset'], providers: [], hash: ['file'],
     onboarding: ['repo', 'name', 'context-file'], 'adopt-project': ['repo', 'name', 'context-file', 'dry-run', 'technology-file', 'provider', 'preparation-file'], 'technology-check': ['repo', 'context-file', 'decision-file'], 'restore-adoption': ['journal', 'dry-run'],
-    'research-collect': ['context-file', 'preparation-file', 'output'], 'specialist-check': ['context-file', 'preparation-file'], 'specialist-prepare': ['repo', 'preparation-file'], 'specialist-status': ['repo'], 'consultation-record': ['repo', 'file'], 'consultation-check': ['repo', 'file'], 'coherence-snapshot': ['repo'], 'coherence-run': ['repo'], 'coherence-check': ['repo', 'report-file'], 'coherence-status': ['repo'],
+    'research-collect': ['context-file', 'preparation-file', 'output'], 'specialist-check': ['context-file', 'preparation-file'], 'specialist-prepare': ['repo', 'preparation-file'], 'specialist-status': ['repo', 'full'], 'consultation-record': ['repo', 'file'], 'consultation-check': ['repo', 'file'], 'coherence-snapshot': ['repo'], 'coherence-run': ['repo', 'full'], 'coherence-check': ['repo', 'report-file'], 'coherence-status': ['repo'],
     doctor: ['quick', 'repo'], dependencies: ['repo', 'provider'], 'policy-check': ['action', 'agent', 'phase', 'repo'], eval: ['mode', 'provider', 'trials', 'live'], 'run-state': ['id', 'repo'], 'close-interrupted-run': ['id', 'repo'], 'secret-scan': ['repo'],
     install: ['provider', 'target', 'dry-run'], validate: ['provider', 'repo'],
     contract: ['kind', 'file'], dispatch: ['provider', 'task', 'files', 'phase', 'repo', 'timeout'], resume: ['file'],
-    'loop-handoff': ['id', 'revision', 'provider', 'repo'], 'loop-candidate': ['id', 'revision', 'profile', 'repo'], 'loop-validate': ['id', 'revision', 'repo'], 'loop-review': ['id', 'revision', 'files', 'repo'],
-    'loop-start': ['task', 'phase', 'provider', 'repo'], 'loop-status': ['id', 'repo'],
+    'loop-handoff': ['id', 'revision', 'provider', 'repo', 'full'], 'loop-candidate': ['id', 'revision', 'profile', 'repo', 'full'], 'loop-validate': ['id', 'revision', 'repo', 'full'], 'loop-review': ['id', 'revision', 'files', 'repo', 'full'],
+    'loop-start': ['task', 'phase', 'provider', 'repo', 'full'], 'loop-status': ['id', 'repo', 'full'],
     'feedback-add':['repo','file'],'feedback-list':['repo'],'feedback-export':['repo'],'feedback-import':['repo','file'], 'feedback-triage':['repo','id','status','file'],
     'windows-diagnose':['message'],
-    'loop-advance': ['id', 'revision', 'event', 'repo'], 'loop-recover': ['id', 'repo']
+    'loop-advance': ['id', 'revision', 'event', 'repo', 'full'], 'loop-recover': ['id', 'repo', 'full']
   };
   Object.assign(allowed,{'system-design-assess':['context-file','specification-file'],'architecture-assess':['repo','context-file','requirements-file'],'architecture-check':['repo','context-file','technology-file','decision-file'],'architecture-hash':['decision-file'],'architecture-status':['repo'],'architecture-baseline':['repo'],'architecture-complete':['repo']});
   allowed['create-project'].push('architecture-file');allowed['adopt-project'].push('architecture-file');
@@ -199,7 +201,13 @@ export async function main(argv, services = {}) {
   if(options.project){selection=attachedProject({repo:resolve(options.repo??repoRoot),id:options.project});options.repo=selection.repo;}
   const automatic = ['precheck', 'loop-start', 'loop-advance', 'specialist-status', 'coherence-run'].includes(command)
     ? syncGraph({ repo: resolve(options.repo ?? repoRoot) }) : undefined;
-  const withTraceability = result => ({...result,...(automatic?{traceability:automatic}:{}),...(selection?{project_id:selection.id}:{})});
+  const withTraceability = (result, taskRun = false) => {
+    const repo = resolve(options.repo ?? repoRoot);
+    const compact = taskRun && !options.full && result?.task_id ? taskRunSummary({ repo, state: result }) : result;
+    return {...compact,...(automatic?{traceability:options.full?automatic:traceabilitySummary(automatic)}:{}),...(selection?{project_id:selection.id}:{})};
+  };
+  const lifecycleOutput = (result, repo = resolve(options.repo ?? repoRoot)) =>
+    options.full || !result?.task_id ? result : taskRunSummary({ repo, state: result });
   switch (command) {
     case 'system-design-assess': {
       if(!options['context-file']||!options['specification-file'])throw new Error('context-file e specification-file são obrigatórios.');
@@ -247,23 +255,23 @@ export async function main(argv, services = {}) {
     case 'policy-check': return checkPolicy({ repo: resolve(options.repo ?? repoRoot), action: options.action, agent: options.agent, phase: options.phase });
     case 'eval': if (options.mode === 'local') return evaluateLocal(); if (options.mode === 'protocol') return evaluateProtocol({ provider: options.provider, live: options.live ?? false, trials: options.trials ? Number(options.trials) : 1 }); throw new Error('modo de avaliação inválido');
     case 'run-state': return inspectRun(resolve(options.repo ?? repoRoot), options.id);
-    case 'loop-start': return withTraceability(startTask({ repo: resolve(options.repo ?? repoRoot), delegation: read(options.task), phase: options.phase, provider: options.provider }));
-    case 'loop-status': return engineeringStatus({ repo: resolve(options.repo ?? repoRoot), id: options.id });
+    case 'loop-start': return withTraceability(startTask({ repo: resolve(options.repo ?? repoRoot), delegation: read(options.task), phase: options.phase, provider: options.provider }), true);
+    case 'loop-status': return lifecycleOutput(engineeringStatus({ repo: resolve(options.repo ?? repoRoot), id: options.id }));
     case 'loop-handoff':
     case 'loop-candidate':
     case 'loop-validate':
     case 'loop-review': {
       if (!/^[1-9]\d*$/.test(options.revision ?? '')) throw new Error('revisão inválida');
       const input = { repo: resolve(options.repo ?? repoRoot), id: options.id, expectedRevision: Number(options.revision) };
-      if (command === 'loop-handoff') return handoffTask({ ...input, provider: options.provider });
-      if (command === 'loop-candidate') return acceptCandidate({ ...input, profile: options.profile });
-      if (command === 'loop-validate') return validateCandidate(input);
-      return reviewCandidate({ ...input, files: options.files?.split(',') });
+      if (command === 'loop-handoff') return lifecycleOutput(handoffTask({ ...input, provider: options.provider }), input.repo);
+      if (command === 'loop-candidate') return lifecycleOutput(acceptCandidate({ ...input, profile: options.profile }), input.repo);
+      if (command === 'loop-validate') return lifecycleOutput(await validateCandidate(input), input.repo);
+      return lifecycleOutput(await reviewCandidate({ ...input, files: options.files?.split(',') }), input.repo);
     }
-    case 'loop-recover': return recoverTask({ repo: resolve(options.repo ?? repoRoot), id: options.id });
+    case 'loop-recover': return lifecycleOutput(recoverTask({ repo: resolve(options.repo ?? repoRoot), id: options.id }));
     case 'loop-advance':
       if (!/^\d+$/.test(options.revision ?? '') || options.event !== 'gate_checked') throw new Error('transição inválida');
-      return withTraceability(advanceTask({ repo: resolve(options.repo ?? repoRoot), id: options.id, expectedRevision: Number(options.revision), event: { type: options.event } }));
+      return withTraceability(advanceTask({ repo: resolve(options.repo ?? repoRoot), id: options.id, expectedRevision: Number(options.revision), event: { type: options.event } }), true);
     case 'close-interrupted-run': return closeInterruptedRun(resolve(options.repo ?? repoRoot), options.id);
     case 'secret-scan': return scanRepository(resolve(options.repo ?? repoRoot));
     case 'research-collect': {

@@ -137,8 +137,17 @@ function validValidation(value, profile, extraChecks=[]) {
 function sanitizeValidation(result, profile, extraChecks=[]) {
   const status = validValidation(result, profile, extraChecks) ? 'passed' : result?.status === 'failed' && result.execution_mode === 'host_controlled' ? 'failed' : 'blocked';
   const checks = Array.isArray(result?.checks) ? result.checks.slice(0, 50).map(item => ({ id: /^[a-z0-9_-]{1,80}$/.test(item.id) ? item.id : 'criterion', code: Number.isInteger(item.code) ? item.code : null })) : [];
+  const kinds=new Set(['test_failure','file_or_hook_failure','incomplete_oracles','timeout','output_limit','host_execution_unavailable']);
+  const names=new Set(['AssertionError','TypeError','ReferenceError','SyntaxError','RangeError','URIError','AggregateError','Error','unknown']);
+  const codes=new Set(['ERR_TEST_FAILURE','ERR_ASSERTION','ERR_MODULE_NOT_FOUND','ERR_REQUIRE_ESM','ERR_INVALID_ARG_TYPE','ENOENT','EACCES','EPERM','ETIMEDOUT']);
+  const diagnostics=Array.isArray(result?.diagnostics)?result.diagnostics.slice(0,10).flatMap(item=>{
+    if(!item||typeof item.case_id!=='string'||!/^case-[a-f0-9]{16}$/.test(item.case_id)||!kinds.has(item.kind))return [];
+    const file=typeof item.file==='string'&&item.file.length<=300&&!/[\x00-\x1f\x7f]/.test(item.file)&&!item.file.startsWith('/')&&!item.file.includes('\\')&&!item.file.split('/').includes('..')?item.file:null;
+    return [{kind:item.kind,case_id:item.case_id,file,file_id:typeof item.file_id==='string'&&/^file-[a-f0-9]{16}$/.test(item.file_id)?item.file_id:null,
+      error_name:names.has(item.error_name)?item.error_name:'unknown',error_code:codes.has(item.error_code)?item.error_code:null}];
+  }):[];
   if (result?.validation_kind === 'documentation_snapshot' && status === 'passed') return { status, validation_kind: result.validation_kind, test_files: [], reason_code: 'documentation_snapshot_current', isolation: 'not_applicable', execution_mode: 'not_applicable', checks, environment: { platform: process.platform, runtime: process.version } };
-  return { status, test_files:Array.isArray(result?.test_files)?result.test_files.filter(item=>typeof item.path==='string'&&typeof item.sha256==='string').slice(0,2048):[], reason_code: typeof result?.reason_code === 'string' && /^[a-z0-9_]{1,100}$/.test(result.reason_code) ? result.reason_code : status === 'blocked' ? 'validation_unavailable_or_candidate_changed' : 'criteria_observed', isolation: 'unverified', execution_mode: result?.execution_mode === 'host_controlled' ? 'host_controlled' : 'unknown', checks,
+  return { status, test_files:Array.isArray(result?.test_files)?result.test_files.filter(item=>typeof item.path==='string'&&typeof item.sha256==='string').slice(0,2048):[], ...(diagnostics.length?{diagnostics}:{}), reason_code: typeof result?.reason_code === 'string' && /^[a-z0-9_]{1,100}$/.test(result.reason_code) ? result.reason_code : status === 'blocked' ? 'validation_unavailable_or_candidate_changed' : 'criteria_observed', isolation: 'unverified', execution_mode: result?.execution_mode === 'host_controlled' ? 'host_controlled' : 'unknown', checks,
     environment: { platform: typeof result?.environment?.platform === 'string' && /^[a-zA-Z0-9._-]{1,100}$/.test(result.environment.platform) ? result.environment.platform : 'unknown', runtime: typeof result?.environment?.runtime === 'string' && /^[a-zA-Z0-9._-]{1,100}$/.test(result.environment.runtime) ? result.environment.runtime : 'unknown' } };
 }
 export async function validateCandidate({ repo, id, expectedRevision, validator = validateIsolated }) {

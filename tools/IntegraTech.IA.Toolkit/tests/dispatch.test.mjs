@@ -50,6 +50,24 @@ test('dispatcher: indisponibilidade, erro, timeout e JSON inválido não conclue
   assert.equal(result.status, 'blocked');
   assert.equal(called, false);
 });
+test('dispatcher preserves sanitized stable diagnostics for unusable review responses', async () => {
+  const { dispatch } = await import(new URL('scripts/lib/dispatcher.mjs', toolkit));
+  const { inspectRun } = await import(new URL('scripts/lib/runs.mjs', toolkit));
+  for (const [response, expected] of [
+    [{ code: 0, stdout: '' }, 'empty_output'],
+    [{ code: 0, stdout: '{' }, 'invalid_json'],
+    [{ code: 0, stdout: JSON.stringify({ task_id: 'wrong', review_type: 'code' }) }, 'identity_role_mismatch'],
+    [null, 'contract_invalid'],
+    [{ code: null, timedOut: true, stdout: '' }, 'timeout']
+  ]) {
+    const { repo, task, review } = fixture();
+    const actualResponse = response ?? { code: 0, stdout: JSON.stringify({ task_id: task.task_id, review_type: review.review_type }) };
+    const result = await dispatch({ repo, task, provider: 'codex', phase: 'toolkit', files: ['README.md'],
+      probe: async () => ({ status: 'available' }), runner: async () => actualResponse });
+    assert.equal(result.reason_code, expected);
+    assert.equal(inspectRun(repo, result.run_id).reason_code, expected);
+  }
+});
 test('dispatcher: bloqueia escopo, gate, executor mutante, escape e segredos', async () => {
   const { dispatch } = await import(new URL('scripts/lib/dispatcher.mjs', toolkit));
   const { repo, task, review } = fixture();

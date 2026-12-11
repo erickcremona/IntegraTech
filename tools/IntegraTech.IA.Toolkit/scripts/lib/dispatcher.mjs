@@ -13,7 +13,10 @@ import { beginRun, eventRun, finishRun } from './runs.mjs';
 export async function dispatch({ repo, provider, task, phase, files, timeoutMs = 120000, probe = checkProvider, runner = runProcess, candidate }) {
   let run;
   let runStatus = 'failed', runReason = 'execution_failed', runVerdict;
-  const blocked = reason => { runStatus = 'blocked'; runReason = 'validation_or_execution_blocked'; return { status: 'blocked', reason, ...(run ? { run_id: run.id } : {}) }; };
+  const blocked = (reason, reasonCode = 'validation_or_execution_blocked') => {
+    runStatus = 'blocked'; runReason = reasonCode;
+    return { status: 'blocked', reason, reason_code: reasonCode, ...(run ? { run_id: run.id } : {}) };
+  };
   let rawOutput;
   try {
     if (provider === 'cursor') return blocked('Automação Cursor ainda não suportada; use a sessão nativa do editor.');
@@ -74,17 +77,26 @@ export async function dispatch({ repo, provider, task, phase, files, timeoutMs =
     const remaining = timeoutMs - Math.ceil(performance.now() - start);
     if (remaining < 1) return blocked('Orçamento de tempo esgotado.');
     const response = await runner({ ...invocation, input: prompt, timeoutMs: remaining });
-    eventRun(run, 'process_finished', { status: response.code === 0 && !response.timedOut && !response.overflow ? 'succeeded' : 'failed', duration_ms: Math.ceil(performance.now() - start) });
-    if (response.code !== 0 || response.timedOut || response.overflow || response.error) return blocked('Processo falhou, excedeu limite ou não iniciou.');
-    let result = JSON.parse(response.stdout.trim());
+    if (!response || typeof response !== 'object') return blocked('Executor de revisão não retornou um resultado válido.', 'process_failed');
+    const processReason = response.timedOut ? 'timeout' : response.overflow ? 'output_limit' : response.code === 0 && !response.error ? 'process_succeeded' : 'process_failed';
+    eventRun(run, 'process_finished', { status: processReason === 'process_succeeded' ? 'succeeded' : 'failed', reason_code: processReason, duration_ms: Math.ceil(performance.now() - start) });
+    if (response.timedOut) return blocked('Revisão excedeu o tempo permitido.', 'timeout');
+    if (response.overflow) return blocked('Saída da revisão excedeu o limite permitido.', 'output_limit');
+    if (response.code !== 0 || response.error) return blocked('Processo falhou ou não iniciou.', 'process_failed');
+    if (typeof response.stdout !== 'string' || !response.stdout.trim()) return blocked('Revisor não produziu saída estruturada.', 'empty_output');
+    let result;
+    try { result = JSON.parse(response.stdout.trim()); }
+    catch { return blocked('Saída do revisor não é JSON válido.', 'invalid_json'); }
     if (provider === 'claude') {
-      if (result.is_error || result.type !== 'result') return blocked('Claude retornou erro ou envelope inválido.');
+      if (!result || result.is_error || result.type !== 'result') return blocked('Envelope do provedor inválido.', 'contract_invalid');
       result = result.structured_output;
     }
-    validateContract('review', result, task.task_id);
-    if (result.review_type !== role.review_type) return blocked('Tipo de revisão divergente.');
-    assertSanitized(JSON.stringify(result));
-    if (hash(JSON.stringify(readPackage())) !== packageHash) return blocked('Pacote alterado durante a revisão.');
+    if (!result || result.task_id !== task.task_id || result.review_type !== role.review_type) return blocked('Identidade ou papel no parecer diverge da solicitação.', 'identity_role_mismatch');
+    try { validateContract('review', result, task.task_id); }
+    catch { return blocked('Saída não atende ao contrato de revisão.', 'contract_invalid'); }
+    try { assertSanitized(JSON.stringify(result)); }
+    catch { return blocked('Saída de revisão contém conteúdo não permitido.', 'contract_invalid'); }
+    if (hash(JSON.stringify(readPackage())) !== packageHash) return blocked('Pacote alterado durante a revisão.', 'package_changed');
     eventRun(run, 'output_validated', { verdict: result.verdict });
     const output = join(artifactRoot, 'review.json');
     const handoffPath = join(artifactRoot, 'handoff.json');

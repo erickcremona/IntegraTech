@@ -163,3 +163,11 @@ test('SIMULATED each requested test file must independently execute leaf tests',
   assert.notEqual(r.status,'passed');assert.equal(calls.length,3);assert.ok(calls[1].includes('a.test.mjs'));assert.ok(!calls[1].includes('b.test.mjs'));assert.ok(calls[2].includes('b.test.mjs'));assert.ok(!r.test_files?.length);
  }finally{cp.default.spawn=original;syncBuiltinESMExports();}
 })));
+
+test('SIMULATED TAP failures retain stable sanitized case diagnostics without output text',()=>fixture(repo=>withHostControl(async()=>{
+ const cp=await import('node:child_process');const {syncBuiltinESMExports}=await import('node:module');const {EventEmitter}=await import('node:events');const {PassThrough}=await import('node:stream');const original=cp.default.spawn;
+ const failedTap=['TAP version 13','# Subtest: one.test.mjs','not ok 1 - private customer record','  ---',"  error: 'private stack text'","  code: 'ERR_TEST_FAILURE'","  name: 'TypeError'",'  ...','1..1','# tests 1','# suites 0','# pass 0','# fail 1','# cancelled 0','# skipped 0','# todo 0','# duration_ms 1',''].join('\n');
+ cp.default.spawn=()=>{const c=new EventEmitter();c.pid=99999999;c.stdout=new PassThrough();c.stderr=new PassThrough();queueMicrotask(()=>{c.stdout.emit('data',Buffer.from(failedTap));c.emit('close',1);});return c;};syncBuiltinESMExports();
+ try{const source="import test from 'node:test';test('one',()=>{});";await writeFile(join(repo,'one.test.mjs'),source);const r=await actualValidateIsolated({repo,files:{'one.test.mjs':digest(source)},profile:'node-tests-v1',oracles:{root:repo,files:{'one.test.mjs':digest(source)}}});assert.equal(r.status,'failed');assert.equal(r.reason_code,'incomplete_oracles');assert.equal(r.diagnostics[0].kind,'file_or_hook_failure');assert.equal(r.diagnostics[0].file,'one.test.mjs');assert.equal(r.diagnostics[0].error_name,'TypeError');assert.equal(r.diagnostics[0].error_code,'ERR_TEST_FAILURE');assert.match(r.diagnostics[0].case_id,/^case-[a-f0-9]{16}$/);assert.equal(JSON.stringify(r).includes('private'),false);}
+ finally{cp.default.spawn=original;syncBuiltinESMExports();}
+})));

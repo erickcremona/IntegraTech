@@ -193,6 +193,7 @@
     "tools/IntegraTech.IA.Toolkit/scripts/lib/secret-scan.mjs",
     "tools/IntegraTech.IA.Toolkit/scripts/lib/system-design.mjs",
     "tools/IntegraTech.IA.Toolkit/scripts/lib/task-loop.mjs",
+    "tools/IntegraTech.IA.Toolkit/scripts/lib/task-run-summary.mjs",
     "tools/IntegraTech.IA.Toolkit/scripts/lib/toolkit-feedback.mjs",
     "tools/IntegraTech.IA.Toolkit/scripts/lib/windows-diagnostics.mjs",
     "tools/IntegraTech.IA.Toolkit/scripts/lib/toolkit-audit.mjs",

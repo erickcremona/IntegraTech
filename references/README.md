@@ -1,7 +1,7 @@
 # Retomada da fábrica
 
 1. Leia project.json, SOLUTION_CONTEXT.md, project-state.json e business-context.json.
-   `project-state.json`, o plano aprovado e as tarefas SDD são autoritativos. Trate README/handoff como resumo: confira seus hashes/links e compare fase, plano e próximo passo com `sdd-status`, `loop-status` e `project-state.json` antes de continuar. Se divergirem, sinalize o resumo como desatualizado e regenere apenas o resumo atual; preserve o histórico de execuções e IDs de tarefa.
+   `project-state.json`, o plano aprovado e as tarefas SDD são autoritativos. Trate README/handoff como resumo: confira seus hashes/links e compare fase, plano e próximo passo com `sdd-status`, `loop-status` e `project-state.json` antes de continuar. O loop retorna um resumo versionado por padrão; use `--full` quando a inspeção exigir o registro integral. Se os resumos divergirem, sinalize-os como desatualizados e regenere apenas o resumo atual; preserve o histórico de execuções e IDs de tarefa.
 2. Sem contexto definido, use discovery e o guia docs/inicio/primeiro-projeto.md.
 3. Para desenho, valide o contexto em design. Para implementar, exija plano/aceite e precheck business.
    Antes de apresentar referências de capacidades como atuais, confira `capability-status`; após mudança de contexto, gere nova avaliação com `capability-report` e preserve a versão anterior.

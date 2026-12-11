@@ -23,6 +23,8 @@ Os perfis são registros de decisão, não geradores de código. Eles não intro
 6. Apresente a decisão e os tradeoffs. Após aceite humano efetivo, gere o hash com `architecture-hash --decision-file PATH` e registre os dados de aprovação. JSON não autentica o aprovador.
 7. Valide com `architecture-check --context-file PATH --technology-file PATH --decision-file PATH --repo RAIZ_DO_ACEITE`. `create-project` e `adopt-project` exigem decisão aprovada via `--architecture-file PATH`. A stack deve corresponder à decisão tecnológica aprovada.
 
+Ao resumir a decisão para revisores, preserve `mode`, `profile`, os módulos (inclusive lista vazia), hash/aceite da decisão e as fitness functions aplicáveis. `migration:null` é válido em uma decisão `initial`, inclusive para `simple-application`; a ausência de migração não pode, sozinha, bloquear a projeção nem os pareceres. Decisões `evolution` incluem os dados de migração aprovados e seus gates próprios.
+
 Motivadores reconhecidos incluem independência de implantação/escala, isolamento de falha, regras de domínio estritas, processamento assíncrono, maturidade operacional, dor de acoplamento, gargalo medido e falhas recorrentes. Evidência operacional para distribuição é registrada em `requirements.operational_evidence` (`ci_cd`, `observability`, `ownership`, `incident_response`) com caminho e SHA-256. A existência e o hash não comprovam maturidade; o analista deve revisar o conteúdo e os riscos com o usuário.
 
 ## Produto real e legado

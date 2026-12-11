@@ -23,6 +23,14 @@ test('modelo importa somente o contrato sanitizado e preserva o ID de origem', t
   assert.equal(listFeedback({ repo }).records[0].description, 'Resumo não confere com plano autoritativo.');
 });
 
+test('captura e listagem aceitam IDs legados estáveis do feedback importado', t => {
+  const repo = mkdtempSync(join(tmpdir(), 'feedback-legacy-id-')); t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const id = 'feedback-simple-app-review-projection-20261209';
+  captureFeedback({ repo, record: { id, stage: 'resume', description: 'Review projection blocked a simple initial architecture.', classification: 'modelo' } });
+  assert.equal(listFeedback({ repo }).records[0].id, id);
+  assert.throws(() => captureFeedback({ repo, record: { id, stage: 'resume', description: 'duplicate', classification: 'modelo' } }), /ID inválido ou já registrado/);
+});
+
 test('exportação é sanitizada e promoção exige alteração existente e validação', t => {
   const repo = mkdtempSync(join(tmpdir(), 'toolkit-feedback-export-')); t.after(() => rmSync(repo, { recursive: true, force: true }));
   const item = captureFeedback({ repo, record: { id: 'TF-export-0001', stage: 'retomada', description: 'privado manuscrito', evidence: { path: 'private.docx', excerpt: 'segredo' }, classification: 'inconclusivo', sanitized_description: 'Verificação de resumo não compara o plano atual.', sanitized_impact: 'Dificulta identificar a próxima tarefa.' } });

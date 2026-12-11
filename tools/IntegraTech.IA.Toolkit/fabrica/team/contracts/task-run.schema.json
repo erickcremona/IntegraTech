@@ -712,6 +712,23 @@
                   }
                 }
               }
+            },
+            "diagnostics": {
+              "type": "array",
+              "maxItems": 10,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["kind", "case_id", "file", "file_id", "error_name", "error_code"],
+                "properties": {
+                  "kind": {"type": "string", "enum": ["test_failure", "file_or_hook_failure", "incomplete_oracles", "timeout", "output_limit", "host_execution_unavailable"]},
+                  "case_id": {"type": "string", "minLength": 1},
+                  "file": {"type": ["string", "null"]},
+                  "file_id": {"type": ["string", "null"]},
+                  "error_name": {"type": "string", "enum": ["AssertionError", "TypeError", "ReferenceError", "SyntaxError", "RangeError", "URIError", "AggregateError", "Error", "unknown"]},
+                  "error_code": {"type": ["string", "null"], "enum": ["ERR_TEST_FAILURE", "ERR_ASSERTION", "ERR_MODULE_NOT_FOUND", "ERR_REQUIRE_ESM", "ERR_INVALID_ARG_TYPE", "ENOENT", "EACCES", "EPERM", "ETIMEDOUT", null]}
+                }
+              }
             }
           },
           "required": [

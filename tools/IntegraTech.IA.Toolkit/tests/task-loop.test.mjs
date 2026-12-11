@@ -86,10 +86,15 @@ test('CLI exposes task creation, inspection, and gate recheck without accepting 
   try {
     const started = await main(['loop-start', '--task', join(repo, 'task.json'), '--phase', 'toolkit', '--provider', 'codex', '--repo', repo]);
     assert.equal(started.status, 'awaiting_gate');
+    assert.equal(started.summary_type, 'task-run-summary');
+    assert.equal(started.schema_version, 1);
+    assert.equal(started.ownership.write[0], 'src');
+    assert.match(started.state.sha256, /^[a-f0-9]{64}$/);
     await assert.rejects(main(['loop-advance', '--id', started.id, '--revision', '1', '--event', 'approved', '--repo', repo]));
     const checked = await main(['loop-advance', '--id', started.id, '--revision', '1', '--event', 'gate_checked', '--repo', repo]);
     assert.equal(checked.status, 'awaiting_gate');
     assert.equal((await main(['loop-status', '--id', started.id, '--repo', repo])).revision, 2);
+    assert.equal((await main(['loop-status', '--id', started.id, '--repo', repo, '--full'])).events.length, 2);
   } finally { rmSync(repo, { recursive: true, force: true }); }
 });
 

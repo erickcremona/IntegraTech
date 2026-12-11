@@ -7,6 +7,7 @@ import { contained, assertNoLinks } from './paths.mjs';
 import { atomicFileWrite } from './adoption-recovery.mjs';
 const hash = data => createHash('sha256').update(data).digest('hex');
 const terminal = ['completed', 'blocked', 'failed', 'paused', 'cancelled'];
+const diagnosticCodes = new Set(['none','contract_validated','execution_failed','interrupted_no_replay','validation_or_execution_blocked','empty_output','invalid_json','contract_invalid','identity_role_mismatch','timeout','output_limit','process_failed','package_changed']);
 const safeId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,140}$/.test(value);
 function paths(repo, id) {
   if (!safeId(id)) throw new Error('identificador inválido');
@@ -74,6 +75,7 @@ export function inspectRun(repo, id) {
   const state = JSON.parse(readFileSync(p.state, 'utf8'));
   if (state.id !== id || !['running', ...terminal].includes(state.status) || !safeId(state.task_id) || !Array.isArray(state.inputs)) throw new Error('registro inválido');
   return { id, status: state.status, snapshot_matches: snapshot(repo, state.inputs) === state.fingerprint, automatic_replay: false,
+    reason_code: diagnosticCodes.has(state.reason_code) ? state.reason_code : state.reason_code ? 'diagnostic_unavailable' : null,
     attempts: state.attempts, duration_ms: state.duration_ms ?? null, tokens: null, cost: null, requires_manual_action: state.status === 'running' };
 }
 export function closeInterruptedRun(repo, id) {
