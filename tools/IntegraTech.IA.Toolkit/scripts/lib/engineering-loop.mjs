@@ -9,6 +9,7 @@ import { validateAgainstSchema, loadSchema, validateContract } from './contracts
 import { precheck } from './governance.mjs';
 import { checkPolicy } from './policy.mjs';
 import { dispatch } from './dispatcher.mjs';
+import { checkProvider } from './providers.mjs';
 import { contained, assertNoLinks, assertSanitized } from './paths.mjs';
 import { inspectInterface } from './interface-profile.mjs';
 import { validateIsolated } from './isolated-validation.mjs';
@@ -176,6 +177,8 @@ export async function validateCandidate({ repo, id, expectedRevision, validator 
       if (!current(repo, state) || !inspectTask({ repo, id }).snapshot_matches) observed = { status: 'blocked' };
     } catch { observed = { status: 'blocked' }; }
     state.engineering.spent_ms += Math.ceil(performance.now() - started);
+    const hostUnavailableBeforeExecution = observed?.status === 'blocked' && observed?.reason_code === 'host_execution_unavailable';
+    if (hostUnavailableBeforeExecution) state.attempts = Math.max(0, state.attempts - 1);
     delete state.engineering.operation;
     const evidence = sanitizeValidation(observed, state.engineering.profile, extraChecks);
     state.engineering.validation = { ...evidence, candidate_sha256: state.engineering.candidate_sha256, oracle_sha256: fingerprint(state.oracle_files ?? []), profile_sha256: state.engineering.profile_sha256 };
@@ -183,7 +186,7 @@ export async function validateCandidate({ repo, id, expectedRevision, validator 
     return save(repo, state, 'validation_finished');
   } finally { release(); }
 }
-export async function reviewCandidate({ repo, id, expectedRevision, dispatcher = dispatch, files: requestedFiles }) {
+export async function reviewCandidate({ repo, id, expectedRevision, dispatcher = dispatch, providerProbe = checkProvider, files: requestedFiles }) {
   const release = acquire(repo, id);
   try {
     const state = load(repo, id, expectedRevision);
@@ -214,6 +217,18 @@ export async function reviewCandidate({ repo, id, expectedRevision, dispatcher =
         const jobs=types.map(type=>({type,task:{...structuredClone(state.delegation),task_id:`review-${fingerprint({id,candidate:state.engineering.candidate_sha256,type}).slice(0,32)}`,objective:type==='architecture'?'Revisar independentemente conformidade arquitetural, limites, decisões vinculadas, contratos e fitness functions aplicáveis.':type==='data'?'Revisar independentemente integridade, consistência, concorrência e migrações de dados.':state.delegation.objective,technical_context:type==='architecture'?`${state.delegation.technical_context}\nRevisão arquitetural do nível ${state.delegation.sdd?.architecture_impact?.classification}: confronte sinais, módulos, ADR/decisão, contratos, testes, riscos, rollback e arquivos alterados. Para N4, desafie premissas, falhas, compatibilidade e reversibilidade.`:type==='data'?`${state.delegation.technical_context}\nRevisão de dados: valide integridade, consistência, concorrência, isolamento, migração e recuperação.`:state.delegation.technical_context,assigned_agent:type==='code'||type==='architecture'?'code-reviewer':type==='security'?'security-reviewer':type==='data'?'data-migration-reviewer':'ux-accessibility-reviewer',file_ownership:{read:[...files],write:[]}}}));
         const timeLeft=limits.active_ms-state.engineering.spent_ms-Math.ceil(performance.now()-started);
         if(timeLeft<100)throw new Error('orçamento esgotado');
+        if(dispatcher===dispatch){
+          let unavailable=null;
+          for(const {task}of jobs){
+            const decision=checkPolicy({repo,action:'review',agent:task.assigned_agent,phase:state.phase});
+            if(decision.status!=='allowed'){unavailable='review_policy_blocked';break;}
+          }
+          if(!unavailable){
+            try{const result=await providerProbe(state.provider,undefined,{timeoutMs:Math.min(15000,timeLeft)});if(result.status!=='available')unavailable='review_provider_unavailable';}
+            catch{unavailable='review_provider_unavailable';}
+          }
+          if(unavailable){state.status='review_blocked';delete state.engineering.operation;return save(repo,state,'review_preflight_blocked');}
+        }
         // Persist every reservation before any child starts; interruption cannot replay peers.
         for(const {type,task}of jobs)state.engineering.review_attempts.push({type,task_id:task.task_id,candidate_sha256:state.engineering.candidate_sha256});
         persist(taskPaths(repo,id),state);

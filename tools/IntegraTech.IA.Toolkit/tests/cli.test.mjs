@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawnSyncWithFileFallback as spawnSync } from '../scripts/lib/process-fallback.mjs';
 import { main } from '../scripts/toolkit.mjs';
+import { inspectValidationHost } from '../scripts/lib/host-dependencies.mjs';
 import { mkdtempSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -39,7 +40,7 @@ test('Windows diagnostic separates npm.ps1 policy from AppContainer/process perm
   assert.notEqual(host.cause, policy.cause);
 });
 
-test('CLI install reports a managed-file conflict without exposing file contents', t => {
+test('CLI install reports a managed-file conflict without exposing file contents', async t => {
   const repo = mkdtempSync(join(tmpdir(), 'install-cli-conflict-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   writeFileSync(join(repo, 'AGENTS.md'), 'private custom instructions');
@@ -99,4 +100,17 @@ test('CLI: system-design-assess recusa especificação vinculada a outro context
   writeFileSync(specificationFile, JSON.stringify({ schema_version: 1, context_sha256: fingerprint({ problem: 'Outro contexto' }), requirements: [{ id: 'req-1', description: 'Preservar o histórico.', scenarios: [{ id: 'scenario-1', given: 'Uma solicitação', when: 'É acompanhada', then: 'O histórico permanece disponível' }] }] }));
   await assert.rejects(main(['system-design-assess', '--context-file', contextFile, '--specification-file', specificationFile]), /contexto e especificação divergentes/i);
   await assert.rejects(main(['system-design-assess', '--context-file', contextFile]), /obrigatórios/i);
+});
+test('validation host reports blocked launch and keeps review and PSEC assurance unverified', async () => {
+  const report = inspectValidationHost({
+    repo: '.', runner: () => ({ available: false, error: 'EPERM' }),
+    dependencies: () => ({ providers: [{ id: 'codex', status: 'available' }] })
+  });
+  assert.deepEqual(report.profiles[0], {
+    id: 'node-tests-v1', status: 'blocked', reason_code: 'host_execution_unavailable',
+    execution_mode: 'host_controlled', isolation: 'unverified'
+  });
+  assert.deepEqual(report.reviewers[0], { id: 'codex', cli_status: 'available', review_execution: 'unverified' });
+  assert.equal(report.psec.status, 'unsupported');
+  assert.equal(report.psec.disk_quota, 'not_enforced');
 });

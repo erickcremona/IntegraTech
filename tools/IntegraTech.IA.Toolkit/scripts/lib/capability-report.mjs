@@ -7,13 +7,13 @@ import {normalizeInitialContext} from './business-context.mjs';
 import {verifyResearch} from './domain-research.mjs';
 import {inspectCapabilityRecommendations,renderCapabilityRecommendations} from './capability-recommendations.mjs';
 
-export function refreshCapabilityRecommendations({repo,preparation,request}={}){
+export async function refreshCapabilityRecommendations({repo,preparation,request}={}){
  const statePath=contained(repo,'references/project-state.json');
  const state=JSON.parse(readFileSync(statePath,'utf8'));
  const identity=JSON.parse(readFileSync(contained(repo,'project.json'),'utf8'));
  if(identity.is_model!==false)throw new Error('Relatório de capacidades só pode ser atualizado em projeto adotado.');
  const context=normalizeInitialContext(JSON.parse(readFileSync(contained(repo,state.context_path??'references/business-context.json'),'utf8')));
- verifyResearch({context,preparation,...(request?{request}:{})});
+ await verifyResearch({context,preparation,...(request?{request}:{})});
  inspectCapabilityRecommendations({repo,preparation});
  const report=renderCapabilityRecommendations({name:identity.name,context,preparation});
  const reportPath=contained(repo,'references/capability-recommendations.md');

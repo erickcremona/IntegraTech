@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { validateIsolated as actualValidateIsolated } from '../scripts/lib/isolated-validation.mjs';
+import { validateIsolated as actualValidateIsolated, safePath } from '../scripts/lib/isolated-validation.mjs';
 import { symlinkCapability } from '../scripts/lib/host-capabilities.mjs';
 import { fileSymlinkTest } from './host-capability-fixture.mjs';
 const validateIsolated = options => actualValidateIsolated({...options,oracles:options.oracles ?? {root:options.repo,files:options.files}});
@@ -22,6 +22,10 @@ test('host capability distinguishes file symlinks from directory junctions',()=>
  assert.ok(['available','unavailable'].includes(capability.file?.status));
  assert.equal(capability.status,capability.directory.status==='available'&&capability.file.status==='available'?'available':'unavailable');
 });
+test('simulated file symlink at the final inventory component is rejected without host link privileges',()=>fixture(async repo=>{
+ const file=join(repo,'linked.test.mjs');
+ await assert.rejects(()=>safePath(repo,'linked.test.mjs',{lstatPath:async path=>({isSymbolicLink:()=>path===file})}),error=>error.message==='unsafe_inventory');
+}));
 test('rejects arbitrary command profiles without executing candidate', () => fixture(async repo => {
  const r = await validateIsolated({repo,files:{},profile:'sh -c true'}); assert.equal(r.status,'blocked'); assert.equal(r.reason_code,'unsupported_profile');
 }));

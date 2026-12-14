@@ -10,14 +10,14 @@ import {fingerprint} from '../scripts/lib/candidate.mjs';
 import {architectureStatus,architectureSourceSnapshot,inspectArchitectureGraph} from '../scripts/lib/architecture-inspection.mjs';
 import {completeArchitecture} from '../scripts/lib/architecture-workflow.mjs';
 const temporary=t=>{const repo=mkdtempSync(join(tmpdir(),'arch-integration-'));t.after(()=>rmSync(repo,{recursive:true,force:true}));return repo;};
-test('materialization records approved simple and modular architecture for future review',t=>{
+test('materialization records approved simple and modular architecture for future review',async t=>{
  for(const profile of ['simple-application','modular-monolith']){
  const target=temporary(t),args=generationOptions({name:'Product',target,presentation:'api',provider:'all'});
- assert.throws(()=>createProject({...args,architectureDecision:undefined}),/arquitetural/);assert.deepEqual(architectureStatus({repo:target}).status,'assessment_required');
+ await assert.rejects(createProject({...args,architectureDecision:undefined}),/arquitetural/);assert.deepEqual(architectureStatus({repo:target}).status,'assessment_required');
  const d=args.architectureDecision;d.profile=profile;
  if(profile==='modular-monolith')d.requirements.modules=[{name:'Requests',depends_on:[],context_refs:[{pointer:'/scope/0',quote:args.context.scope[0]}]},{name:'Owners',depends_on:['Requests'],context_refs:[{pointer:'/known_rules/0',quote:args.context.known_rules[0]}]}];
  d.approval.decision_sha256=architectureDigest(d);
- createProject(args);assert.equal(existsSync(join(target,'src')),false);
+ await createProject(args);assert.equal(existsSync(join(target,'src')),false);
  const state=JSON.parse(readFileSync(join(target,'references/project-state.json'),'utf8'));
  assert.equal(state.capability_recommendations_sha256,fingerprint(readFileSync(join(target,'references/capability-recommendations.md'))));
  assert.equal(architectureStatus({repo:target}).status,'decision_recorded');
@@ -27,7 +27,7 @@ test('materialization records approved simple and modular architecture for futur
  assert.throws(()=>completeArchitecture({repo:target}),/Nenhuma migração/);
  }
 });
-test('decisão arquitetural neutra aceita stack aprovada sem layout gerado',t=>{
+test('decisão arquitetural neutra aceita stack aprovada sem layout gerado',async t=>{
  const target=temporary(t),args=generationOptions({name:'Product',target,presentation:'api'});
  args.architectureDecision.profile='modular-monolith';
  args.architectureDecision.layout.stack='rust';
@@ -38,14 +38,14 @@ test('decisão arquitetural neutra aceita stack aprovada sem layout gerado',t=>{
   {name:'owner_api',depends_on:['orders-service'],context_refs:[{pointer:'/known_rules/0',quote:args.context.known_rules[0]}]}
  ];
  args.architectureDecision.approval.decision_sha256=architectureDigest(args.architectureDecision);
- createProject(args);
+ await createProject(args);
  const current=architectureStatus({repo:target});
  assert.equal(JSON.parse(readFileSync(join(target,'references/architecture-decision.json'),'utf8')).layout.stack,'rust');
  assert.equal(current.status,'decision_recorded');
  assert.equal(current.validation_status,'not_run');
  assert.equal(existsSync(join(target,'src')),false);
 });
-test('architecture inspection reports decision and leaves product validation not run',t=>{
+test('architecture inspection reports decision and leaves product validation not run',async t=>{
  const repo=temporary(t),decision={layout:{name:'Product',presentation:'console',stack:'some-contextual-stack'},profile:'simple-application',requirements:{modules:[]}};
  const result=inspectArchitectureGraph(repo,decision);
  assert.equal(result.status,'not_run');

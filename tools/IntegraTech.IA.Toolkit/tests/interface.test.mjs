@@ -19,15 +19,15 @@ export function interfaceDecision(framework='react-vite') {
  decision.options[0].interface={platform:'web',framework,version:'19.3.1',rendering:'client',source_roots:['frontend'],component_library:'none',style_strategy:'css',design_system:'Identidade visual revisada no plano',targets:['Desktop e mobile'],accessibility:['WCAG 2.2 AA e avaliação manual'],validation:['Tipos, build, interação, teclado e screenshots'],source_urls:[url]};
  return decision;
 }
-function fixture(decision=interfaceDecision()) {
+async function fixture(decision=interfaceDecision()) {
  const repo=mkdtempSync(join(tmpdir(),'interface-'));
  const preparation=preparationFor(fullContext);
  for(const url of decision.options[0].interface?.source_urls??[]){const source=structuredClone(preparation.sources[0]);source.id='interface';source.url=url;source.receipt.final_url=url;preparation.sources.push(source);preparation.coverage.push({topic:'Interface',rationale:'Validar a stack selecionada',source_ids:['interface']});}
- createProject({name:'InterfaceApp',target:repo,presentation:'api',provider:'all',technologyDecision:decision,preparation});
+ await createProject({name:'InterfaceApp',target:repo,presentation:'api',provider:'all',technologyDecision:decision,preparation});
  return repo;
 }
 
-test('structured interface selection requires its own consulted source, never infers UI from API or strings',()=>{
+test('structured interface selection requires its own consulted source, never infers UI from API or strings',async ()=>{
  const repo=mkdtempSync(join(tmpdir(),'interface-approval-'));mkdirSync(join(repo,'references'));
  writeFileSync(join(repo,'references/aceite-tecnologia.md'),'Aceite explícito da decisão técnica.');
  try {
@@ -40,8 +40,8 @@ test('structured interface selection requires its own consulted source, never in
  }finally{rmSync(repo,{recursive:true,force:true});}
 });
 
-test('generation prepares only selected interface skill and provider adapters without frontend business files',()=>{
- const repo=fixture();
+test('generation prepares only selected interface skill and provider adapters without frontend business files',async ()=>{
+ const repo=await fixture();
  try {
   const meta=ui.inspectInterface(repo);
   assert.equal(meta.selection.framework,'react-vite');
@@ -54,8 +54,8 @@ test('generation prepares only selected interface skill and provider adapters wi
  }finally{rmSync(repo,{recursive:true,force:true});}
 });
 
-test('manual skill edits, stale decisions and state paths block interface use and preparation',()=>{
- const repo=fixture();
+test('manual skill edits, stale decisions and state paths block interface use and preparation',async ()=>{
+ const repo=await fixture();
  try {
   const meta=ui.inspectInterface(repo);
   writeFileSync(join(repo,meta.skill_path),'manual content');
@@ -65,19 +65,19 @@ test('manual skill edits, stale decisions and state paths block interface use an
  }finally{rmSync(repo,{recursive:true,force:true});}
 });
 
-test('none stays clean and non-materializable profiles never fall back to React',()=>{
+test('none stays clean and non-materializable profiles never fall back to React',async ()=>{
  const noUI=decisionFor(fullContext);noUI.options[0].interface={platform:'none',framework:'none'};
- const repo=fixture(noUI);
+ const repo=await fixture(noUI);
  try {assert.equal(ui.interfaceStatus(repo).status,'not_required');assert.equal(existsSync(join(repo,'references/interface-profile.json')),false);}
  finally{rmSync(repo,{recursive:true,force:true});}
  const other=interfaceDecision('vue');other.options[0].interface.version='3.5.0';
- const another=fixture(other);
+ const another=await fixture(other);
  try {assert.equal(ui.inspectInterface(another).selection.framework,'vue');assert.equal(ui.interfaceStatus(another).capabilities.generator_available,false);}
  finally{rmSync(another,{recursive:true,force:true});}
 });
 
 test('UI CLI exposes capabilities, refuses business generation before approval, and requires explicit local diagnostics',async()=>{
- const {main}=await import('../scripts/toolkit.mjs');const repo=fixture();
+ const {main}=await import('../scripts/toolkit.mjs');const repo=await fixture();
  try{
   assert.ok((await main(['ui-capabilities'])).profiles.some(p=>p.id==='react-vite'));
   assert.equal((await main(['ui-status','--repo',repo])).status,'ready');
@@ -87,8 +87,8 @@ test('UI CLI exposes capabilities, refuses business generation before approval, 
  }finally{rmSync(repo,{recursive:true,force:true});}
 });
 
-test('generator capability does not silently drop the selected component library or styling technology',()=>{
- const repo=fixture();
+test('generator capability does not silently drop the selected component library or styling technology',async ()=>{
+ const repo=await fixture();
  try{
   const d=JSON.parse(readFileSync(join(repo,'references/technology-decision.json')));
   d.options[0].interface.component_library='Material UI';
@@ -118,7 +118,7 @@ function approveBusiness(repo){
 
 
 test('approved UI generation preserves backend and refuses overwriting customized frontend',async()=>{
- const {generateInterface}=await import('../scripts/lib/interface-generator.mjs');const repo=fixture();
+ const {generateInterface}=await import('../scripts/lib/interface-generator.mjs');const repo=await fixture();
  try{
   approveBusiness(repo);
   const planned=generateInterface({repo,dryRun:true});assert.equal(planned.status,'planned');assert.equal(existsSync(join(repo,'frontend')),false);
@@ -136,7 +136,7 @@ test('UI candidate fixes UX review requirement before dispatch in addition to co
  const {generateInterface}=await import('../scripts/lib/interface-generator.mjs');
  const {startTask,advanceTask}=await import('../scripts/lib/task-loop.mjs');
  const {acceptCandidate,validateCandidate}=await import('../scripts/lib/engineering-loop.mjs');
- const repo=fixture();
+ const repo=await fixture();
  try{
   approveBusiness(repo);generateInterface({repo});
   const delegation={schema_version:1,task_id:'ui-loop',objective:'Ajustar interface aprovada',business_context:'Contexto registrado',technical_context:'React',scope:['frontend'],out_of_scope:[],assigned_agent:'ui-engineer',supporting_agents:[],required_inputs:[],expected_deliverables:['Interface'],constraints:[],file_ownership:{read:['frontend'],write:['frontend']},risks:[],acceptance_criteria:['Navegação acessível'],validation_commands:[],evidence_required:[],deadline_or_priority:'normal',human_gate:'none',experience_impact:{classification:'direct',rationale:'A mudança altera navegação e feedback visível.'}};
@@ -155,7 +155,7 @@ test('explicit indirect UX impact requires review even when only backend code ch
  const {generateInterface}=await import('../scripts/lib/interface-generator.mjs');
  const {startTask,advanceTask}=await import('../scripts/lib/task-loop.mjs');
  const {acceptCandidate}=await import('../scripts/lib/engineering-loop.mjs');
- const repo=fixture();
+ const repo=await fixture();
  try{
   approveBusiness(repo);generateInterface({repo});mkdirSync(join(repo,'src'),{recursive:true});writeFileSync(join(repo,'src/main.mjs'),'export const value = "original";');
   const delegation={schema_version:1,task_id:'indirect-ux',objective:'Alterar erros retornados ao cliente',business_context:'Contexto registrado',technical_context:'React e API',scope:['src'],out_of_scope:[],assigned_agent:'application-engineer',supporting_agents:[],required_inputs:[],expected_deliverables:['Erro coerente'],constraints:[],file_ownership:{read:['.'],write:['.']},risks:[],acceptance_criteria:['Erro apresentado de forma compreensível'],validation_commands:[],evidence_required:[],deadline_or_priority:'normal',human_gate:'none',experience_impact:{classification:'indirect',rationale:'O texto da API é exibido pela jornada de interface.',affected_journeys:['Cadastro']}};
@@ -171,7 +171,7 @@ test('unknown UX impact and false not-applicable classification block interface 
  const {startTask,advanceTask}=await import('../scripts/lib/task-loop.mjs');
  const {acceptCandidate}=await import('../scripts/lib/engineering-loop.mjs');
  for(const impact of [{classification:'unknown',rationale:'Ainda não avaliado.'},{classification:'not_applicable',rationale:'Sem impacto UX.'}]){
-  const repo=fixture();
+  const repo=await fixture();
   try{
    approveBusiness(repo);generateInterface({repo});
    const delegation={schema_version:1,task_id:'invalid-impact',objective:'Alterar interface',business_context:'Contexto registrado',technical_context:'React',scope:['frontend'],out_of_scope:[],assigned_agent:'ui-engineer',supporting_agents:[],required_inputs:[],expected_deliverables:['UI'],constraints:[],file_ownership:{read:['frontend'],write:['frontend']},risks:[],acceptance_criteria:['Fluxo coerente'],validation_commands:[],evidence_required:[],deadline_or_priority:'normal',human_gate:'none',experience_impact:impact};
@@ -187,7 +187,7 @@ test('UX medium findings remain delivery-visible as approved with remarks after 
  const {startTask,advanceTask}=await import('../scripts/lib/task-loop.mjs');
  const {acceptCandidate,validateCandidate,reviewCandidate,engineeringStatus}=await import('../scripts/lib/engineering-loop.mjs');
  const {fingerprint}=await import('../scripts/lib/candidate.mjs');
- const repo=fixture();
+ const repo=await fixture();
  try{
   approveBusiness(repo);generateInterface({repo});
   const delegation={schema_version:1,task_id:'ux-remarks',objective:'Ajustar confirmação de salvamento',business_context:'Contexto registrado',technical_context:'React',scope:['frontend'],out_of_scope:[],assigned_agent:'ui-engineer',supporting_agents:[],required_inputs:[],expected_deliverables:['Confirmação'],constraints:[],file_ownership:{read:['frontend'],write:['frontend']},risks:[],acceptance_criteria:['O resultado do salvamento fica claro'],validation_commands:[],evidence_required:[],deadline_or_priority:'normal',human_gate:'none',experience_impact:{classification:'direct',rationale:'A alteração muda feedback visível após salvar.',affected_journeys:['Salvar cadastro']}};
@@ -210,8 +210,8 @@ test('UX medium findings remain delivery-visible as approved with remarks after 
  }finally{rmSync(repo,{recursive:true,force:true});}
 });
 
-test('preparation recovery refuses live or unknown writers and clears only confirmed dead pre-write lock',()=>{
- const repo=fixture();
+test('preparation recovery refuses live or unknown writers and clears only confirmed dead pre-write lock',async ()=>{
+ const repo=await fixture();
  try{
   mkdirSync(join(repo,'.scratch'),{recursive:true});const path=join(repo,'.scratch/interface.lock');
   writeFileSync(path,JSON.stringify({pid:process.pid,journal:null}));assert.throws(()=>ui.recoverInterface({repo}),/ativo|encerramento/);
@@ -222,7 +222,7 @@ test('preparation recovery refuses live or unknown writers and clears only confi
 });
 
 test('SIMULATED local UI diagnostic records sanitized checks but never grants isolated delivery',async()=>{
- const {generateInterface,validateInterface}=await import('../scripts/lib/interface-generator.mjs');const repo=fixture();
+ const {generateInterface,validateInterface}=await import('../scripts/lib/interface-generator.mjs');const repo=await fixture();
  try{
   approveBusiness(repo);generateInterface({repo});mkdirSync(join(repo,'frontend/node_modules'));
   const calls=[];const result=await validateInterface({repo,local:true,runner:async invocation=>{calls.push(invocation.args);return {code:0,stdout:'private-output-not-for-reports'};}});
@@ -235,10 +235,10 @@ test('SIMULATED local UI diagnostic records sanitized checks but never grants is
 
 test('new descendant does not inherit the parent interface selection, metadata or frontend',async()=>{
  const {generationOptions}=await import('./generation-fixture.mjs');
- const {pathToFileURL}=await import('node:url');const repo=fixture();const child=mkdtempSync(join(tmpdir(),'interface-child-'));
+ const {pathToFileURL}=await import('node:url');const repo=await fixture();const child=mkdtempSync(join(tmpdir(),'interface-child-'));
  try{
   const {createProject:again}=await import(pathToFileURL(join(repo,'tools/InterfaceApp.IA.Toolkit/scripts/lib/project-generator.mjs')));
-  again(generationOptions({name:'CleanChild',target:child,presentation:'console'}));
+  await again(generationOptions({name:'CleanChild',target:child,presentation:'console'}));
   assert.equal(existsSync(join(child,'references/interface-profile.json')),false);
   assert.equal(existsSync(join(child,'frontend')),false);
   assert.equal(JSON.parse(readFileSync(join(child,'references/technology-decision.json'))).options[0].interface,undefined);
@@ -252,7 +252,7 @@ test('approved UI roots cover Angular inline TS and native MAUI CSharp even with
  for(const [framework,file]of [['angular','app.component.ts'],['maui','MainPage.cs']]){
   const decision=interfaceDecision(framework);const selection=decision.options[0].interface;
   selection.version=framework==='maui'?'8.0.0':'21.0.0';selection.platform=framework==='maui'?'native':'web';selection.rendering=framework==='maui'?'native':'client';selection.source_roots=['src/app'];
-  const repo=fixture(decision);
+  const repo=await fixture(decision);
   try{
    approveBusiness(repo);mkdirSync(join(repo,'src/app'),{recursive:true});writeFileSync(join(repo,'src/app',file),'original UI');
    const delegation={schema_version:1,task_id:'inline-ui',objective:'Atualizar interface',business_context:'Contexto registrado',technical_context:framework,scope:['src/app'],out_of_scope:[],assigned_agent:'application-engineer',supporting_agents:[],required_inputs:[],expected_deliverables:['UI'],constraints:[],file_ownership:{read:['src/app'],write:['src/app']},risks:[],acceptance_criteria:['Interface funcional'],validation_commands:[],evidence_required:[],deadline_or_priority:'normal',human_gate:'none'};
@@ -267,7 +267,7 @@ test('approved UI roots cover Angular inline TS and native MAUI CSharp even with
 });
 
 test('product UX brief requires actual direction, journeys, prototype and human reference; changes invalidate it',async()=>{
- const design=await import('../scripts/lib/interface-design.mjs');const repo=fixture();
+ const design=await import('../scripts/lib/interface-design.mjs');const repo=await fixture();
  try{
   assert.equal(design.initializeDesign({repo}).status,'exists');
   assert.throws(()=>design.inspectDesign(repo),/design|UX/);
@@ -280,7 +280,7 @@ test('product UX brief requires actual direction, journeys, prototype and human 
 });
 
 test('accepted design records selected proposal as product standard and accepts local user references',async()=>{
- const {inspectDesign,designDigest}=await import('../scripts/lib/interface-design.mjs');const repo=fixture();
+ const {inspectDesign,designDigest}=await import('../scripts/lib/interface-design.mjs');const repo=await fixture();
  try{
   approveBusiness(repo);const path=join(repo,'references/interface-design.json');const design=JSON.parse(readFileSync(path));
   delete design.design_reference;writeFileSync(path,JSON.stringify(design));assert.throws(()=>inspectDesign(repo),/referência|padrão/);

@@ -109,12 +109,12 @@ test('grafo: CLI aceita subcomandos e rejeita vazio/inválido',async()=>{
 test('grafo: geração e regeneração distribuem comandos sem herdar relações',async()=>{
   const {createProject}=await import('./generation-fixture.mjs');
   const target=mkdtempSync(join(tmpdir(),'trace-generated-'));
-  createProject({name:'ProjetoGrafo',target,provider:'all',presentation:'api'});
+  await createProject({name:'ProjetoGrafo',target,provider:'all',presentation:'api'});
   const path=join(target,'references/traceability-graph.json');
   assert.ok(JSON.parse(readFileSync(path,'utf8')).nodes.some(n=>n.kind==='requirement'));
   writeFileSync(path,JSON.stringify({schema_version:1,nodes:[{id:'PRIVATE'}],edges:[]}));
   const {createProject:generateAgain}=await import(pathToFileURL(join(target,'tools/ProjetoGrafo.IA.Toolkit/tests/generation-fixture.mjs')));
-  const child=mkdtempSync(join(tmpdir(),'trace-descendant-'));generateAgain({name:'OutroGrafo',target:child,provider:'cursor',presentation:'console'});
+  const child=mkdtempSync(join(tmpdir(),'trace-descendant-'));await generateAgain({name:'OutroGrafo',target:child,provider:'cursor',presentation:'console'});
   const nextGraph=JSON.parse(readFileSync(join(child,'references/traceability-graph.json'),'utf8'));
   assert.ok(nextGraph.nodes.some(n=>n.kind==='context'));
   assert.ok(!nextGraph.nodes.some(n=>n.id==='PRIVATE'));

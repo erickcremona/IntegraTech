@@ -1,8 +1,33 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { taskPaths } from './task-loop.mjs';
+import { snapshot, taskPaths } from './task-loop.mjs';
+import { changes, inventory } from './candidate.mjs';
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+
+function snapshotSummary(repo, state) {
+  const matches = state.snapshot_matches ?? snapshot(repo, { file_ownership: state.ownership }) === state.snapshot;
+  const before = state.engineering?.files ?? state.baseline_files;
+  if (!Array.isArray(before)) return { matches, inventory: 'unavailable' };
+  let after;
+  try { after = inventory(repo); }
+  catch { return { matches, inventory: 'unavailable' }; }
+  const previous = new Set(before.map(file => file.path));
+  const current = new Set(after.map(file => file.path));
+  const groups = { added: [], removed: [], modified: [] };
+  for (const path of changes(before, after)) {
+    const group = !previous.has(path) ? 'added' : !current.has(path) ? 'removed' : 'modified';
+    groups[group].push(path);
+  }
+  return {
+    matches,
+    inventory: 'compared',
+    reference: state.engineering ? 'candidate' : 'task_baseline',
+    files: Object.fromEntries(Object.entries(groups).map(([kind, paths]) => [kind, {
+      count: paths.length, paths: paths.slice(0, 10)
+    }]))
+  };
+}
 
 function nextAction(state) {
   const status=state.effective_status??state.status;
@@ -48,6 +73,7 @@ export function taskRunSummary({ repo, state }) {
     revision: state.revision,
     status: state.status,
     effective_status: status,
+    snapshot: snapshotSummary(repo, state),
     gates: {
       human: state.human_gate,
       last_check: lastGate ? { result: lastGate.result, reason: lastGate.reason ?? null } : null,

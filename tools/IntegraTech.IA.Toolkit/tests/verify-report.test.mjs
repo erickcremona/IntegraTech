@@ -17,4 +17,5 @@ test('verification never marks a suite complete when symlink security oracles ar
  assert.deepEqual(testSuiteOutcome({result:{code:0},report:'# SKIP symlink_unavailable',symlinkStatus:'available'}),{status:'blocked',reason_code:'symlink_unavailable'});
  assert.deepEqual(testSuiteOutcome({result:{code:0},report:'all tests passed',symlinkStatus:'unavailable'}),{status:'blocked',reason_code:'symlink_unavailable'});
  assert.deepEqual(testSuiteOutcome({result:{code:0},report:'all tests passed',symlinkStatus:'available'}),{status:'passed'});
+ assert.deepEqual(testSuiteOutcome({result:{code:1},report:'',symlinkStatus:'unavailable'}),{status:'failed',reason_code:'EXIT_NONZERO'});
 });

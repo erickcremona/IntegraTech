@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSyncWithFileFallback as execFileSync } from './process-fallback.mjs';
 import { readFileSync, existsSync } from 'node:fs';
 import { contained } from './paths.mjs';
 export function scanText(text) {

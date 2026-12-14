@@ -8,7 +8,7 @@ import { main } from '../scripts/toolkit.mjs';
 import { checkPolicy } from '../scripts/lib/policy.mjs';
 import { verifyArchitectureOracles } from '../scripts/lib/architecture-oracles.mjs';
 
-test('archived architecture oracle transitions are checked without regeneration', () => {
+test('archived architecture oracle transitions are checked without regeneration', async () => {
   const path = 'tests/Legacy.Arquitetura.Tests/Program.cs';
   const state = {
     architecture_oracle_transition: { path, original_sha256: 'a'.repeat(64), target_sha256: 'b'.repeat(64), decision_sha256: 'c'.repeat(64) },
@@ -38,7 +38,7 @@ function fixture() {
   return repo;
 }
 
-test('starts blocked until a valid explicit transition', () => {
+test('starts blocked until a valid explicit transition', async () => {
   const repo = fixture();
   try {
     const state = startTask({ repo, delegation: JSON.parse(readFileSync(join(repo, 'task.json'))), phase: 'toolkit', provider: 'codex' });
@@ -47,7 +47,32 @@ test('starts blocked until a valid explicit transition', () => {
   } finally { rmSync(repo, { recursive: true, force: true }); }
 });
 
-test('retries with the same task identity resume one loop and conflicting reuse is rejected', () => {
+test('compact status diagnoses file drift and keeps a moved checkout comparable', async () => {
+  const repo = fixture();
+  const moved = `${repo}-moved`;
+  try {
+    const { renameSync } = await import('node:fs');
+    const { id } = startTask({ repo, delegation: JSON.parse(readFileSync(join(repo, 'task.json'))), phase: 'toolkit', provider: 'codex' });
+    renameSync(repo, moved);
+    const status = () => main(['loop-status', '--id', id, '--repo', moved]);
+    assert.equal((await status()).snapshot.matches, true);
+    writeFileSync(join(moved, 'src/new.txt'), 'new');
+    writeFileSync(join(moved, 'src/initial.txt'), 'changed');
+    rmSync(join(moved, 'task.json'));
+    const { snapshot } = await status();
+    assert.equal(snapshot.matches, false);
+    assert.deepEqual(snapshot.files, {
+      added: { count: 1, paths: ['src/new.txt'] },
+      removed: { count: 1, paths: ['task.json'] },
+      modified: { count: 1, paths: ['src/initial.txt'] }
+    });
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+    rmSync(moved, { recursive: true, force: true });
+  }
+});
+
+test('retries with the same task identity resume one loop and conflicting reuse is rejected', async () => {
   const repo = fixture();
   try {
     const delegation = JSON.parse(readFileSync(join(repo, 'task.json')));
@@ -59,7 +84,7 @@ test('retries with the same task identity resume one loop and conflicting reuse 
   } finally { rmSync(repo, { recursive: true, force: true }); }
 });
 
-test('persists the selected Cursor provider without changing the task identity', () => {
+test('persists the selected Cursor provider without changing the task identity', async () => {
   const repo = fixture();
   try {
     const state = startTask({ repo, delegation: JSON.parse(readFileSync(join(repo, 'task.json'))), phase: 'toolkit', provider: 'cursor' });
@@ -67,7 +92,7 @@ test('persists the selected Cursor provider without changing the task identity',
   } finally { rmSync(repo, { recursive: true, force: true }); }
 });
 
-test('requires expected revision and persists an append-only transition', () => {
+test('requires expected revision and persists an append-only transition', async () => {
   const repo = fixture();
   try {
     const started = startTask({ repo, delegation: JSON.parse(readFileSync(join(repo, 'task.json'))), phase: 'toolkit', provider: 'codex' });
@@ -98,7 +123,7 @@ test('CLI exposes task creation, inspection, and gate recheck without accepting 
   } finally { rmSync(repo, { recursive: true, force: true }); }
 });
 
-test('rejects transitions after owned files change', () => {
+test('rejects transitions after owned files change', async () => {
   const repo = fixture();
   try {
     const started = startTask({ repo, delegation: JSON.parse(readFileSync(join(repo, 'task.json'))), phase: 'toolkit', provider: 'codex' });
@@ -108,7 +133,7 @@ test('rejects transitions after owned files change', () => {
   } finally { rmSync(repo, { recursive: true, force: true }); }
 });
 
-test('rejects a locally edited state that claims an unobserved delivery status', () => {
+test('rejects a locally edited state that claims an unobserved delivery status', async () => {
   const repo = fixture();
   try {
     const started = startTask({ repo, delegation: JSON.parse(readFileSync(join(repo, 'task.json'))), phase: 'toolkit', provider: 'codex' });
@@ -120,7 +145,7 @@ test('rejects a locally edited state that claims an unobserved delivery status',
   } finally { rmSync(repo, { recursive: true, force: true }); }
 });
 
-test('recovery refuses live writers and clears a confirmed dead transition lock', () => {
+test('recovery refuses live writers and clears a confirmed dead transition lock', async () => {
   const repo = fixture();
   try {
     const started = startTask({ repo, delegation: JSON.parse(readFileSync(join(repo, 'task.json'))), phase: 'toolkit', provider: 'codex' });
@@ -133,7 +158,7 @@ test('recovery refuses live writers and clears a confirmed dead transition lock'
   } finally { rmSync(repo, { recursive: true, force: true }); }
 });
 
-test('recovery clears an interrupted task creation before allowing an idempotent retry', () => {
+test('recovery clears an interrupted task creation before allowing an idempotent retry', async () => {
   const repo = fixture();
   try {
     const root = join(repo, 'qa-artifacts', 'loops');
@@ -152,7 +177,7 @@ test('recovery clears an interrupted task creation before allowing an idempotent
   } finally { rmSync(repo, { recursive: true, force: true }); }
 });
 
-test('recovery keeps an incomplete creation lock when its writer cannot be identified', () => {
+test('recovery keeps an incomplete creation lock when its writer cannot be identified', async () => {
   const repo = fixture();
   try {
     const root = join(repo, 'qa-artifacts', 'loops');
@@ -166,7 +191,7 @@ test('recovery keeps an incomplete creation lock when its writer cannot be ident
   } finally { rmSync(repo, { recursive: true, force: true }); }
 });
 
-test('toolkit write policy is limited to the platform engineer in toolkit phase', () => {
+test('toolkit write policy is limited to the platform engineer in toolkit phase', async () => {
   const repo = fixture();
   try {
     assert.equal(checkPolicy({ repo, action: 'implement_toolkit', agent: 'platform-engineer', phase: 'toolkit' }).status, 'allowed');

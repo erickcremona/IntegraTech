@@ -18,7 +18,7 @@ const selections = [
   ['codex', true, false, false], ['claude', false, true, false],
   ['both', true, true, false], ['cursor', false, false, true], ['all', true, true, true]
 ];
-test('Cursor: matriz preserva both e gera somente adaptadores selecionados', () => {
+test('Cursor: matriz preserva both e gera somente adaptadores selecionados', async () => {
   for (const [selection, codex, claude, cursor] of selections) {
     const files = providerFiles(selection, catalog.specialists, [['integratech-example', 'conteúdo canônico da skill']]);
     assert.equal(files.has('AGENTS.md'), codex || cursor, selection);
@@ -84,7 +84,7 @@ test('Cursor: geração e regeneração atualizam nomes sem copiar adaptadores i
   const { createProject } = await import('./generation-fixture.mjs');
   for (const provider of ['cursor', 'all']) {
     const target = temp('cursor-project-');
-    createProject({ name: 'LojaCursor', target, provider, presentation: 'api' });
+    await createProject({ name: 'LojaCursor', target, provider, presentation: 'api' });
     assert.equal(read(join(target, 'project.json')).provider, provider);
     assert.equal(existsSync(join(target, '.cursor/rules/lojacursor.mdc')), true);
     assert.equal(existsSync(join(target, '.codex')), provider === 'all');
@@ -99,7 +99,7 @@ test('Cursor: geração e regeneração atualizam nomes sem copiar adaptadores i
     const { createProject: again } = await import(pathToFileURL(join(toolkit, 'lib/project-generator.mjs')));
     for (const nextProvider of ['cursor', 'both']) {
       const child = temp('cursor-regenerated-');
-      again(generationOptions({ name: 'LojaSeguinte', target: child, provider: nextProvider, presentation: 'console' }));
+      await again(generationOptions({ name: 'LojaSeguinte', target: child, provider: nextProvider, presentation: 'console' }));
       assert.equal(existsSync(join(child, '.cursor/rules/private.mdc')), false);
       assert.equal(existsSync(join(child, '.cursor')), nextProvider === 'cursor');
       const { main: nextMain } = await import(pathToFileURL(join(child, 'tools/LojaSeguinte.IA.Toolkit/scripts/toolkit.mjs')));
@@ -141,7 +141,8 @@ test('Cursor: handoff aceita origem Cursor sem habilitar dispatcher nem avaliaç
 const isModel = read(join(repoRoot, 'project.json')).is_model;
 test('Cursor: CLI cria e adota com escolha explícita e recuperação', { skip: !isModel }, async () => {
   const transport = cliResearchFixture();
-  const run = args => main(args, { researchRequest });
+  const fixture = generationOptions({ name: 'ViaCursor', target: temp('cursor-readiness-'), provider: 'cursor' });
+  const run = args => main(args, { researchRequest, hostDependencies: fixture.hostDependencies, readinessReport: fixture.readinessReport });
   const inputs = temp('cursor-cli-inputs-');
   const inputArgs = transport.prepare(inputs);
   const created = temp('cursor-cli-create-');

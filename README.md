@@ -96,7 +96,9 @@ Uma instalação pode manter vários vínculos, selecionados explicitamente por 
 
 No [repositório oficial](https://github.com/erickcremona/IntegraTech), use **Use this template → Create a new repository** ou **Code → Download ZIP**. Abra sua cópia no Codex, Claude Code ou Cursor. O repositório oficial permanece como modelo reutilizável; o GitHub não renomeia namespaces automaticamente.
 
-Requisitos centrais do toolkit: **Node.js >=22**, npm e `curl` para pesquisa HTTPS; Git também é verificado quando a cópia tem `.git`. Use `npm run toolkit -- dependencies --provider <codex|claude|cursor|both|all>` para consultar o ambiente. O diagnóstico mostra fontes oficiais e comandos sugeridos sem instalar automaticamente. CLIs Codex/Claude são necessárias ao dispatcher de revisão independente; sua ausência limita essa capacidade, mas não a sessão nativa do provedor. Uma inspeção inconclusiva de requisito central bloqueia a adoção até nova verificação. Autenticação não é verificada automaticamente; Cursor usa a sessão nativa. Runtimes e SDKs de produto dependem da tecnologia aprovada e são definidos no plano do produto. Plugins externos/MCPs só são necessários quando o plano aprovado os exigir.
+Requisitos centrais do toolkit: **Node.js >=22** e `curl` para pesquisa HTTPS; npm fornece atalhos e é opcional para os comandos iniciados diretamente no Node. Git também é verificado quando a cópia tem `.git`. Use `npm run toolkit -- dependencies --provider <codex|claude|cursor|both|all>` para consultar o ambiente. O diagnóstico mostra fontes oficiais e comandos sugeridos sem instalar automaticamente. CLIs Codex/Claude são necessárias ao dispatcher de revisão independente; sua ausência limita essa capacidade, mas não a sessão nativa do provedor. Uma inspeção inconclusiva de requisito central bloqueia a adoção até nova verificação. Autenticação não é verificada automaticamente; Cursor usa a sessão nativa. Runtimes e SDKs de produto dependem da tecnologia aprovada e são definidos no plano do produto. Plugins externos/MCPs só são necessários quando o plano aprovado os exigir.
+
+Antes de preparar uma adoção, use `npm run toolkit -- adoption-preflight` para descobrir conflitos da cópia e pré-requisitos pendentes. A descoberta pode seguir em paralelo.
 
 No primeiro uso, a fábrica verifica se o runtime, `curl` e os agentes/skills do provedor selecionado estão disponíveis (`npm run toolkit -- doctor --quick`). Se um adaptador estiver ausente, mostra como restaurá-lo sem sobrescrever personalizações; o CTO pode usar a skill canônica e seguir com discovery e tarefas independentes enquanto isso. Instalações e autenticação de ferramentas globais continuam sob controle do usuário.
 
@@ -156,7 +158,7 @@ Análises e pesquisas independentes podem ser delegadas em paralelo pela sessão
 
 O **grafo de rastreabilidade** relaciona documentos e itens explícitos de contexto, requisitos, decisões, tarefas, componentes, testes, evidências e aceites. O agente de rastreabilidade sincroniza essas relações e separa propostas ambíguas para revisão. Um grafo vazio ou incompleto não comprova cobertura. [Grafo e análise de impacto](docs/inicio/grafo-rastreabilidade.md).
 
-O **loop assistido** registra o candidato e vincula validação e revisões ao mesmo hash do código. Preserva testes originais, limita tentativas e correções e invalida evidências quando os insumos mudam. A implementação ocorre na sessão nativa; a implementação automática permanece desabilitada. [Funcionamento do loop](docs/inicio/loop-engenharia.md).
+O **loop assistido** registra o candidato e vincula validação e revisões ao mesmo hash do código. Preserva testes originais, limita tentativas e correções e invalida evidências quando os insumos mudam. A implementação ocorre na sessão nativa; a implementação automática permanece desabilitada. [Funcionamento do loop](docs/inicio/loop-engenharia.md). Antes de aprovar o plano, use `npm run toolkit -- validation-host` no executor previsto. Na retomada, `loop-status` resume as diferenças de arquivos em relação ao candidato registrado.
 
 Validações usam os perfis fixos no sistema operacional da sessão, com ambiente reduzido, cópia temporária e limites de tempo/saída. Executam com as permissões do usuário local e são registradas como `host_controlled`, com isolamento `unverified`. O dispatcher automatiza revisões Codex/Claude com pacote explícito autorizado e provedor compatível; Cursor usa a sessão nativa e seus adaptadores, sem dispatcher automatizado. Testes locais e simulações não comprovam funcionamento dos serviços externos. [Limites e confiabilidade](docs/inicio/confiabilidade.md).
 
@@ -187,7 +189,7 @@ npm run toolkit -- precheck --phase discovery
 
 Esses comandos verificam o toolkit. As validações de produto devem ser definidas no plano aprovado e usar ferramentas disponíveis para a tecnologia selecionada. `doctor` verifica capacidades das CLIs, sem comprovar autenticação ou disponibilidade de modelo. `npm run verify` verifica o toolkit, sem exigir o runtime do produto nem executar avaliações com modelos reais automaticamente.
 
-`npm run toolkit -- help` mostra rotas, ações de política e contratos diretamente das definições do toolkit. `npm run check` valida os adaptadores instalados, os papéis do catálogo e todos os esquemas de contrato suportados.
+`npm run toolkit -- help` mostra rotas, ações de política e contratos diretamente das definições do toolkit. `npm run check` valida os adaptadores instalados, os papéis do catálogo e todos os esquemas de contrato suportados. Se a verificação reportar `subprocess_pipes_denied` no Windows, consulte [o guia de verificação](docs/inicio/confiabilidade.md).
 
 Para gerar em outra pasta vazia, após preparar contexto completo, pesquisa externa e decisão aprovada:
 
@@ -217,3 +219,5 @@ Consulte [arquitetura contextual](docs/inicio/arquitetura-contextual.md) para es
 
 
 O desenho de sistema é condicional aos riscos e atributos dos requisitos. Consulte [quando e como usar system design](docs/inicio/system-design.md); se exigido ou recomendado, o registro fica vinculado ao desenho técnico e ao aceite SDD.
+
+A coleta e validação das fontes é assíncrona e aguardada em todas as etapas de materialização. `npm run verify` cria relatório TAP por execução e somente emite evidência se o hash permanecer estável durante toda a suíte. Criação e adoção exigem essa evidência atual. Falha de inicialização do executor não consome tentativa; disponibilidade de revisores é sondada antes da reserva, mantendo bloqueio de replay depois dela.

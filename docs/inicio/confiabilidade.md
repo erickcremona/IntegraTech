@@ -2,9 +2,11 @@
 
 ## Verificação reproduzível e CI
 
+No Windows, o executor do toolkit tenta pipes primeiro e, se receber `EPERM`, repete o comando com entrada e saídas em arquivos temporários. Isso atende hosts que bloqueiam pipes anônimos, mas permitem handles de arquivo; uma proibição real de iniciar o processo continua bloqueando a operação.
+
 `npm run verify` executa o baseline (somente no modelo), suíte do toolkit, consistência dos adaptadores, avaliações locais e padrões de segredos. Não compila nem cria produtos de exemplo e não exige runtime de produto. Os testes de criação e adoção usam decisões e fontes simuladas por fixtures explícitas; isso não comprova pesquisa de domínio real nem execução de modelos de IA. Requer Node.js; outros utilitários podem depender de recursos locais documentados. É o comando usado em `.github/workflows/validate.yml`.
 
-Os oráculos de segurança que exercitam junctions de diretório e symlinks de arquivo dependem das permissões efetivas do host. Um teste pulado por `symlink_unavailable` mantém `verify` bloqueado; o toolkit não converte a indisponibilidade em aprovação.
+Os oráculos de segurança que exercitam junctions de diretório e symlinks de arquivo dependem das permissões efetivas do host. Testes unitários simulam a detecção de symlink para permitir desenvolvimento local sem esse privilégio; eles não substituem a prova do sistema de arquivos. Se o host não permitir links reais, `verify` continua bloqueado, mas conclui as outras verificações e não emite evidência aprovada. A CI tem um job Windows que exige a criação real de symlink de arquivo e junction antes de executar a suíte. A prova só está concluída quando esse job passar no runner; a configuração local não presume a permissão da imagem hospedada.
 
 O CI usa ações oficiais fixadas por SHA, conteúdo read-only, checkout sem persistir credenciais e nenhum secret de modelo. Não faz deploy nem chama modelos reais. Uma execução local não comprova que o workflow remoto passou; confira GitHub Actions.
 
@@ -63,3 +65,9 @@ No repositório-modelo, contexto e plano pendentes bloqueiam design/business cor
 
 
 O loop assistido vincula candidato, oráculos originais, perfil, validação e revisões. Consulte [loop de engenharia](loop-engenharia.md). A validação executa localmente no sistema da sessão e registra `host_controlled` com isolamento `unverified`; não comprova confinamento de arquivos ou rede. Testes de protocolo/simulações não comprovam execução real dos provedores.
+
+Execução no host e isolamento Windows são evidências diferentes. Quando um produto adotar `windows-appcontainer-classic-v1`, exija probes reais vinculadas ao candidato e revisão independente conforme [isolamento Windows](isolamento-windows.md); a validação local `host_controlled` não substitui esse backend nem sua prova de rede.
+
+### Integridade da validação do modelo
+
+Cada execução usa um TAP exclusivo para evitar colisão entre verificações concorrentes. A evidência de aprovação é gravada atomicamente apenas quando o hash do toolkit não mudou durante a suíte. Um hash divergente bloqueia a emissão da nova evidência; a evidência antiga não libera criação nem adoção.

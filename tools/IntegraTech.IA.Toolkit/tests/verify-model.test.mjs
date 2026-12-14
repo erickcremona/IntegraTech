@@ -20,10 +20,11 @@ test('verificação integral não requer runtime nem projetos de produto', () =>
 });
 
 test('timeout global de verify cobre a suíte serial medida', () => {
-  assert.match(source, /timeoutMs:\s*60\s*\*\s*60\s*\*\s*1000/);
-  assert.match(source, /--test-concurrency=4/);
-  assert.doesNotMatch(source, /--test-isolation=none/);
+  assert.match(source, /timeoutMs:\s*Math\.max\(1,\s*60\s*\*\s*60\s*\*\s*1000\s*-\s*\(Date\.now\(\)\s*-\s*started\)\)/);
+  assert.match(source, /--test-isolation=none/);
+  assert.match(source, /--test-concurrency=1/);
+  assert.match(source, /test_file:\s*file\.split/);
+  assert.match(source, /writeFileSync\(tapPath, reports\.join/);
+  assert.match(source, /status,completed_at:new Date\(\)\.toISOString\(\)/);
   assert.match(source, /--test-reporter=tap/);
-  assert.match(source, /--test-reporter-destination=/);
-  assert.match(source, /outputPath:\s*reporter/);
 });

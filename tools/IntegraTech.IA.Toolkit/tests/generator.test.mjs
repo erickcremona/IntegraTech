@@ -11,7 +11,7 @@ const generatorUrl = new URL('./generation-fixture.mjs', import.meta.url);
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
 const canonicalAuthors = readFileSync(new URL('../../../AUTHORS.md', import.meta.url), 'utf8');
 const originCredit = canonicalAuthors.split('\n').find(line => line.startsWith('Este projeto foi criado com base no '));
-test('skills de arquitetura não dependem dos scaffolds de produto removidos', () => {
+test('skills de arquitetura não dependem dos scaffolds de produto removidos', async () => {
   const skill = readFileSync(new URL('../fabrica/skills/integratech-arquitetura/SKILL.md', import.meta.url), 'utf8');
   assert.match(skill, /arquitetura escolhida e aprovada/);
   assert.doesNotMatch(skill, /testes de arquitetura|dependências entre camadas/i);
@@ -20,25 +20,25 @@ test('gerador: simulação não escreve; rejeita nomes, destino interno e colis�
   const { createProject } = await import(generatorUrl);
   const { repoRoot } = await import('../scripts/lib/installer.mjs');
   const empty = mkdtempSync(join(tmpdir(), 'model-dry-'));
-  assert.equal(createProject({ name: 'NovaLoja', target: empty, provider: 'both', presentation: 'worker', dryRun: true }).status, 'planned');
+assert.equal((await createProject({ name: 'NovaLoja', target: empty, provider: 'both', presentation: 'worker', dryRun: true })).status, 'planned');
   assert.deepEqual(readdirSync(empty), []);
   for (const name of ['../Invalid', 'bad name', 'lowercase', 'NUL', 'A.B', 'A;B'])
-    assert.throws(() => createProject({ name, target: empty, provider: 'both', presentation: 'worker' }));
-  assert.throws(() => createProject({ name: 'NovaLoja', target: join(repoRoot, 'child'), provider: 'both', presentation: 'worker' }));
+    await assert.rejects(createProject({ name, target: empty, provider: 'both', presentation: 'worker' }));
+  await assert.rejects(createProject({ name: 'NovaLoja', target: join(repoRoot, 'child'), provider: 'both', presentation: 'worker' }));
   writeFileSync(join(empty, 'personal.txt'), 'preservar');
-  assert.throws(() => createProject({ name: 'NovaLoja', target: empty, provider: 'both', presentation: 'worker' }));
+  await assert.rejects(createProject({ name: 'NovaLoja', target: empty, provider: 'both', presentation: 'worker' }));
   assert.equal(readFileSync(join(empty, 'personal.txt'), 'utf8'), 'preservar');
 });
 symlinkTest(test,'gerador: rejeita destino que atravessa junction',async()=>{
  const {createProject}=await import(generatorUrl);const empty=mkdtempSync(join(tmpdir(),'model-link-target-'));const linkParent=mkdtempSync(join(tmpdir(),'model-link-'));
  symlinkSync(empty,join(linkParent,'link'),'junction');
- assert.throws(()=>createProject({name:'NovaLoja',target:join(linkParent,'link','new'),provider:'both',presentation:'worker'}));
+ await assert.rejects(createProject({name:'NovaLoja',target:join(linkParent,'link','new'),provider:'both',presentation:'worker'}));
 });
 test('gerador: materializa identidade e provedores independentes', async () => {
   const { createProject } = await import(generatorUrl);
   for (const [name, presentation, provider] of [['NovaLoja', 'worker', 'both'], ['ClienteLivre', 'api', 'codex'], ['TarefaLivre', 'console', 'claude']]) {
     const target = mkdtempSync(join(tmpdir(), 'model-generated-'));
-    const result = createProject({ name, target, provider, presentation });
+    const result = await createProject({ name, target, provider, presentation });
     assert.equal(result.status, 'created');
     assert.ok(existsSync(join(target, 'references/toolkit-feedback.jsonl')));
     assert.ok(readFileSync(join(target, 'references/toolkit-feedback.md'), 'utf8').includes('a captura não interrompe'));
@@ -58,7 +58,18 @@ test('gerador: materializa identidade e provedores independentes', async () => {
     const toolkit = join(target, `tools/${name}.IA.Toolkit`);
     assert.ok(existsSync(join(toolkit, 'scripts/lib/task-loop.mjs')));
     assert.ok(existsSync(join(toolkit, 'scripts/lib/verify-report.mjs')));
+    assert.ok(existsSync(join(toolkit, 'scripts/lib/process-fallback.mjs')));
+    assert.ok(existsSync(join(toolkit, 'scripts/check-symlink-capability.mjs')));
+    assert.ok(existsSync(join(toolkit, 'tests/process-fallback.test.mjs')));
     assert.ok(existsSync(join(toolkit, 'fabrica/team/contracts/task-run.schema.json')));
+    const generatedWorkflow = readFileSync(join(target, '.github/workflows/validate.yml'), 'utf8');
+    assert.match(generatedWorkflow, /verify-windows-symlinks/);
+    assert.match(generatedWorkflow, /check-symlink-capability\.mjs/);
+    const adoptionGuide = readFileSync(join(target, 'docs/inicio/adotar-projeto.md'), 'utf8');
+    assert.match(adoptionGuide, /fallback de subprocessos/);
+    assert.match(adoptionGuide, /symlink_unavailable/);
+    const engineeringGuide = readFileSync(join(target, 'docs/inicio/loop-engenharia.md'), 'utf8');
+    assert.match(engineeringGuide, /verify-windows-symlinks/);
     const { main } = await import(pathToFileURL(join(toolkit, 'scripts/toolkit.mjs')));
     assert.equal((await main(['validate'])).status, 'valid');
     const readiness = await main(['doctor', '--quick'], { environmentRunner: async () => ({ code: 0, stdout: 'curl 8.5.0', timedOut: false }) });
@@ -90,6 +101,7 @@ test('gerador: materializa identidade e provedores independentes', async () => {
     const userReadme = readFileSync(join(target, 'README.md'), 'utf8');
     assert.ok(userReadme.includes('[Fluxo de uso do toolkit](docs/inicio/fluxo-toolkit.md)'));
     assert.ok(existsSync(join(target, 'docs/inicio/fluxo-toolkit.md')));
+    assert.ok(readFileSync(join(target, 'docs/inicio/isolamento-windows.md'), 'utf8').includes('windows-appcontainer-classic-v1'));
     assert.ok(!userReadme.includes('O problema de negócio ainda não foi definido.'));
     assert.ok(userReadme.includes('references/business-context.json'));
     assert.ok(userReadme.includes('loop-engenharia.md'));
@@ -98,7 +110,7 @@ test('gerador: materializa identidade e provedores independentes', async () => {
       writeFileSync(join(toolkit,'README.md'),'Contexto privado no manual do produto anterior');
       const child = mkdtempSync(join(tmpdir(), 'model-regenerated-'));
       const { createProject: createAgain } = await import(pathToFileURL(join(toolkit, 'scripts/lib/project-generator.mjs')));
-      assert.equal(createAgain(generationOptions({ name: 'CopiaLimpa', target: child, provider: 'both', presentation: 'console' })).status, 'created');
+      assert.equal((await createAgain(generationOptions({ name: 'CopiaLimpa', target: child, provider: 'both', presentation: 'console' }))).status, 'created');
       assert.equal(read(join(child, 'references/business-context.json')).problem, fullContext.problem);
       assert.ok(existsSync(join(child, '.claude/agents/business-analyst.md')));
       assert.ok(!readFileSync(join(child, 'SOLUTION_CONTEXT.md'), 'utf8').includes('Contexto privado'));
@@ -117,7 +129,7 @@ test('gerador: manifesto não inclui arquivo pessoal adicionado à árvore', asy
   writeFileSync(sentinel, 'Não copiar');
   try {
     const target = mkdtempSync(join(tmpdir(), 'model-private-'));
-    createProject({ name: 'ProjetoLimpo', target, provider: 'both', presentation: 'console' });
+    await createProject({ name: 'ProjetoLimpo', target, provider: 'both', presentation: 'console' });
     assert.equal(existsSync(join(target, 'unlisted-personal-probe.txt')), false);
   } finally { unlinkSync(sentinel); }
 });
@@ -127,12 +139,12 @@ test('gerador: contexto sozinho é insuficiente e decisão .NET aprovada fica re
   const { context, decisionFor } = await import('./technology-fixture.mjs');
   const { mkdirSync } = await import('node:fs');
   const target = mkdtempSync(join(tmpdir(), 'technology-generated-'));
-  assert.throws(() => createProject({ name: 'Catalogo', target, context }), /decisão tecnológica/i);
+  await assert.rejects(createProject({ name: 'Catalogo', target, context }), /decisão tecnológica/i);
   assert.deepEqual(readdirSync(target), []);
   const repo = mkdtempSync(join(tmpdir(), 'technology-approval-'));
   mkdirSync(join(repo, 'references'));
   writeFileSync(join(repo, 'references/aceite-tecnologia.md'), 'Usuário aprovou API .NET.');
-  createProject({ name: 'Catalogo', target, context, technologyDecision: decisionFor(), decisionRepo: repo });
+  await createProject({ name: 'Catalogo', target, context, technologyDecision: decisionFor(), decisionRepo: repo });
   assert.equal(Object.hasOwn(read(join(target, 'project.json')), 'presentation'), false);
   assert.equal(read(join(target, 'references/technology-decision.json')).options[0].presentation, 'api');
   assert.equal(read(join(target, 'references/business-context.json')).problem, context.problem);
@@ -143,7 +155,7 @@ test('gerador: contexto sozinho é insuficiente e decisão .NET aprovada fica re
   assert.equal(checked.status, 'approved');
   const child = mkdtempSync(join(tmpdir(), 'technology-child-'));
   const { createProject: again } = await import(pathToFileURL(join(target, 'tools/Catalogo.IA.Toolkit/scripts/lib/project-generator.mjs')));
-  again(generationOptions({ name: 'OutroCatalogo', target: child, presentation: 'console' }));
+  await again(generationOptions({ name: 'OutroCatalogo', target: child, presentation: 'console' }));
   assert.equal(read(join(child, 'references/technology-decision.json')).options[0].presentation, 'console');
   assert.equal(read(join(child, 'references/domain-preparation.json')).context_sha256 === read(join(target, 'references/domain-preparation.json')).context_sha256, false);
   assert.equal(read(join(child, 'references/business-context.json')).problem, fullContext.problem);
@@ -161,7 +173,7 @@ test('criação neutra preserva a stack aprovada sem scaffold', async () => {
     decision.selected_option = id;
     decision.options.find(option => option.id === id).presentation = presentation;
     const args = generationOptions({ name: 'CatalogoNeutro', target, context, technologyDecision: decision });
-    const result = createProject(args);
+    const result = await createProject(args);
     assert.equal(result.status, 'created');
     const saved = read(join(target, 'references/technology-decision.json'));
     assert.deepEqual(saved, { ...decision, approval: { ...decision.approval, source_reference: 'references/technology-approval.md' } });
@@ -184,7 +196,7 @@ test('cópia gerada documenta decisão tecnológica sem instruções de stack fi
   const decision = decisionFor();
   decision.selected_option = 'static';
   decision.options.find(option => option.id === 'static').presentation = 'Site estático com publicação gerenciada';
-  createProject(generationOptions({ name: 'DocsNeutras', target, context, technologyDecision: decision }));
+  await createProject(generationOptions({ name: 'DocsNeutras', target, context, technologyDecision: decision }));
   for (const path of [
     'README.md', 'SOLUTION_CONTEXT.md', 'docs/inicio/fluxo-toolkit.md',
     'docs/inicio/decisao-tecnologica.md', 'tools/DocsNeutras.IA.Toolkit/README.md',

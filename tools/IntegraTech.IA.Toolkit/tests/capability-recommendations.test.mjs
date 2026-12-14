@@ -37,10 +37,10 @@ test('context changes mark capability recommendations stale and block design pre
  const result=precheck(f.repo,'design');assert.equal(result.status,'blocked');assert.match(result.reason,/recomendações.*stale/);
 });
 
-test('refresh archives the old report and binds the new verified recommendation to changed context',t=>{
+test('refresh archives the old report and binds the new verified recommendation to changed context',async t=>{
  const f=fixture(t);const changed={...f.context,problem:`${f.context.problem} Updated`};
  writeFileSync(join(f.repo,'references/business-context.json'),JSON.stringify(changed));
- const result=refreshCapabilityRecommendations({repo:f.repo,preparation:preparationFor(changed),request:researchRequest});
+ const result=await refreshCapabilityRecommendations({repo:f.repo,preparation:preparationFor(changed),request:researchRequest});
  assert.equal(result.status,'refreshed');assert.equal(capabilityRecommendationsStatus({repo:f.repo}).status,'current');
  const archive=join(f.repo,'references/history/capability-recommendations',`${digest(f.report)}.md`);
  assert.equal(existsSync(archive),true);assert.equal(readFileSync(archive,'utf8'),f.report);

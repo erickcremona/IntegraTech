@@ -144,6 +144,7 @@
               "validation_started",
               "validation_finished",
               "review_started",
+              "review_preflight_blocked",
               "review_finished",
               "operation_interrupted",
               "provider_changed"

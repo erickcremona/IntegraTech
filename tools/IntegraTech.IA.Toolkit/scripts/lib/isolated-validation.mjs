@@ -76,9 +76,9 @@ async function run(executable,args,deadline,oracleTests,{cwd,env,allowLeafTests=
   });
  });
 }
-async function safePath(root,path) {
+export async function safePath(root,path,{lstatPath=lstat}={}) {
  let current=root;
- for(const part of path.split('/')) { current=join(current,part); const st=await lstat(current); if(st.isSymbolicLink()) throw Error('unsafe_inventory'); }
+ for(const part of path.split('/')) { current=join(current,part); const st=await lstatPath(current); if(st.isSymbolicLink()) throw Error('unsafe_inventory'); }
  return current;
 }
 async function safeSdkTree(root,deadline) {

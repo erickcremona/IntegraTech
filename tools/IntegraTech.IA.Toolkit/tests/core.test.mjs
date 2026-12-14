@@ -77,11 +77,15 @@ test('analysis routes have role-specific guidance in the shared planning skill',
 
 test('toolkit readiness audit maps purposes, routes, CLI contracts, and evidence limits', async () => {
   const { auditToolkit } = await import('../scripts/lib/toolkit-audit.mjs');
+  const { main } = await import('../scripts/toolkit.mjs');
+  const catalog = read('fabrica/team/catalog.yaml');
+  const help = await main(['help']);
+  const commandCount = help.split(/\r?\n/).filter(line => /^  [a-z][a-z0-9-]*\b/.test(line)).length;
   const report = auditToolkit(fileURLToPath(new URL('../../../', import.meta.url)));
   assert.equal(report.structural_status, 'passed');
-  assert.match(report.content, /Papéis especializados: 16/);
-  assert.match(report.content, /Rotas catalogadas: 22/);
-  assert.match(report.content, /Comandos documentados na CLI: 72/);
+  assert.ok(report.content.includes(`Papéis especializados: ${catalog.specialists.length}\n`));
+  assert.ok(report.content.includes(`Rotas catalogadas: ${Object.keys(catalog.routes).length}\n`));
+  assert.ok(report.content.includes(`Comandos documentados na CLI: ${commandCount}\n`));
   assert.match(report.content, /integration-analysis/);
   assert.match(report.content, /Verificações estruturais executadas/);
   assert.match(report.content, /npm run verify/);

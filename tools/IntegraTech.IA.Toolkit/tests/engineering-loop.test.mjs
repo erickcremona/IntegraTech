@@ -111,6 +111,17 @@ test('unavailable isolation persists blocked status without accepting claimed su
   } finally { rmSync(f.repo, { recursive: true, force: true }); }
 });
 
+test('host startup denial blocks validation without spending an execution attempt', async () => {
+  const f = fixture();
+  try {
+    const accepted = candidate(f);
+    const blocked = await engineering.validateCandidate({ ...f, expectedRevision: accepted.revision, validator: async () => ({ status: 'blocked', reason_code: 'host_execution_unavailable' }) });
+    assert.equal(blocked.status, 'validation_blocked');
+    assert.equal(blocked.attempts, 0);
+    assert.equal(blocked.engineering.validation.reason_code, 'host_execution_unavailable');
+  } finally { rmSync(f.repo, { recursive: true, force: true }); }
+});
+
 test('failed test requires a changed candidate; corrections consume a persistent budget', async () => {
   const f = fixture();
   try {
@@ -209,6 +220,18 @@ test('same candidate never repeats completed or blocked external review attempts
     assert.equal(calls, 2);
     await assert.rejects(engineering.reviewCandidate({ ...f, expectedRevision: state.revision, dispatcher: async () => { calls++; return { status: 'blocked' }; } }), /tentada|repeti/);
     assert.equal(calls, 2);
+  } finally { rmSync(f.repo, { recursive: true, force: true }); }
+});
+
+test('reviewer availability is checked before reservations are persisted', async () => {
+  const f = fixture();
+  try {
+    const accepted = candidate(f);
+    const validated = await engineering.validateCandidate({ ...f, expectedRevision: accepted.revision, validator: observed });
+    const blocked = await engineering.reviewCandidate({ ...f, expectedRevision: validated.revision, providerProbe: async () => ({ status: 'unavailable' }) });
+    assert.equal(blocked.status, 'review_blocked');
+    assert.equal(blocked.engineering.review_attempts.length, 0);
+    assert.equal(blocked.events.at(-1).type, 'review_preflight_blocked');
   } finally { rmSync(f.repo, { recursive: true, force: true }); }
 });
 

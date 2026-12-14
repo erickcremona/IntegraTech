@@ -30,14 +30,27 @@ async function fixture({ git = false, canonical = false } = {}) {
   }
   return { repo, baseline, gitExecFileSync, ...module, rawAdoptProject: module.adoptProject, adoptProject: args => preparedAdopt({ gitExecFileSync, ...args }) };
 }
+
+test('adoption preflight needs no context or research and reports conflicts together', options, async () => {
+  const f = await fixture();
+  try {
+    const preflight = async () => await f.rawAdoptProject({ repo: f.repo, inspectOnly: true });
+    assert.ok((await preflight()).blockers.some(item => item.id === 'model_verification'));
+    assert.equal(existsSync(join(f.repo, '.scratch')), false);
+    writeFileSync(join(f.repo, 'README.md'), 'personalização 1');
+    writeFileSync(join(f.repo, 'SOLUTION_CONTEXT.md'), 'personalização 2');
+    await assert.rejects(preflight(), error => error.message.startsWith('conflito:')
+      && error.message.includes('README.md') && error.message.includes('SOLUTION_CONTEXT.md'));
+  } finally { rmSync(f.repo, { recursive: true, force: true }); }
+});
 test('adoção: simula sem escrita e converte nome/contexto na mesma pasta', options, async () => {
   const f = await fixture({ git: true });
   const gitConfig = readFileSync(join(f.repo, '.git/config'));
   const args = { repo: f.repo, presentation: 'worker', name: 'EditoraTech', context: { problem: 'Contexto sintético da fixture.' } };
-  assert.equal(f.adoptProject({ ...args, dryRun: true }).status, 'planned');
+assert.equal((await f.adoptProject({ ...args, dryRun: true })).status, 'planned');
   assert.equal(JSON.parse(readFileSync(join(f.repo, 'project.json'))).is_model, true);
   assert.equal(existsSync(join(f.repo, '.scratch')), false);
-  const result = f.adoptProject(args);
+  const result = await f.adoptProject(args);
   assert.equal(result.status, 'adopted');
   assert.equal(existsSync(join(f.repo, 'EditoraTech.sln')), false);
   assert.equal(existsSync(join(f.repo, 'IntegraTech.sln')), false);
@@ -46,7 +59,9 @@ test('adoção: simula sem escrita e converte nome/contexto na mesma pasta', opt
   assert.equal(Object.hasOwn(identity, 'presentation'), false);
   assert.ok(readFileSync(join(f.repo,'README.md'),'utf8').includes(args.context.problem));
   assert.match(readFileSync(join(f.repo,'README.md'),'utf8'), /Ferramenta-base criada por/);
-  assert.doesNotMatch(readFileSync(join(f.repo,'README.md'),'utf8'), new RegExp(`${canonicalName}|github\\.com/erickcremona/${canonicalName}`));
+  const [productReadme, provenance] = readFileSync(join(f.repo, 'README.md'), 'utf8').split('\n## Autoria da ferramenta\n');
+  assert.doesNotMatch(productReadme, new RegExp(canonicalName));
+  assert.ok(provenance?.includes(`https://github.com/erickcremona/${canonicalName}`));
   assert.ok(readFileSync(join(f.repo,'SOLUTION_CONTEXT.md'),'utf8').includes(args.context.problem));
   assert.ok(readFileSync(join(f.repo,'references/README.md'),'utf8').includes(args.context.problem));
   assert.ok(!readFileSync(join(f.repo,'AGENTS.md'),'utf8').includes('Se is_model=true'));
@@ -77,11 +92,11 @@ test('adoção: simula sem escrita e converte nome/contexto na mesma pasta', opt
   assert.throws(() => copiedToolkit.expectedFiles('all'), /nome de fábrica inválido/);
   writeFileSync(adoptedProjectPath, adoptedProject);
   assert.equal((await main(['precheck', '--phase', 'business'])).status, 'blocked');
-  assert.throws(() => f.adoptProject(args), /real|adotado/i);
+  await assert.rejects(f.adoptProject(args), /real|adotado/i);
 });
 test('adoção: gera relatório de prontidão do toolkit para apresentação antes da operação', options, async () => {
   const f = await fixture();
-  const result = f.adoptProject({ repo: f.repo, presentation: 'worker', name: 'ProdutoRelatorio', context: 'Organizar atendimento.' });
+  const result = await f.adoptProject({ repo: f.repo, presentation: 'worker', name: 'ProdutoRelatorio', context: 'Organizar atendimento.' });
   assert.equal(result.readiness_report.status, 'ready');
   assert.equal(result.readiness_report.generation_status, 'generated');
   assert.match(result.readiness_report.content, /Relatório de prontidão do toolkit/);
@@ -95,7 +110,7 @@ test('adoção: exige verificação aprovada vinculada ao conteúdo atual', opti
   const f = await fixture();
   const { generationOptions } = await import('./generation-fixture.mjs');
   const args = generationOptions({ repo: f.repo, presentation: 'worker', name: 'ProdutoSemVerificacao', context: 'Organizar atendimento.' });
-  assert.throws(() => f.rawAdoptProject(args), /npm run verify/);
+  await assert.rejects(f.rawAdoptProject(args), /npm run verify/);
   assert.equal(JSON.parse(readFileSync(join(f.repo, 'project.json'))).is_model, true);
   assert.equal(existsSync(join(f.repo, '.scratch/adoptions')), false);
 });
@@ -104,14 +119,14 @@ test('adoção: bloqueia origem canônica, alterações locais e colisões antes
     const f = await fixture({ git: kind === 'canonical', canonical: kind === 'canonical' });
     if (kind === 'modified') writeFileSync(join(f.repo, 'README.md'), 'alteração pessoal');
     if (kind === 'collision') writeFileSync(join(f.repo, 'references/technology-decision.json'), 'registro pessoal');
-    assert.throws(() => f.adoptProject({ repo: f.repo, presentation: 'worker', name: 'MensagensCliente', context: { problem: kind === 'missing-problem' ? '' : 'Organizar mensagens dos atendentes.' } }), undefined, `case: ${kind}`);
+    await assert.rejects(f.adoptProject({ repo: f.repo, presentation: 'worker', name: 'MensagensCliente', context: { problem: kind === 'missing-problem' ? '' : 'Organizar mensagens dos atendentes.' } }), undefined, `case: ${kind}`);
     assert.equal(JSON.parse(readFileSync(join(f.repo, 'project.json'))).is_model, true);
     assert.equal(existsSync(join(f.repo, '.scratch')), false);
   }
 });
 test('adoção: restaura snapshot preservando arquivos pessoais e recusa trabalho posterior', options, async () => {
   const f = await fixture();
-  const result = f.adoptProject({ repo: f.repo, presentation: 'worker', name: 'NovoProduto', context: 'O atendimento precisa de acompanhamento.' });
+  const result = await f.adoptProject({ repo: f.repo, presentation: 'worker', name: 'NovoProduto', context: 'O atendimento precisa de acompanhamento.' });
   const { restoreAdoption } = await import('../scripts/lib/adoption-recovery.mjs');
   writeFileSync(join(f.repo, 'project.json'), 'trabalho posterior');
   assert.throws(() => restoreAdoption(result.journal), /alterad|conflit/i);
@@ -129,7 +144,7 @@ test('adoção: perguntas apenas para dados ausentes e projeto real não reinici
   assert.ok(f.onboarding({ repo: f.repo, name: 'MeuNegocio' }).questions.length >= 6);
   assert.deepEqual(f.onboarding({ repo: f.repo, presentation: 'worker', context: fullContext }).questions, ['Qual será o nome do projeto?']);
   assert.deepEqual(f.onboarding({ repo: f.repo, presentation: 'worker', name: 'MeuNegocio', context: fullContext }).questions, []);
-  f.adoptProject({ repo: f.repo, presentation: 'worker', name: 'MeuNegocio', context: 'Organizar atendimento.' });
+  await f.adoptProject({ repo: f.repo, presentation: 'worker', name: 'MeuNegocio', context: 'Organizar atendimento.' });
   assert.equal(f.onboarding({ repo: f.repo }).status, 'project_real');
 });
 test('adoção: falha de substituição restaura os arquivos já alterados', options, async () => {
@@ -146,7 +161,7 @@ test('adoção: falha de substituição restaura os arquivos já alterados', opt
     return original(path, target, ...args);
   };
   syncBuiltinESMExports();
-  try { assert.throws(() => f.adoptProject({ repo: f.repo, presentation: 'worker', name: 'FalhaRecuperavel', context: 'Organizar atendimento.' }), /falha de substituição/); }
+  try { await assert.rejects(f.adoptProject({ repo: f.repo, presentation: 'worker', name: 'FalhaRecuperavel', context: 'Organizar atendimento.' }), /falha de substituição/); }
   finally { fs.default.renameSync = original; syncBuiltinESMExports(); }
   assert.equal(JSON.parse(readFileSync(join(f.repo, 'project.json'))).is_model, true);
   for (const [path, digest] of Object.entries(f.baseline.files)) assert.equal(f.baselineHash(readFileSync(join(f.repo, path))), digest, path);
@@ -192,9 +207,9 @@ symlinkTest(test,'adoção: recovery independente e links não contornam a prote
   unlinkSync(join(f.repo, 'README.md'));
   // Directory junction works without elevated symbolic-file privileges on Windows.
   symlinkSync(outside, join(f.repo, 'linked'), 'junction');
-  assert.throws(() => f.adoptProject({ repo: join(f.repo, 'linked'), name: 'NovoNome', context: 'Organizar atendimento.' }), /link/i);
+  await assert.rejects(f.adoptProject({ repo: join(f.repo, 'linked'), name: 'NovoNome', context: 'Organizar atendimento.' }), /link/i);
   writeFileSync(join(f.repo, 'README.md'), original);
-  const result = f.adoptProject({ repo: f.repo, presentation: 'worker', name: 'NovoNome', context: 'Organizar atendimento.' });
+  const result = await f.adoptProject({ repo: f.repo, presentation: 'worker', name: 'NovoNome', context: 'Organizar atendimento.' });
   try {
     const preview = JSON.parse(execFileSync(process.execPath, [result.recovery, '--dry-run'], { encoding: 'utf8' }));
     assert.equal(preview.status, 'planned');
@@ -211,7 +226,7 @@ symlinkTest(test,'adoção: recovery independente e links não contornam a prote
 
 test('adoção: exige decisão tecnológica aprovada', options, async () => {
   const f = await fixture();
-  assert.throws(() => f.adoptProject({ repo: f.repo, name: 'Catalogo', context: 'Publicar catálogo.' }), /decisão tecnológica/i);
+  await assert.rejects(f.adoptProject({ repo: f.repo, name: 'Catalogo', context: 'Publicar catálogo.' }), /decisão tecnológica/i);
   assert.equal(JSON.parse(readFileSync(join(f.repo, 'project.json'))).is_model, true);
   assert.equal(existsSync(join(f.repo, '.scratch')), false);
   assert.equal(f.onboarding({ repo: f.repo, name: 'Catalogo', context: fullContext }).status, 'needs_domain_research');
@@ -220,7 +235,7 @@ test('adoção: preserva arquivo controlado modificado e bloqueia a conversão',
   const f = await fixture();
   const controlled = join(f.repo, 'README.md');
   writeFileSync(controlled, 'personalização local');
-  assert.throws(() => f.adoptProject({ repo: f.repo, name: 'Catalogo', context: fullContext, presentation: 'worker' }), /alterado/);
+  await assert.rejects(f.adoptProject({ repo: f.repo, name: 'Catalogo', context: fullContext, presentation: 'worker' }), /alterado/);
   assert.equal(existsSync(join(f.repo, '.scratch')), false);
   assert.equal(JSON.parse(readFileSync(join(f.repo, 'project.json'))).is_model, true);
   assert.equal(readFileSync(controlled, 'utf8'), 'personalização local');
@@ -236,10 +251,10 @@ test('adoção neutra remove exemplo controlado e preserva arquivos desconhecido
   mkdirSync(dirname(personalSource), { recursive: true });
   writeFileSync(personalSource, 'Preservar anotações locais');
   const args = { repo: f.repo, name: 'CatalogoNeutro', context, technologyDecision: decision };
-  const preview = f.adoptProject({ ...args, dryRun: true });
+  const preview = await f.adoptProject({ ...args, dryRun: true });
   assert.equal(preview.operations.some(op => op.path === example), false);
   assert.equal(existsSync(join(f.repo, example)), false);
-  const result = f.adoptProject(args);
+  const result = await f.adoptProject(args);
   assert.equal(result.status, 'adopted');
   const identity = JSON.parse(readFileSync(join(f.repo, 'project.json'), 'utf8'));
   assert.equal(Object.hasOwn(identity, 'presentation'), false);

@@ -2,7 +2,7 @@ import {sourceRoot,sourceFile,sourceBinding} from './project-locations.mjs';
 import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, unlinkSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFileSyncWithFileFallback as execFileSync } from './process-fallback.mjs';
 import { contained, assertNoLinks } from './paths.mjs';
 import { atomicFileWrite } from './adoption-recovery.mjs';
 const hash = data => createHash('sha256').update(data).digest('hex');

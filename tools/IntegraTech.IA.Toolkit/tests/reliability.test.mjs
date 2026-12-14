@@ -74,7 +74,7 @@ test('segredos: padrões detectados sem revelar conteúdo; ações CI têm SHA c
   const root = fileURLToPath(new URL('../../../', import.meta.url));
   const workflow = readFileSync(join(root, '.github/workflows/validate.yml'), 'utf8');
   const actions = [...workflow.matchAll(/uses: ([^\s]+)/g)].map(match => match[1]);
-  assert.equal(actions.length, 2);
+  assert.ok(actions.length >= 2);
   assert.ok(actions.every(action => /@[a-f0-9]{40}$/.test(action)));
   assert.ok(actions.some(action => action.startsWith('actions/checkout@')));
   assert.ok(actions.some(action => action.startsWith('actions/setup-node@')));

@@ -117,7 +117,8 @@ ${issueText}
 ## Pré-requisitos do ambiente
 
 - Estado: **${dependencies.status}** (seleção de provedor: ${dependencies.provider_selection}).
-- Dependências obrigatórias: ${dependencies.checks.map(item => `${item.id}=${item.status}`).join(', ')}.
+- Dependências obrigatórias: ${dependencies.checks.filter(item => item.required).map(item => `${item.id}=${item.status}`).join(', ')}.
+- Ferramentas auxiliares: ${dependencies.checks.filter(item => !item.required).map(item => `${item.id}=${item.status}`).join(', ') || 'nenhuma'}.
 - Provedores: ${dependencies.providers.map(item => `${item.id}=${item.status}`).join(', ')}.
 - Plugins externos: ${dependencies.plugins.status}; ${dependencies.plugins.note}
 - Autenticação: ${dependencies.authentication}.

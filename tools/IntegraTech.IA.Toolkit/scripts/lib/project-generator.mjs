@@ -13,16 +13,16 @@ import { normalizeInitialContext } from './business-context.mjs';
 import { selectedProviders } from './provider-selection.mjs';
 import { initialTraceability } from './traceability-sync.mjs';
 import { providerFiles } from './installer.mjs';
-import { auditToolkit } from './toolkit-audit.mjs';
+import { auditToolkit, toolkitSourceFingerprint } from './toolkit-audit.mjs';
 import { inspectHostDependencies, formatInstallationRequest } from './host-dependencies.mjs';
 import { inspectCapabilityRecommendations, renderCapabilityRecommendations } from './capability-recommendations.mjs';
 
 const sourceRoot = fileURLToPath(new URL('../../../../', import.meta.url));
-export function prepareProject({ name, provider = 'both', source = sourceRoot, context, technologyDecision, architectureDecision, preparation, researchRequest, decisionRepo = source, hostDependencies }) {
+export async function prepareProject({ name, provider = 'both', source = sourceRoot, context, technologyDecision, architectureDecision, preparation, researchRequest, decisionRepo = source, hostDependencies, readinessReport: existingReadiness }) {
   if (!technologyDecision) throw new Error('Decisão tecnológica pesquisada e aprovada obrigatória.');
   const technology = inspectTechnologyDecision({ decision: technologyDecision, context, repo: decisionRepo, requireApproval: true });
   verifyTechnologySources(technologyDecision, preparation);
-  verifyResearch({ context, preparation, request: researchRequest });
+  await verifyResearch({ context, preparation, request: researchRequest });
   inspectCapabilityRecommendations({ repo: source, preparation });
   if (!architectureDecision) throw new Error('Decisão arquitetural pesquisada e aprovada obrigatória.');
   const initialContext = normalizeInitialContext(context);
@@ -36,7 +36,7 @@ export function prepareProject({ name, provider = 'both', source = sourceRoot, c
   const slug = name.toLowerCase();
   const render = text => text.replaceAll(identity.name, name).replaceAll(identity.slug, slug);
   const files = new Map();
-  const readinessReport = auditToolkit(source, { provider, hostDependencies });
+  const readinessReport = existingReadiness ?? auditToolkit(source, { provider, hostDependencies });
   if (readinessReport.status === 'blocked') throw new Error(`auditoria estrutural bloqueou a criação: ${readinessReport.issues.join('; ')}`);
   files.set('references/toolkit-readiness.md', readinessReport.content);
   const capabilityReport = renderCapabilityRecommendations({ name, context: initialContext, preparation });
@@ -109,7 +109,7 @@ export function prepareProject({ name, provider = 'both', source = sourceRoot, c
   for(const [path,text] of productDocuments({name,context:initialContext,preparation,decision,architecture:architectural,authorship:files.get('AUTHORS.md'),toolkitManual:files.get(`tools/${name}.IA.Toolkit/fabrica/toolkit-manual.md`)})) files.set(path,text);
   return files;
 }
-export function createProject({ name, target, provider = 'both', dryRun = false, context, technologyDecision, architectureDecision, preparation, researchRequest, decisionRepo = sourceRoot, hostDependencies: injectedHostDependencies }) {
+export async function createProject({ name, target, provider = 'both', dryRun = false, context, technologyDecision, architectureDecision, preparation, researchRequest, decisionRepo = sourceRoot, hostDependencies: injectedHostDependencies, readinessReport: injectedReadinessReport }) {
   if (typeof target !== 'string' || !target.trim()) throw new Error('destino obrigatório');
   const root = resolve(target);
   const rel = relative(sourceRoot, root);
@@ -117,11 +117,18 @@ export function createProject({ name, target, provider = 'both', dryRun = false,
   assertNoLinks(root);
   if (existsSync(root) && (!statSync(root).isDirectory() || readdirSync(root).length)) throw new Error('destino deve ser uma pasta vazia');
   const hostDependencies = injectedHostDependencies ?? inspectHostDependencies({ repo: sourceRoot, provider });
-  const files = prepareProject({ name, provider, context, technologyDecision, architectureDecision, preparation, researchRequest, decisionRepo, hostDependencies });
+  const sourceIsModel = JSON.parse(readFileSync(resolve(sourceRoot, 'project.json'), 'utf8')).is_model === true;
+  const files = await prepareProject({ name, provider, context, technologyDecision, architectureDecision, preparation, researchRequest, decisionRepo, hostDependencies, readinessReport: injectedReadinessReport });
   const capabilityReport = files.get('references/capability-recommendations.md');
   if (!dryRun && ['installation_required', 'verification_required'].includes(hostDependencies.status)) throw new Error(formatInstallationRequest(hostDependencies));
+  const readiness = injectedReadinessReport ?? auditToolkit(sourceRoot, { provider, hostDependencies });
+  if (injectedReadinessReport && (readiness.status !== 'ready' || readiness.structural_status !== 'passed'
+    || sourceIsModel && (readiness.verification?.status !== 'passed' || readiness.verification.source_sha256 !== toolkitSourceFingerprint(sourceRoot)
+      || !Array.isArray(readiness.verification.checks) || !readiness.verification.checks.length))) throw new Error('Relatório de prontidão injetado inválido ou obsoleto.');
+  if (readiness.structural_status === 'blocked') throw new Error(`auditoria estrutural bloqueou a criação: ${readiness.issues.join('; ')}`);
+  if (!dryRun && sourceIsModel && !readiness.verification) throw new Error('Criação bloqueada: execute npm run verify e vincule a evidência ao conteúdo atual do toolkit.');
   for (const path of files.keys()) contained(root, path);
-  if (dryRun) return { status: 'planned', name, provider, dependencies: hostDependencies, files: [...files.keys()], capability_recommendations: { path: 'references/capability-recommendations.md', content: capabilityReport, presentation_required_before_product_work: true } };
+  if (dryRun) return { status: 'planned', name, provider, dependencies: hostDependencies, readiness: { status: readiness.status, verification: readiness.verification ?? null }, files: [...files.keys()], capability_recommendations: { path: 'references/capability-recommendations.md', content: capabilityReport, presentation_required_before_product_work: true } };
   // Recheck immediately before creating files; only explicit destinations are written.
   assertNoLinks(root);
   if (existsSync(root) && readdirSync(root).length) throw new Error('destino alterado durante planejamento');
@@ -145,6 +152,6 @@ export function createProject({ name, target, provider = 'both', dryRun = false,
     if (removedEmpty && !existsSync(root)) mkdirSync(root);
     throw error;
   } finally { if (existsSync(staging)) rmSync(staging, { recursive: true, force: true }); }
-  const readinessReport = auditToolkit(sourceRoot, { provider, hostDependencies });
+  const readinessReport = readiness;
   return { status: 'created', name, provider, target: root, files: files.size, dependencies: hostDependencies, readiness_report: { status: readinessReport.status, generation_status: 'generated', path: 'references/toolkit-readiness.md', content: readinessReport.content, presentation_required_before_product_work: true }, capability_recommendations: { status: 'ready', path: 'references/capability-recommendations.md', content: capabilityReport, presentation_required_before_product_work: true }, next_step: 'Apresente os relatórios de prontidão e de recomendações antes de iniciar qualquer trabalho do produto.' };
 }

@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, existsSync, unlinkSync, rmdirSync } from 'node:fs';
 import { resolve, join, dirname } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSyncWithFileFallback as execFileSync } from './process-fallback.mjs';
 import { prepareProject } from './project-generator.mjs';
 import { contained, assertNoLinks } from './paths.mjs';
 import { restoreAdoption, transactionPath, exactHash, currentHash, atomicFileWrite } from './adoption-recovery.mjs';
@@ -28,7 +28,7 @@ export function onboarding({ repo, name, context }) {
   questions.push(...assessed.questions.map(q => q.question));
   return { status: questions.length ? 'needs_input' : 'needs_domain_research', questions };
 }
-export function adoptProject({ repo, name, context, dryRun = false, contextFile, technologyDecision, architectureDecision, preparation, researchRequest, provider, gitExecFileSync = execFileSync }) {
+export async function adoptProject({ repo, name, context, dryRun = false, inspectOnly = false, contextFile, technologyDecision, architectureDecision, preparation, researchRequest, provider, hostDependencies, gitExecFileSync = execFileSync }) {
   const root = resolve(repo);
   assertNoLinks(root);
   const identity = JSON.parse(readFileSync(transactionPath(root, 'project.json'), 'utf8'));
@@ -38,33 +38,32 @@ export function adoptProject({ repo, name, context, dryRun = false, contextFile,
   const baseline = JSON.parse(readFileSync(transactionPath(root, baselinePath), 'utf8'));
   if (baseline.version !== 1 || !baseline.files || !baseline.canonical_repository) throw new Error('baseline inválido');
   const selectedProvider = provider ?? identity.provider;
-  const readinessReport = auditToolkit(root, { provider: selectedProvider });
-  if (readinessReport.structural_status === 'blocked') throw new Error(`auditoria estrutural do toolkit bloqueou a adoção: ${readinessReport.issues.join('; ')}`);
-  if (!dryRun && ['installation_required', 'verification_required'].includes(readinessReport.dependencies.status)) throw new Error(formatInstallationRequest(readinessReport.dependencies));
-  if (!dryRun && !readinessReport.verification) throw new Error('adoção bloqueada: execute npm run verify, corrija falhas e repita até haver validação aprovada do conteúdo atual do toolkit');
+  let gitBlocker;
   if (existsSync(join(root, '.git'))) {
     assertNoLinks(join(root, '.git'));
     let remotes;
     try {
-      remotes = gitExecFileSync('git', ['-C', root, 'config', '--get-regexp', '^remote\..*\.(url|pushurl)$'], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-    } catch (error) { if (error.status === 1) remotes = ''; else throw new Error('não foi possível verificar os remotos Git'); }
+      remotes = gitExecFileSync('git', ['-C', root, 'config', '--get-regexp', String.raw`^remote\..*\.(url|pushurl)$`], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (error) {
+      if (error.status === 1) remotes = '';
+      else {
+        const code = ['EPERM', 'EACCES', 'ENOENT', 'ETIMEDOUT'].includes(error.code) ? error.code : 'git_probe_failed';
+        const reason = `Não foi possível verificar os remotos Git (${code}). Reinicie a checagem no executor que consegue iniciar o Git nesta cópia.`;
+        if (!inspectOnly) throw new Error(reason);
+        gitBlocker = { id: 'git_remotes', status: 'unverified', reason };
+      }
+    }
     const canonical = normalizeRemote(baseline.canonical_repository);
-    if (remotes.split(/\r?\n/).filter(Boolean).some(line => normalizeRemote(line.replace(/^\S+\s+/, '')) === canonical))
+    if (remotes?.split(/\r?\n/).filter(Boolean).some(line => normalizeRemote(line.replace(/^\S+\s+/, '')) === canonical))
       throw new Error('modelo canônico protegido: use uma cópia/repositório próprio antes de adotar');
   }
-  const initial = normalizeInitialContext(context);
-  const files = prepareProject({ source: root, name, provider: selectedProvider, context: initial, technologyDecision, architectureDecision, preparation, researchRequest, decisionRepo: root, hostDependencies: readinessReport.dependencies });
-  const newIdentity = JSON.parse(files.get('project.json'));
-  newIdentity.adoption = { status: 'adopted', context_path: 'references/business-context.json' };
-  files.set('project.json', JSON.stringify(newIdentity, null, 2) + '\n');
-  files.set('references/business-context.json', JSON.stringify(initial, null, 2) + '\n');
-  files.set('README.md', files.get('README.md').replace('O problema de negócio ainda não foi definido.', 'Projeto real com contexto inicial registrado em references/business-context.json. Continue a descoberta a partir dos fatos já informados.').replace('Nenhum remoto, credencial, aprovação ou evidência de outro projeto foi herdado.', 'Git, remotos existentes e arquivos pessoais foram preservados. Adoção não autoriza push, deploy ou implementação sem os gates aplicáveis.'));
-  files.set('references/toolkit-readiness.md', readinessReport.content);
+  const initial = inspectOnly && !contextFile ? null : normalizeInitialContext(context);
   const old = new Set([...Object.keys(baseline.files), baselinePath]);
   const before = new Map();
+  const conflicts = [];
   for (const path of old) {
     const full = transactionPath(root, path);
-    if (!existsSync(full)) throw new Error(`conflito: arquivo do modelo ausente: ${path}`);
+    if (!existsSync(full)) { conflicts.push(`arquivo do modelo ausente: ${path}`); continue; }
     const data = readFileSync(full);
     const isInput = contextFile && resolve(contextFile) === full && path === 'references/business-context.json';
     if (isInput) {
@@ -73,9 +72,35 @@ export function adoptProject({ repo, name, context, dryRun = false, contextFile,
       catch { throw new Error('arquivo de contexto selecionado inválido'); }
       if (JSON.stringify(selected) !== JSON.stringify(initial)) throw new Error('contexto selecionado diverge da entrada');
     }
-    if (path !== baselinePath && !isInput && baselineHash(data) !== baseline.files[path]) throw new Error(`conflito: arquivo do modelo alterado: ${path}`);
+    if (path !== baselinePath && !isInput && baselineHash(data) !== baseline.files[path]) conflicts.push(`arquivo do modelo alterado: ${path}`);
     before.set(path, data);
   }
+  if (conflicts.length) throw new Error(`conflito: ${conflicts.slice(0, 10).join('; ')}${conflicts.length > 10 ? `; mais ${conflicts.length - 10} conflito(s)` : ''}`);
+  const readinessReport = auditToolkit(root, { provider: selectedProvider, hostDependencies });
+  if (readinessReport.structural_status === 'blocked') throw new Error(`auditoria estrutural do toolkit bloqueou a adoção: ${readinessReport.issues.join('; ')}`);
+  if (inspectOnly) {
+    const blockers = [
+      ...(gitBlocker ? [gitBlocker] : []),
+      ...readinessReport.dependencies.checks.filter(item => item.required && item.status !== 'available')
+        .map(({ id, status, reason }) => ({ id, status, reason: reason ?? null })),
+      ...(!readinessReport.verification ? [{ id: 'model_verification', status: 'verification_required', reason: 'Execute npm run verify em um ambiente que permita os subprocessos e mantenha a evidência junto deste conteúdo.' }] : [])
+    ];
+    return { status: blockers.length ? 'blocked' : 'ready_for_preparation', blockers,
+      provider: selectedProvider, reviewers: readinessReport.dependencies.providers.map(({ id, status }) => ({ id, status })),
+      next_step: 'Continue a descoberta. Antes de materializar, confirme os bloqueios locais, conclua a pesquisa e obtenha os aceites aplicáveis.' };
+  }
+  if (!dryRun) {
+    const blockers = [];
+    if (['installation_required', 'verification_required'].includes(readinessReport.dependencies.status)) blockers.push(formatInstallationRequest(readinessReport.dependencies));
+    if (!readinessReport.verification) blockers.push('Execute npm run verify (ou node tools/IntegraTech.IA.Toolkit/scripts/verify-model.mjs) até obter a evidência aprovada para o conteúdo atual do toolkit.');
+    if (blockers.length) throw new Error(`Adoção bloqueada. ${blockers.join(' ')}`);
+  }
+  const files = await prepareProject({ source: root, name, provider: selectedProvider, context: initial, technologyDecision, architectureDecision, preparation, researchRequest, decisionRepo: root, readinessReport });
+  const newIdentity = JSON.parse(files.get('project.json'));
+  newIdentity.adoption = { status: 'adopted', context_path: 'references/business-context.json' };
+  files.set('project.json', JSON.stringify(newIdentity, null, 2) + '\n');
+  files.set('references/business-context.json', JSON.stringify(initial, null, 2) + '\n');
+  files.set('README.md', files.get('README.md').replace('O problema de negócio ainda não foi definido.', 'Projeto real com contexto inicial registrado em references/business-context.json. Continue a descoberta a partir dos fatos já informados.').replace('Nenhum remoto, credencial, aprovação ou evidência de outro projeto foi herdado.', 'Git, remotos existentes e arquivos pessoais foram preservados. Adoção não autoriza push, deploy ou implementação sem os gates aplicáveis.'));
   for (const path of files.keys()) {
     const full = transactionPath(root, path);
     if (existsSync(full) && !old.has(path)) throw new Error(`conflito: destino já existe: ${path}`);

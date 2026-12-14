@@ -1,5 +1,6 @@
-import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { execFileSyncWithFileFallback as execFileSync } from './process-fallback.mjs';
+import { accessSync, constants, existsSync, readFileSync } from 'node:fs';
+import { release } from 'node:os';
 import { join } from 'node:path';
 import { selectedProviders } from './provider-selection.mjs';
 
@@ -121,7 +122,7 @@ export function inspectHostDependencies({ repo, provider, runner = run } = {}) {
       : { available: false, error: located.status === 'missing' ? 'ENOENT' : located.error };
   } else npmResult = runner('npm', ['--version']);
   const npmStatus = commandStatus(npmResult);
-  const npm = { id: 'npm', status: npmStatus, required: true,
+  const npm = { id: 'npm', status: npmStatus, required: false, purpose: 'atalhos de execução; Node pode iniciar a CLI e a verificação diretamente',
     ...(npmStatus === 'unverified' ? { reason: `Inspeção do npm não concluída (${npmResult.error}).` } : {}),
     ...(npmStatus === 'missing' ? { install: installation('npm') } : {}) };
   if (npmResult.available) npm.version = npmResult.stdout.split(/\s+/)[0];
@@ -171,4 +172,32 @@ export function formatInstallationRequest(report) {
     return `- ${item.id}: ${item.reason ?? item.purpose ?? item.status}.${command}${source}`;
   });
   return `Pré-requisitos ausentes ou incompatíveis; adoção bloqueada até instalar/atualizar e repetir a verificação:\n${lines.join('\n')}`;
+}
+
+export function inspectValidationHost({ repo, provider, runner = run, dependencies = inspectHostDependencies }) {
+  const platform = process.platform;
+  const node = runner(process.execPath, ['--version']);
+  const nodeStatus = node.available ? 'probe_passed' : 'blocked';
+  const dotnetFile = platform === 'win32' ? 'dotnet.exe' : 'dotnet';
+  const dotnetRoots = [process.env.DOTNET_ROOT, platform === 'win32' ? 'C:/Program Files/dotnet' : '/usr/share/dotnet', join(repo, '.integratech-dotnet')];
+  const dotnet = dotnetRoots.filter(Boolean).map(root => join(root, dotnetFile)).find(path => {
+    try { accessSync(path, platform === 'win32' ? constants.F_OK : constants.X_OK); return true; }
+    catch { return false; }
+  });
+  const dotnetProbe = dotnet && runner(dotnet, ['--version']);
+  const profiles = [
+    { id: 'node-tests-v1', status: nodeStatus, reason_code: node.available ? null : 'host_execution_unavailable' },
+    { id: 'dotnet-offline-v1', status: !dotnet ? 'unverified' : dotnetProbe.available ? 'probe_passed' : 'blocked',
+      reason_code: !dotnet ? 'dotnet_sdk_not_observed' : dotnetProbe.available ? null : 'host_execution_unavailable' }
+  ].map(profile => ({ ...profile, execution_mode: 'host_controlled', isolation: 'unverified' }));
+  const reviewers = dependencies({ repo, provider }).providers.map(({ id, status }) => ({ id, cli_status: status, review_execution: 'unverified' }));
+  return {
+    schema_version: 1,
+    host: { platform, os_release: release(), architecture: process.arch, node_version: process.versions.node },
+    profiles,
+    reviewers,
+    psec: { status: 'unsupported', reason_code: 'psec_backend_unavailable',
+      caller_token: 'not_probed', required_apis: 'not_probed', elevation: 'not_probed', disk_quota: 'not_enforced' },
+    next_action: 'Vincule ao plano o perfil e revisores compatíveis com o host. Repita a sondagem no executor final e valide o candidato antes de enviar pareceres. Se o nível exigido não estiver disponível, mantenha o gate bloqueado até mudar de executor ou aprovar um novo plano com riscos residuais explícitos.'
+  };
 }

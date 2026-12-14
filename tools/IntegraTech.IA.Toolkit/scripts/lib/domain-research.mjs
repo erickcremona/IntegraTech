@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSyncWithFileFallback as execFileSync } from './process-fallback.mjs';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -60,13 +60,13 @@ export async function httpsRequest(value, { resolveHost = resolvePublic, runCurl
   } catch (error) { throw error; }
   finally { rmSync(directory, { recursive: true, force: true }); }
 }
-function consult(source, request) {
+async function consult(source, request) {
   let url = publicHttps(source.url);
   const visited = new Set();
   for (let i = 0; i < 4; i++) {
     if (visited.has(url.href)) throw new Error('Loop de redirecionamento na fonte.');
     visited.add(url.href);
-    const response = request(url.href);
+    const response = await request(url.href);
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       if (!response.location) throw new Error('Redirecionamento sem destino.');
       url = publicHttps(new URL(response.location, url).href); continue;
@@ -76,13 +76,13 @@ function consult(source, request) {
   }
   throw new Error('Limite de redirecionamentos da fonte.');
 }
-export function collectResearch({ context, preparation, request = httpsRequest }) {
+export async function collectResearch({ context, preparation, request = httpsRequest }) {
   inspectPreparation({ context, preparation });
   if (preparation.sources.length > 12) throw new Error('Máximo de 12 fontes por levantamento; priorize cobertura relevante.');
   const output = structuredClone(preparation);
   for (const source of output.sources) {
     delete source.receipt;
-    try { source.receipt = consult(source, request); }
+    try { source.receipt = await consult(source, request); }
     catch (error) { if (source.required || output.coverage.some(c => c.source_ids.includes(source.id)) || output.synthesis.some(s => s.source_ids.includes(source.id)) || output.capability_recommendations?.items?.some(item => item.source_ids.includes(source.id))) throw error; }
   }
   return output;
@@ -97,9 +97,9 @@ export function inspectReceipts(preparation) {
     if (!/^[a-f0-9]{64}$/.test(receipt.content_sha256) || !Number.isInteger(receipt.bytes) || receipt.bytes < 1 || receipt.bytes > maxBytes || !/^\d{4}-\d{2}-\d{2}$/.test(receipt.accessed_at) || !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== receipt.accessed_at || receipt.accessed_at > new Date().toISOString().slice(0, 10)) throw new Error('Evidência de consulta inválida.');
   }
 }
-export function verifyResearch({ context, preparation, request = httpsRequest }) {
+export async function verifyResearch({ context, preparation, request = httpsRequest }) {
   inspectPreparation({ context, preparation }); inspectReceipts(preparation);
-  const current = collectResearch({ context, preparation, request });
+  const current = await collectResearch({ context, preparation, request });
   for (const source of current.sources) {
     const old = preparation.sources.find(s => s.id === source.id)?.receipt;
     if (source.receipt && (!old || old.content_sha256 !== source.receipt.content_sha256 || old.final_url !== source.receipt.final_url)) throw new Error(`Fonte ${source.id} (${source.url}) mudou entre consultas: selecione uma publicação oficial equivalente, revise os achados contra ela e execute research-collect novamente para gerar novo comprovante SHA-256.`);

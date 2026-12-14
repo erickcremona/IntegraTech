@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process';
-import { readFileSync, existsSync, statSync } from 'node:fs';
+import { readFileSync, existsSync, statSync, mkdtempSync, writeFileSync, openSync, closeSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { loadSchema } from './contracts.mjs';
 
 const capabilities = Object.fromEntries(['codex', 'claude'].map(name => [name,
@@ -20,10 +22,11 @@ export function buildInvocation(provider, { workspace, schemaPath, outputPath, j
 }
 export function runProcess({ command, args, cwd, input = '', outputPath, timeoutMs = 120000, platform = process.platform, spawnProcess = spawn }) {
   return new Promise(resolve => {
-    let child, killer, fallbackTimer, finalizeTimer;
+    let child, killer, fallbackTimer, finalizeTimer, fileMonitor, captureDirectory, capturePaths, fileMode = false;
     let stdout = '', stderr = '', timedOut = false, overflow = false, settled = false, stopping = false, receivedBytes = 0;
     let terminationStatus = 'not_requested';
-    const finish = value => { if (!settled) { settled = true; clearTimeout(timer); clearTimeout(fallbackTimer); clearTimeout(finalizeTimer); resolve(value); } };
+    const cleanupFiles = () => { if (captureDirectory) { try { rmSync(captureDirectory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {} captureDirectory = null; } };
+    const finish = value => { if (!settled) { settled = true; clearTimeout(timer); clearTimeout(fallbackTimer); clearTimeout(finalizeTimer); clearInterval(fileMonitor); cleanupFiles(); resolve(value); } };
     const stop = () => {
       if (stopping) return;
       stopping = true;
@@ -33,7 +36,7 @@ export function runProcess({ command, args, cwd, input = '', outputPath, timeout
         clearTimeout(fallbackTimer);
         if (child && child.exitCode === null && child.signalCode === null) child.kill();
         killer?.kill();
-        child?.stdin?.destroy();
+        child?.stdin?.destroy?.();
         child?.stdout?.destroy();
         child?.stderr?.destroy();
         finish({ code: child?.exitCode ?? null, stdout, timedOut, overflow, termination_status: 'unconfirmed' });
@@ -57,28 +60,71 @@ export function runProcess({ command, args, cwd, input = '', outputPath, timeout
       } else child?.kill('SIGKILL');
     };
     const timer = setTimeout(() => { timedOut = true; stop(); }, timeoutMs);
-    try {
-      child = spawnProcess(command, args, { cwd, shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-      child.on('error', error => finish({ code: null, error: error.code, stdout: '' }));
-      child.stdin.on('error', () => {});
-      child.stdout.setEncoding('utf8');
-      child.stderr.setEncoding('utf8');
-      const collect = stream => data => {
-        receivedBytes += Buffer.byteLength(data);
-        if (receivedBytes > 2 * 1024 * 1024) { overflow = true; stop(); return; }
-        if (stream === 'stdout') stdout += data; else stderr += data;
-      };
-      child.stdout.on('data', collect('stdout'));
-      child.stderr.on('data', collect('stderr'));
-      child.on('close', code => {
+    const startFileMode = () => {
+      const descriptors = [];
+      try {
+        captureDirectory = mkdtempSync(join(tmpdir(), 'integratech-process-'));
+        capturePaths = { input: join(captureDirectory, 'stdin'), stdout: join(captureDirectory, 'stdout'), stderr: join(captureDirectory, 'stderr') };
+        writeFileSync(capturePaths.input, input, 'utf8');
+        const fds = [openSync(capturePaths.input, 'r'), openSync(capturePaths.stdout, 'w'), openSync(capturePaths.stderr, 'w')];
+        descriptors.push(...fds);
+        fileMode = true;
+        child = spawnProcess(command, args, { cwd, shell: false, windowsHide: true, stdio: fds });
+      } catch (error) {
+        finish({ code: null, error: error.code ?? 'SPAWN_FAILED', stdout: '' });
+        return;
+      } finally { for (const fd of descriptors) { try { closeSync(fd); } catch {} } }
+      attach(child);
+      fileMonitor = setInterval(() => {
+        try { if (statSync(capturePaths.stdout).size + statSync(capturePaths.stderr).size > 2 * 1024 * 1024) { overflow = true; stop(); } }
+        catch { /* Child may still be opening its inherited handles. */ }
+      }, 100);
+    };
+    const attach = current => {
+      current.on('error', error => {
+        if (!fileMode && error.code === 'EPERM' && !settled) {
+          current.removeAllListeners('close');
+          startFileMode();
+          return;
+        }
+        finish({ code: null, error: error.code, stdout: '' });
+      });
+      if (!fileMode) {
+        current.stdin.on('error', () => {});
+        current.stdout.setEncoding('utf8');
+        current.stderr.setEncoding('utf8');
+        const collect = stream => data => {
+          receivedBytes += Buffer.byteLength(data);
+          if (receivedBytes > 2 * 1024 * 1024) { overflow = true; stop(); return; }
+          if (stream === 'stdout') stdout += data; else stderr += data;
+        };
+        current.stdout.on('data', collect('stdout'));
+        current.stderr.on('data', collect('stderr'));
+      }
+      current.on('close', code => {
+        clearInterval(fileMonitor);
+        if (fileMode && capturePaths) {
+          try {
+            const outSize = statSync(capturePaths.stdout).size, errSize = statSync(capturePaths.stderr).size;
+            if (outSize + errSize > 2 * 1024 * 1024) overflow = true;
+            else stdout = readFileSync(capturePaths.stdout, 'utf8');
+          } catch {}
+        }
         if (code === 0 && outputPath && existsSync(outputPath)) {
           if (statSync(outputPath).size <= 2 * 1024 * 1024) stdout = readFileSync(outputPath, 'utf8'); else overflow = true;
         }
         // Raw stderr is intentionally not propagated to persisted reports.
         finish({ code, stdout, timedOut, overflow, termination_status: terminationStatus });
       });
-      child.stdin.end(input, 'utf8');
-    } catch (error) { finish({ code: null, error: error.code ?? 'SPAWN_FAILED', stdout: '' }); }
+    };
+    try {
+      child = spawnProcess(command, args, { cwd, shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+      attach(child);
+      child.stdin?.end?.(input, 'utf8');
+    } catch (error) {
+      if (error.code === 'EPERM') startFileMode();
+      else finish({ code: null, error: error.code ?? 'SPAWN_FAILED', stdout: '' });
+    }
   });
 }
 export async function checkProvider(provider, runner = runProcess, { timeoutMs = 15000 } = {}) {

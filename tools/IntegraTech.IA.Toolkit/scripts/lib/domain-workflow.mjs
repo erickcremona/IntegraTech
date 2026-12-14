@@ -4,7 +4,7 @@ import {sddStatus,sddDelegation,actionPlan} from './sdd-workflow.mjs';
 import {engineeringStatus} from './engineering-loop.mjs';
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, lstatSync, unlinkSync, mkdtempSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnSyncWithFileFallback as spawnSync } from './process-fallback.mjs';
 import { contained, assertNoLinks, assertSanitized } from './paths.mjs';
 import { atomicFileWrite, restoreAdoption, currentHash, transactionPath } from './adoption-recovery.mjs';
 import { validateContract } from './contracts.mjs';
@@ -46,13 +46,13 @@ export function recordConsultation({ repo, record }) {
   mkdirSync(dirname(full), { recursive: true }); atomicFileWrite(full, JSON.stringify(record, null, 2) + '\n', { exclusive: true });
   return { ...checked, path };
 }
-export function prepareSpecialist({ repo, preparation, request }) {
+export async function prepareSpecialist({ repo, preparation, request }) {
   repo = resolve(repo); assertNoLinks(repo);
   const identity = readDocument(repo, 'project.json');
   if (identity.is_model !== false) throw new Error('Prepare especialista apenas em projeto real; não transforme o modelo canônico.');
   const state = readDocument(repo, 'references/project-state.json');
   const context = readDocument(repo, state.context_path);
-  verifyResearch({ context, preparation, request });
+  await verifyResearch({ context, preparation, request });
   const files = specialistFiles({ name: identity.name, provider: identity.provider, context, preparation });
   let old;
   if (state.specialist_path) old = readDocument(repo, state.specialist_path);

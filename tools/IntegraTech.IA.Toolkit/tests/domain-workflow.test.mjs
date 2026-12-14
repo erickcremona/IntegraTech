@@ -7,7 +7,7 @@ import { specialistFiles } from '../scripts/lib/domain-specialist.mjs';
 import { fullContext as context, preparationFor, researchRequest } from './domain-fixture.mjs';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
-import { spawnSync } from 'node:child_process';
+import { spawnSyncWithFileFallback as spawnSync } from '../scripts/lib/process-fallback.mjs';
 import { restoreAdoption } from '../scripts/lib/adoption-recovery.mjs';
 const workflow = await import('../scripts/lib/domain-workflow.mjs').catch(() => ({}));
 function fixture() {
@@ -19,7 +19,7 @@ function fixture() {
   for (const [path, text] of specialistFiles({ name: 'Atendimento', provider: 'all', context, preparation: preparationFor() })) save(path, text);
   return { repo, save };
 }
-test('desenho: especialista íntegro e consulta por funcionalidade; alterações invalidam', () => {
+test('desenho: especialista íntegro e consulta por funcionalidade; alterações invalidam', async () => {
   const f = fixture();
   const specialist = workflow.inspectSpecialist(f.repo);
   const record = { schema_version: 1, feature_id: 'registro', context_sha256: specialist.context_sha256, preparation_sha256: specialist.preparation_sha256, skill_sha256: specialist.skill_sha256, findings: ['Rótulos claros nos campos'], domain_impacts: ['Toda solicitação tem responsável'] };
@@ -28,15 +28,15 @@ test('desenho: especialista íntegro e consulta por funcionalidade; alterações
   f.save(specialist.skill_path, 'skill alterada');
   assert.throws(() => workflow.inspectSpecialist(f.repo));
 });
-test('especialista: adaptação local ou contexto modificado invalida; atualização preserva conflitos', () => {
+test('especialista: adaptação local ou contexto modificado invalida; atualização preserva conflitos', async () => {
   const f = fixture();
   const meta = workflow.inspectSpecialist(f.repo);
   f.save(meta.adapter_paths[0], 'edição local');
   assert.throws(() => workflow.inspectSpecialist(f.repo));
-  assert.throws(() => workflow.prepareSpecialist({ repo: f.repo, preparation: preparationFor(), request: researchRequest }), /conflito|alterad/i);
+  await assert.rejects(workflow.prepareSpecialist({ repo: f.repo, preparation: preparationFor(), request: researchRequest }), /conflito|alterad/i);
   assert.equal(readFileSync(join(f.repo, meta.adapter_paths[0]), 'utf8'), 'edição local');
 });
-test('coerência: conclusão exige avaliação completa, comandos reais registrados e snapshot atual', () => {
+test('coerência: conclusão exige avaliação completa, comandos reais registrados e snapshot atual', async () => {
   const f = fixture();
   const snapshot = workflow.repositorySnapshot(f.repo);
   const meta = workflow.inspectSpecialist(f.repo);
@@ -48,23 +48,23 @@ test('coerência: conclusão exige avaliação completa, comandos reais registra
   f.save('nova-config.json', '{}');
   assert.throws(() => workflow.inspectCoherence({ repo: f.repo, report }), /mudou|diverg|atual/i);
 });
-test('coerência: comando falho não permite conclusão', () => {
+test('coerência: comando falho não permite conclusão', async () => {
   const f = fixture();
   const result = workflow.runCoherenceChecks({ repo: f.repo, execute: () => ({ status: 1, stdout: '', stderr: 'Falha' }) });
   assert.equal(result.status, 'blocked');
 });
-test('coerência: verificações do toolkit não exigem uma stack de produto predefinida', () => {
+test('coerência: verificações do toolkit não exigem uma stack de produto predefinida', async () => {
   const f = fixture(), commands = [];
   workflow.runCoherenceChecks({ repo: f.repo, execute: (command, args) => { commands.push([command, ...args]); return { status: 0, stdout: 'PASS', stderr: '' }; } });
   assert.deepEqual(commands, [['npm', 'test'], ['npm', 'run', 'check']]);
   assert.equal(commands.flat().some(value => /dotnet|\.sln|\.csproj/i.test(value)), false);
 });
-test('especialista: migração de projeto existente reconsulta e preserva identidade', () => {
+test('especialista: migração de projeto existente reconsulta e preserva identidade', async () => {
   const f = fixture();
-  assert.equal(workflow.prepareSpecialist({ repo: f.repo, preparation: preparationFor(), request: researchRequest }).status, 'prepared');
+  assert.equal((await workflow.prepareSpecialist({ repo: f.repo, preparation: preparationFor(), request: researchRequest })).status, 'prepared');
   assert.equal(JSON.parse(readFileSync(join(f.repo, 'project.json'))).name, 'Atendimento');
 });
-test('especialista: conflito durante atualização nunca apaga edição concorrente', () => {
+test('especialista: conflito durante atualização nunca apaga edição concorrente', async () => {
   const f = fixture(), meta = workflow.inspectSpecialist(f.repo);
   const path = join(f.repo, meta.skill_path), original = fs.readFileSync;
   let reads = 0;
@@ -72,11 +72,11 @@ test('especialista: conflito durante atualização nunca apaga edição concorre
     if (selected === path && ++reads === 3) writeFileSync(path, 'edição concorrente que deve permanecer');
     return original(selected, ...args);
   }; syncBuiltinESMExports();
-  try { assert.throws(() => workflow.prepareSpecialist({ repo: f.repo, preparation: preparationFor(), request: researchRequest }), /conflito|recuperação/i); }
+  try { await assert.rejects(workflow.prepareSpecialist({ repo: f.repo, preparation: preparationFor(), request: researchRequest }), /conflito|recuperação/i); }
   finally { fs.readFileSync = original; syncBuiltinESMExports(); }
   assert.equal(readFileSync(path, 'utf8'), 'edição concorrente que deve permanecer');
 });
-test('especialista: interrupção abrupta permite recuperação explícita por journal', t => {
+test('especialista: interrupção abrupta permite recuperação explícita por journal', async t => {
   const f = fixture(), meta = workflow.inspectSpecialist(f.repo);
   const original = readFileSync(join(f.repo, meta.skill_path), 'utf8');
   const input = preparationFor(); input.risks.push('Risco adicional avaliado na atualização');
