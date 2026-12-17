@@ -94,17 +94,45 @@ assert.equal((await f.adoptProject({ ...args, dryRun: true })).status, 'planned'
   assert.equal((await main(['precheck', '--phase', 'business'])).status, 'blocked');
   await assert.rejects(f.adoptProject(args), /real|adotado/i);
 });
-test('adoção: gera relatório de prontidão do toolkit para apresentação antes da operação', options, async () => {
+test('adoção: resume a saída e preserva os relatórios sem duplicá-los', options, async () => {
   const f = await fixture();
-  const result = await f.adoptProject({ repo: f.repo, presentation: 'worker', name: 'ProdutoRelatorio', context: 'Organizar atendimento.' });
-  assert.equal(result.readiness_report.status, 'ready');
-  assert.equal(result.readiness_report.generation_status, 'generated');
-  assert.match(result.readiness_report.content, /Relatório de prontidão do toolkit/);
-  assert.match(result.readiness_report.content, /Papéis especializados: 16/);
-  assert.ok(readFileSync(join(f.repo, 'references/toolkit-readiness.md'), 'utf8').includes('Validação dinâmica completa: npm run verify passou em fixture-only'));
-  assert.ok(result.readiness_report.content.includes('Comandos CLI:'));
-  assert.ok(result.readiness_report.content.includes('Propósito declarado'));
-  assert.ok(readFileSync(join(f.repo, 'README.md'), 'utf8').includes('toolkit-readiness.md'));
+  try {
+    const result = await f.adoptProject({ repo: f.repo, presentation: 'worker', name: 'ProdutoRelatorio', context: 'Organizar atendimento.' });
+    assert.equal(result.readiness_report.status, 'ready');
+    assert.equal(result.readiness_report.generation_status, 'generated');
+    assert.equal(Object.hasOwn(result.readiness_report, 'content'), false);
+    assert.equal(Object.hasOwn(result.capability_recommendations, 'content'), false);
+    const summary = readFileSync(join(f.repo, result.readiness_report.path), 'utf8');
+    assert.match(summary, /Relatório de prontidão do toolkit/);
+    assert.match(summary, /fixture-only/);
+    assert.doesNotMatch(summary, /Propósito declarado|Comandos CLI:/);
+    assert.ok(readFileSync(join(f.repo, result.capability_recommendations.path), 'utf8').length > 0);
+    assert.ok(readFileSync(join(f.repo, 'README.md'), 'utf8').includes('toolkit-readiness.md'));
+  } finally { rmSync(f.repo, { recursive: true, force: true }); }
+});
+test('adoção: detalhes explícitos mantêm o inventário sem alterar a prontidão', options, async () => {
+  const f = await fixture();
+  try {
+    const result = await f.adoptProject({ repo: f.repo, presentation: 'worker', name: 'ProdutoDetalhado', context: 'Organizar atendimento.', details: true });
+    assert.equal(result.readiness_report.status, 'ready');
+    assert.match(result.readiness_report.content, /Propósito declarado/);
+    assert.match(result.readiness_report.content, /Comandos CLI:/);
+    assert.equal(result.readiness_report.content, readFileSync(join(f.repo, result.readiness_report.path), 'utf8'));
+  } finally { rmSync(f.repo, { recursive: true, force: true }); }
+});
+test('adoção: fingerprint do snapshot validado equivale à leitura direta, inclusive em CRLF', options, async () => {
+  const f = await fixture();
+  try {
+    const { fingerprintToolkitFiles, toolkitSourceFingerprint } = await import('../scripts/lib/toolkit-audit.mjs');
+    const baselineText = readFileSync(join(f.repo, prefix, 'fabrica/template-baseline.json'), 'utf8');
+    const files = new Map(Object.keys(f.baseline.files).map(path => [path, readFileSync(join(f.repo, path))]));
+    const original = toolkitSourceFingerprint(f.repo);
+    assert.equal(fingerprintToolkitFiles(baselineText, path => files.get(path)), original);
+    files.set('README.md', Buffer.from(files.get('README.md').toString('utf8').replace(/\r?\n/g, '\r\n')));
+    assert.equal(fingerprintToolkitFiles(baselineText, path => files.get(path)), original);
+    files.delete('README.md');
+    assert.throws(() => fingerprintToolkitFiles(baselineText, path => files.get(path)));
+  } finally { rmSync(f.repo, { recursive: true, force: true }); }
 });
 test('adoção: exige verificação aprovada vinculada ao conteúdo atual', options, async () => {
   const f = await fixture();
