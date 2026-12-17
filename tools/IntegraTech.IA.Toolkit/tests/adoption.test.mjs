@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, existsSync, readdi
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {symlinkTest} from './host-capability-fixture.mjs';
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const prefix = 'tools/IntegraTech.IA.Toolkit/';
@@ -42,6 +42,39 @@ test('adoption preflight needs no context or research and reports conflicts toge
     await assert.rejects(preflight(), error => error.message.startsWith('conflito:')
       && error.message.includes('README.md') && error.message.includes('SOLUTION_CONTEXT.md'));
   } finally { rmSync(f.repo, { recursive: true, force: true }); }
+});
+test('adoção: progresso por etapa distingue simulação de aplicação', options, async t => {
+  for (const dryRun of [true, false]) {
+    const f = await fixture();
+    t.after(() => rmSync(f.repo, { recursive: true, force: true }));
+    const events = [];
+    const result = await f.adoptProject({ repo: f.repo, presentation: 'worker', name: 'ProdutoProgresso',
+      context: 'Campo secreto da fixture que não aparece no progresso.', dryRun, onProgress: event => events.push(event) });
+    assert.equal(result.status, dryRun ? 'planned' : 'adopted');
+    assert.deepEqual(events.map(e => [e.stage, e.status]), [
+      ['preflight', 'started'], ['verification', 'started'], ['preview', 'started'],
+      ...(dryRun ? [] : [['apply', 'started']]), ['finish', 'completed']
+    ]);
+    assert.doesNotMatch(JSON.stringify(events), /Campo secreto|ProdutoProgresso/);
+    if (dryRun) assert.equal(existsSync(join(f.repo, '.scratch')), false);
+  }
+});
+test('pré-checagem: --progress preserva o JSON e fica silencioso sem terminal', options, async t => {
+  const f = await fixture();
+  t.after(() => rmSync(f.repo, { recursive: true, force: true }));
+  const cli = join(root, prefix, 'scripts/toolkit.mjs');
+  const args = [cli, 'adoption-preflight', '--repo', f.repo, '--provider', 'codex'];
+  const run = flags => spawnSync(process.execPath, [...args, ...flags], { encoding: 'utf8' });
+  const quiet = run([]);
+  if (['EPERM', 'EACCES'].includes(quiet.error?.code)) return t.skip('Host bloqueia captura de stdout/stderr do processo filho');
+  assert.equal(quiet.status, 2, quiet.stderr);
+  assert.equal(JSON.parse(quiet.stdout).status, 'blocked');
+  assert.doesNotMatch(quiet.stderr, /\[adoção\]/);
+  const verbose = run(['--progress']);
+  assert.equal(verbose.status, 2, verbose.stderr);
+  assert.deepEqual(JSON.parse(verbose.stdout), JSON.parse(quiet.stdout));
+  assert.match(verbose.stderr, /\[adoção\] .*Pré-checagem/);
+  assert.match(verbose.stderr, /\[adoção\] .*bloqueada/);
 });
 test('adoção: simula sem escrita e converte nome/contexto na mesma pasta', options, async () => {
   const f = await fixture({ git: true });
@@ -189,11 +222,13 @@ test('adoção: falha de substituição restaura os arquivos já alterados', opt
     return original(path, target, ...args);
   };
   syncBuiltinESMExports();
-  try { await assert.rejects(f.adoptProject({ repo: f.repo, presentation: 'worker', name: 'FalhaRecuperavel', context: 'Organizar atendimento.' }), /falha de substituição/); }
+  const events = [];
+  try { await assert.rejects(f.adoptProject({ repo: f.repo, presentation: 'worker', name: 'FalhaRecuperavel', context: 'Organizar atendimento.', onProgress: event => events.push(event) }), /falha de substituição/); }
   finally { fs.default.renameSync = original; syncBuiltinESMExports(); }
   assert.equal(JSON.parse(readFileSync(join(f.repo, 'project.json'))).is_model, true);
   for (const [path, digest] of Object.entries(f.baseline.files)) assert.equal(f.baselineHash(readFileSync(join(f.repo, path))), digest, path);
   assert.equal(readFileSync(join(f.repo, 'personal.txt'), 'utf8'), 'Meu arquivo pessoal');
+  assert.deepEqual(events.slice(-3).map(e => [e.stage, e.status]), [['recovery', 'started'], ['recovery', 'completed'], ['finish', 'blocked']]);
 });
 test('adoção: escrita parcial em preparação não trunca o arquivo de destino', options, async () => {
   const { atomicFileWrite } = await import('../scripts/lib/adoption-recovery.mjs');
