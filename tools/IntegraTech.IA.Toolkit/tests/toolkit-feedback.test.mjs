@@ -48,3 +48,25 @@ test('exportação é sanitizada e promoção exige alteração existente e vali
   assert.equal(listFeedback({ repo }).records[0].status, 'promovido ao modelo');
   assert.throws(() => updateFeedback({ repo, id: item.id, status: 'adiado' }), /exige motivo/);
 });
+
+test('encerramento sem achados não gera pacote; com achados exporta apenas campos revisados', async t => {
+  const repo = mkdtempSync(join(tmpdir(), 'feedback-close-')); t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const { main } = await import('../scripts/toolkit.mjs');
+  const close = () => main(['feedback-close', '--repo', repo]);
+  assert.deepEqual(await close(), { status: 'no_findings' });
+  captureFeedback({ repo, record: {stage:'adoção', description:'privado@example.com', classification:'inconclusivo',
+    sanitized_description:'Falha ao preparar a cópia.', sanitized_evidence:{code:'adoption_apply_failed'}}});
+  captureFeedback({ repo, record: {stage:'adoção', description:'não revisado', classification:'modelo',
+    sanitized_description:'Enviar para privado@example.com'}});
+  const result = await close();
+  assert.equal(result.count, 2);
+  assert.equal(result.pending_review, 1);
+  assert.equal(result.exported, 1);
+  assert.match(result.next_step, /IntegraTech/);
+  const data = readFileSync(join(repo, result.path), 'utf8');
+  assert.doesNotMatch(data, /privado@example.com|não revisado/);
+  assert.equal(JSON.parse(data).records.length, 1);
+  assert.deepEqual(await close(), result);
+  const maintainer = mkdtempSync(join(tmpdir(), 'feedback-maintainer-')); t.after(() => rmSync(maintainer,{recursive:true,force:true}));
+  assert.equal(importFeedback({repo:maintainer,package:JSON.parse(data)}).count,1);
+});
