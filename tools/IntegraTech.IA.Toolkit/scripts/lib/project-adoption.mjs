@@ -157,7 +157,13 @@ async function runAdoption({ progress, repo, name, context, dryRun = false, insp
       : 'Pré-checagem concluída. Próximo passo: preparar a adoção.');
     return { status: blockers.length ? 'blocked' : 'ready_for_preparation', blockers,
       provider: selectedProvider, reviewers: readinessReport.dependencies.providers.map(({ id, status }) => ({ id, status })),
-      next_step: 'Continue a descoberta. Antes de materializar, confirme os bloqueios locais, conclua a pesquisa e obtenha os aceites aplicáveis.' };
+      model_verification: {
+        status: readinessReport.verification ? 'current' : 'verification_required',
+        path: '.scratch/toolkit-verification.json'
+      },
+      next_step: blockers.length
+        ? 'Continue a descoberta. Antes de materializar, resolva as pendências listadas e obtenha os aceites aplicáveis.'
+        : 'Conclua a descoberta e obtenha os aceites aplicáveis. Não repita npm run verify enquanto o conteúdo e o ambiente permanecerem os mesmos.' };
   }
   if (!dryRun) {
     const blockers = [];

@@ -53,6 +53,26 @@ test('SDD validates byte-bound artifacts and derives ordered task dependencies',
   assert.equal(result.design_sha256, f.plan.design_sha256);
 });
 
+test('SDD contextual enraíza indicadores no contexto exato da cópia', t => {
+  const f = fixture(t);
+  const path = 'references/context.json';
+  f.save('references/project-state.json', {context_path: path, system_design_mode: 'contextual-v1'});
+  const quote = 'Track service requests and their owners.';
+  const requirements = f.specification.requirements;
+  requirements[0].context_refs = [{pointer: '/problem', quote}];
+  requirements[0].system_design_signals = [{kind: 'performance_requirement', evidence: 'service requests'}];
+  f.design.system_design = {
+    applicability: 'not_required', decision: 'not_applicable', rationale: 'Um indicador sem impacto estrutural no piloto.',
+    signals: [{requirement_id: 'req-register', kind: 'performance_requirement', evidence: 'service requests'}],
+    components: [], flows: [], data_boundaries: [], integrations: [], failure_modes: [],
+    quality_attributes: [], security: [], observability: [], ux_touchpoints: [], validation_strategy: []
+  };
+  f.refresh();
+  assert.equal(inspectSDDPlan(f).tasks.length, 2);
+  f.save(path, {schema_version: 1, problem: 'Unrelated context.'});
+  assert.throws(() => inspectSDDPlan(f), /contexto.*(divergente|alterado)/i);
+});
+
 const invalidCases = {
   'rejects v1 as SDD': f => { f.plan.schema_version = 1; },
   'requires consultations': f => { delete f.plan.consultation_paths; },

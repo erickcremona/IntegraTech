@@ -72,7 +72,15 @@ export function inspectSDDPlan({ repo, plan, contextHash }) {
   const statePath=contained(repo,'references/project-state.json');
   const state=existsSync(statePath)?JSON.parse(readFileSync(statePath,'utf8')):{};
   const hasSystemSignals=specification.requirements.some(r=>Array.isArray(r.system_design_signals)&&r.system_design_signals.length>0);
-  if(state.system_design_mode==='contextual-v1'||Object.hasOwn(design,'system_design')||hasSystemSignals)inspectSystemDesign({repo,context,specification,technicalDesign:design,contextHash,specificationHash:spec.sha256,required:state.system_design_mode==='contextual-v1'||hasSystemSignals});
+  if (state.system_design_mode === 'contextual-v1' || Object.hasOwn(design, 'system_design') || hasSystemSignals) {
+    if (!state.context_path) throw new Error('SDD: caminho do contexto obrigatório para system design');
+    const context = readDocument(repo, state.context_path);
+    if (context.sha256 !== contextHash) throw new Error('SDD: contexto do system design divergente');
+    inspectSystemDesign({
+      repo, context: context.value, specification, technicalDesign: design, contextHash,
+      specificationHash: spec.sha256, required: state.system_design_mode === 'contextual-v1' || hasSystemSignals
+    });
+  }
   if (plan.specification_sha256 !== spec.sha256 || plan.design_sha256 !== technical.sha256)
     throw new Error('SDD: bytes da especificação/desenho divergentes');
   if (specification.context_sha256 !== contextHash || design.context_sha256 !== contextHash || design.specification_sha256 !== spec.sha256)
