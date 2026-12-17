@@ -106,8 +106,8 @@ const help = `IntegraTech Toolkit — Node.js >=22
   coherence-status [--repo PATH]
   technology-check --context-file PATH [--decision-file PATH] [--repo PATH]
   onboarding [--repo PATH] [--name NomeProjeto] [--context-file PATH]
-  adopt-project --name NomeProjeto --context-file PATH [--provider codex|claude|cursor|both|all] --preparation-file PATH --technology-file PATH --architecture-file PATH [--repo PATH] [--dry-run] [--details]
-  adoption-preflight [--repo PATH] [--provider codex|claude|cursor|both|all] [--context-file PATH]
+  adopt-project --name NomeProjeto --context-file PATH [--provider codex|claude|cursor|both|all] --preparation-file PATH --technology-file PATH --architecture-file PATH [--repo PATH] [--dry-run] [--details] [--progress]
+  adoption-preflight [--repo PATH] [--provider codex|claude|cursor|both|all] [--context-file PATH] [--progress]
   restore-adoption --journal PATH [--dry-run]
   create-project --name NomeProjeto --target PATH [--repo RAIZ_DO_ACEITE] [--provider codex|claude|cursor|both|all] --context-file PATH --preparation-file PATH --technology-file PATH --architecture-file PATH [--dry-run]
   precheck --phase toolkit|discovery|design|business [--repo PATH]
@@ -149,7 +149,7 @@ export async function main(argv, services = {}) {
     if (!/^--[a-z-]+$/.test(args[i])) throw new Error('argumento inválido');
     const name = args[i].slice(2);
     if (Object.hasOwn(options, name)) throw new Error('argumento duplicado');
-    if (['dry-run', 'live', 'accept-changes', 'local', 'quick', 'full', 'details'].includes(name)) options[name] = true;
+    if (['dry-run', 'live', 'accept-changes', 'local', 'quick', 'full', 'details', 'progress'].includes(name)) options[name] = true;
     else {
       if (!args[i + 1] || args[i + 1].startsWith('--')) throw new Error('valor de argumento ausente');
       options[name] = args[++i];
@@ -164,7 +164,7 @@ export async function main(argv, services = {}) {
     'capability-status':['repo'],'capability-report':['repo','preparation-file'],
     'attach-project':['repo','id','source','name','provider','context-file','dry-run'], 'attached-projects':['repo'], 'project-status':['repo','project'],
     help: [], 'create-project': ['repo', 'name', 'target', 'provider', 'dry-run', 'context-file', 'technology-file', 'preparation-file'], precheck: ['repo', 'phase'], route: ['category','request','last-asset'], providers: [], hash: ['file'],
-    onboarding: ['repo', 'name', 'context-file'], 'adopt-project': ['repo', 'name', 'context-file', 'dry-run', 'technology-file', 'provider', 'preparation-file', 'details'], 'technology-check': ['repo', 'context-file', 'decision-file'], 'restore-adoption': ['journal', 'dry-run'],
+    onboarding: ['repo', 'name', 'context-file'], 'adopt-project': ['repo', 'name', 'context-file', 'dry-run', 'technology-file', 'provider', 'preparation-file', 'details', 'progress'], 'technology-check': ['repo', 'context-file', 'decision-file'], 'restore-adoption': ['journal', 'dry-run'],
     'research-collect': ['context-file', 'preparation-file', 'output'], 'specialist-check': ['context-file', 'preparation-file'], 'specialist-prepare': ['repo', 'preparation-file'], 'specialist-status': ['repo', 'full'], 'consultation-record': ['repo', 'file'], 'consultation-check': ['repo', 'file'], 'coherence-snapshot': ['repo'], 'coherence-run': ['repo', 'full'], 'coherence-check': ['repo', 'report-file'], 'coherence-status': ['repo'],
     doctor: ['quick', 'repo'], dependencies: ['repo', 'provider'], 'policy-check': ['action', 'agent', 'phase', 'repo'], eval: ['mode', 'provider', 'trials', 'live'], 'run-state': ['id', 'repo'], 'close-interrupted-run': ['id', 'repo'], 'secret-scan': ['repo'],
     install: ['provider', 'target', 'dry-run'], validate: ['provider', 'repo'],
@@ -174,7 +174,7 @@ export async function main(argv, services = {}) {
     'feedback-add':['repo','file'],'feedback-list':['repo'],'feedback-export':['repo'],'feedback-import':['repo','file'], 'feedback-triage':['repo','id','status','file'],
     'windows-diagnose':['message'],
     'validation-host': ['repo', 'provider'],
-    'adoption-preflight': ['repo', 'provider', 'context-file'],
+    'adoption-preflight': ['repo', 'provider', 'context-file', 'progress'],
     'loop-advance': ['id', 'revision', 'event', 'repo', 'full'], 'loop-recover': ['id', 'repo', 'full']
   };
   Object.assign(allowed,{'system-design-assess':['context-file','specification-file'],'architecture-assess':['repo','context-file','requirements-file'],'architecture-check':['repo','context-file','technology-file','decision-file'],'architecture-hash':['decision-file'],'architecture-status':['repo'],'architecture-baseline':['repo'],'architecture-complete':['repo']});
@@ -313,7 +313,7 @@ export async function main(argv, services = {}) {
     }
     case 'onboarding': return onboarding({ repo: resolve(options.repo ?? repoRoot), name: options.name, context: readContext(options['context-file']) });
     case 'adoption-preflight':
-    case 'adopt-project': return await adoptProject({ provider: options.provider, repo: resolve(options.repo ?? repoRoot), name: options.name, context: readContext(options['context-file']), technologyDecision: readDecision(options['technology-file']), architectureDecision:readDecision(options['architecture-file']), preparation: readDecision(options['preparation-file']), researchRequest: services.researchRequest, hostDependencies: services.hostDependencies, contextFile: options['context-file'] ? resolve(options['context-file']) : undefined, dryRun: options['dry-run'] ?? false, inspectOnly: command === 'adoption-preflight', details: options.details ?? false });
+    case 'adopt-project': return await adoptProject({ provider: options.provider, repo: resolve(options.repo ?? repoRoot), name: options.name, context: readContext(options['context-file']), technologyDecision: readDecision(options['technology-file']), architectureDecision:readDecision(options['architecture-file']), preparation: readDecision(options['preparation-file']), researchRequest: services.researchRequest, hostDependencies: services.hostDependencies, contextFile: options['context-file'] ? resolve(options['context-file']) : undefined, dryRun: options['dry-run'] ?? false, inspectOnly: command === 'adoption-preflight', details: options.details ?? false, onProgress: (options.progress || services.interactiveAdoptionProgress) ? services.onAdoptionProgress : undefined });
     case 'restore-adoption': if (!options.journal) throw new Error('journal obrigatório'); return restoreAdoption(resolve(options.journal), { dryRun: options['dry-run'] ?? false });
     case 'hash': return { sha256: sha256(readFileSync(resolve(options.file))) };
     case 'create-project': {
@@ -359,7 +359,10 @@ export function formatOperationalError(command,error){
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
-    const result = await main(process.argv.slice(2));
+    const result = await main(process.argv.slice(2), {
+      interactiveAdoptionProgress: Boolean(process.stderr.isTTY),
+      onAdoptionProgress: ({ message }) => console.error(`[adoção] ${message}`)
+    });
     console.log(typeof result === 'string' ? result : JSON.stringify(result, null, 2));
     if (['blocked', 'failed', 'needs_input', 'empty', 'needs_review', 'needs_clarification', 'preparing', 'installation_required', 'verification_required'].includes(result?.status) || result?.failed > 0) process.exitCode = 2;
   } catch (error) {

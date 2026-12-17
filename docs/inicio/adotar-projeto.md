@@ -10,6 +10,16 @@ O processo atualiza a identidade do toolkit e skills, sem gerar solução ou pro
 
 A impressão digital da verificação usa os bytes já conferidos na mesma operação. Não há cache entre execuções. Antes de escrever e durante a aplicação, o toolkit volta a conferir os arquivos na cópia para detectar mudanças e colisões. Os gates de adoção não mudam.
 
+## Acompanhar o progresso
+
+Em terminal interativo, `adoption-preflight` e `adopt-project` mostram avisos curtos no stderr. Em automações ou sessões sem terminal, use `--progress` para ativá-los; o JSON final permanece no stdout.
+
+```bash
+npm run toolkit -- adoption-preflight --provider codex --progress
+```
+
+Os avisos indicam pré-checagem, verificação, prévia, aplicação e conclusão ou recuperação, conforme a operação. Uma preparação demorada emite no máximo um aviso de espera. A simulação termina na prévia; bloqueios mostram que a etapa não avançou, sem marcar validações pendentes como aprovadas. Na conversa, o agente resume esses marcos e aponta a próxima ação sem copiar logs.
+
 ## Verificação do ambiente
 
 Assim que a cópia estiver aberta, rode `npm run toolkit -- adoption-preflight`. A checagem preliminar não exige contexto, pesquisa ou decisões e não modifica arquivos. Ela verifica a proteção do modelo, agrupa conflitos de arquivos e mostra os pré-requisitos pendentes. Se o contexto já estiver no arquivo controlado, indique-o com `--context-file references/business-context.json`. Continue a descoberta enquanto resolve os bloqueios da materialização.

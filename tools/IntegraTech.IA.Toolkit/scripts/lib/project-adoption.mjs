@@ -28,7 +28,21 @@ export function onboarding({ repo, name, context }) {
   questions.push(...assessed.questions.map(q => q.question));
   return { status: questions.length ? 'needs_input' : 'needs_domain_research', questions };
 }
-export async function adoptProject({ repo, name, context, dryRun = false, inspectOnly = false, details = false, contextFile, technologyDecision, architectureDecision, preparation, researchRequest, provider, hostDependencies, gitExecFileSync = execFileSync }) {
+export async function adoptProject({ onProgress, ...options }) {
+  // Reporting is observational: a broken output sink cannot change
+  // validation, writes, or recovery.
+  const progress = typeof onProgress === 'function' ? (stage, status, message) => {
+    try { onProgress({ stage, status, message }); } catch { /* Output is unavailable. */ }
+  } : null;
+  progress?.('preflight', 'started', 'Pré-checagem: conferindo a cópia e possíveis conflitos.');
+  try {
+    return await runAdoption({ ...options, progress });
+  } catch (error) {
+    progress?.('finish', 'blocked', 'Adoção interrompida. Confira o diagnóstico antes de repetir.');
+    throw error;
+  }
+}
+async function runAdoption({ progress, repo, name, context, dryRun = false, inspectOnly = false, details = false, contextFile, technologyDecision, architectureDecision, preparation, researchRequest, provider, hostDependencies, gitExecFileSync = execFileSync }) {
   const root = resolve(repo);
   assertNoLinks(root);
   const identity = JSON.parse(readFileSync(transactionPath(root, 'project.json'), 'utf8'));
@@ -77,6 +91,7 @@ export async function adoptProject({ repo, name, context, dryRun = false, inspec
     before.set(path, data);
   }
   if (conflicts.length) throw new Error(`conflito: ${conflicts.slice(0, 10).join('; ')}${conflicts.length > 10 ? `; mais ${conflicts.length - 10} conflito(s)` : ''}`);
+  progress?.('verification', 'started', 'Cópia conferida. Verificando pré-requisitos e evidências.');
   const readinessReport = auditToolkit(root, {
     provider: selectedProvider, hostDependencies,
     report: inspectOnly ? 'none' : details ? 'full' : 'summary',
@@ -92,6 +107,9 @@ export async function adoptProject({ repo, name, context, dryRun = false, inspec
         .map(({ id, status, reason }) => ({ id, status, reason: reason ?? null })),
       ...(!readinessReport.verification ? [{ id: 'model_verification', status: 'verification_required', reason: 'Execute npm run verify em um ambiente que permita os subprocessos e mantenha a evidência junto deste conteúdo.' }] : [])
     ];
+    progress?.('finish', blockers.length ? 'blocked' : 'completed', blockers.length
+      ? 'Pré-checagem bloqueada. A descoberta pode continuar; veja as pendências no resultado.'
+      : 'Pré-checagem concluída. Próximo passo: preparar a adoção.');
     return { status: blockers.length ? 'blocked' : 'ready_for_preparation', blockers,
       provider: selectedProvider, reviewers: readinessReport.dependencies.providers.map(({ id, status }) => ({ id, status })),
       next_step: 'Continue a descoberta. Antes de materializar, confirme os bloqueios locais, conclua a pesquisa e obtenha os aceites aplicáveis.' };
@@ -102,7 +120,17 @@ export async function adoptProject({ repo, name, context, dryRun = false, inspec
     if (!readinessReport.verification) blockers.push('Execute npm run verify (ou node tools/IntegraTech.IA.Toolkit/scripts/verify-model.mjs) até obter a evidência aprovada para o conteúdo atual do toolkit.');
     if (blockers.length) throw new Error(`Adoção bloqueada. ${blockers.join(' ')}`);
   }
-  const files = await prepareProject({ source: root, name, provider: selectedProvider, context: initial, technologyDecision, architectureDecision, preparation, researchRequest, decisionRepo: root, readinessReport });
+  progress?.('preview', 'started', 'Preparando a prévia e conferindo as decisões do projeto.');
+  const waitNotice = progress && setTimeout(() => {
+    progress('preview', 'waiting', 'A preparação ainda está em andamento.');
+  }, 3000);
+  waitNotice?.unref();
+  let files;
+  try {
+    files = await prepareProject({ source: root, name, provider: selectedProvider, context: initial, technologyDecision, architectureDecision, preparation, researchRequest, decisionRepo: root, readinessReport });
+  } finally {
+    if (waitNotice) clearTimeout(waitNotice);
+  }
   const newIdentity = JSON.parse(files.get('project.json'));
   newIdentity.adoption = { status: 'adopted', context_path: 'references/business-context.json' };
   files.set('project.json', JSON.stringify(newIdentity, null, 2) + '\n');
@@ -114,7 +142,11 @@ export async function adoptProject({ repo, name, context, dryRun = false, inspec
   }
   const operations = [...new Set([...old, ...files.keys()])].sort((a, b) => a === 'project.json' ? 1 : b === 'project.json' ? -1 : a.localeCompare(b))
     .map(path => ({ path, before: before.has(path) ? exactHash(before.get(path)) : null, after: files.has(path) ? exactHash(Buffer.from(files.get(path), 'utf8')) : null }));
-  if (dryRun) return { status: 'planned', name, root, dependencies: readinessReport.dependencies, operations: operations.map(op => ({ path: op.path, action: op.after === null ? 'remove' : op.before === null ? 'create' : 'replace' })), capability_recommendations: { path: 'references/capability-recommendations.md', ...(details ? { content: files.get('references/capability-recommendations.md') } : {}), presentation_required_before_product_work: true } };
+  if (dryRun) {
+    progress?.('finish', 'completed', 'Prévia concluída. Nenhum arquivo da cópia foi alterado.');
+    return { status: 'planned', name, root, dependencies: readinessReport.dependencies, operations: operations.map(op => ({ path: op.path, action: op.after === null ? 'remove' : op.before === null ? 'create' : 'replace' })), capability_recommendations: { path: 'references/capability-recommendations.md', ...(details ? { content: files.get('references/capability-recommendations.md') } : {}), presentation_required_before_product_work: true } };
+  }
+  progress?.('apply', 'started', 'Preparando a recuperação e aplicando a adoção.');
   const parent = join(root, '.scratch/adoptions');
   assertNoLinks(parent);
   mkdirSync(parent, { recursive: true });
@@ -149,8 +181,16 @@ export async function adoptProject({ repo, name, context, dryRun = false, inspec
   } catch (error) {
     journal.status = 'recovery_required';
     try { save(); } catch { /* Previous complete journal remains usable. */ }
-    try { restoreAdoption(journalPath); } catch { throw new Error(`adoção interrompida; recuperação local necessária: ${journalPath}`); }
+    progress?.('recovery', 'started', 'A aplicação falhou. Tentando restaurar a cópia.');
+    try {
+      restoreAdoption(journalPath);
+    } catch {
+      progress?.('recovery', 'blocked', 'Restauração automática bloqueada. Veja o diagnóstico de recuperação.');
+      throw new Error(`adoção interrompida; recuperação local necessária: ${journalPath}`);
+    }
+    progress?.('recovery', 'completed', 'Cópia restaurada. A adoção não foi concluída.');
     throw error;
   }
+  progress?.('finish', 'completed', 'Adoção concluída. Os relatórios estão nos caminhos informados no resultado.');
   return { status: 'adopted', name, root, journal: journalPath, recovery: join(run, 'recover.mjs'), dependencies: readinessReport.dependencies, readiness_report: { status: readinessReport.status, generation_status: 'generated', path: 'references/toolkit-readiness.md', ...(details ? { content: readinessReport.content } : {}), presentation_required_before_product_work: true }, capability_recommendations: { status: 'ready', path: 'references/capability-recommendations.md', ...(details ? { content: files.get('references/capability-recommendations.md') } : {}), presentation_required_before_product_work: true }, next_step: 'Apresente os relatórios de prontidão e de recomendações antes de iniciar qualquer trabalho do produto.' };
 }
