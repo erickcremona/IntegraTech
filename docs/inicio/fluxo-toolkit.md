@@ -32,7 +32,10 @@ O toolkit aproveita o que já foi respondido e pergunta o que faltar. Se `projec
 
 Após a adoção (`is_model=false`), avalie pelo contexto e pela decisão técnica a necessidade de Playwright, Supabase, Strix, SkillUI e Context7. Instale somente os que o escopo aprovado justificar, depois de conferir fontes oficiais, compatibilidade e permissões; registre os que forem adiados e qualquer bloqueio de instalação. Veja [adoção](adotar-projeto.md).
 
-## 2. Entenda o contexto e escolha a base
+## 2. Prepare a cópia e escolha a base no momento certo
+
+Em uma cópia nova, use `adoption-start` para registrar nome, problema e provedor; `--dry-run` só mostra a prévia. O registro local permite retomar pelo `onboarding` sem gerar relatórios ou exigir uma arquitetura antecipada. `is_model` continua verdadeiro e não há autorização para implementar o produto. Na descoberta, recomende a alternativa mais simples sustentada pelos requisitos; módulos, camadas ou distribuição exigem justificativa e aceite antes de aplicar. Projetos existentes seguem o fluxo de vínculo, sem reorganização implícita.
+
 
 O agente pesquisa referências externas via HTTPS, registra alternativas e recomenda tecnologias conforme o problema e as restrições. O levantamento também avalia plugins, skills, agents e ferramentas, vinculando cada indicação ao contexto, às alternativas, aos riscos e às fontes oficiais consultadas. Cada categoria pode concluir que nada adicional é necessário. O coletor confirma DNS público em Windows e Linux, valida os endereços antes da conexão, preserva TLS e grava SHA-256 para revalidação. Quando uma página muda, escolha uma publicação oficial equivalente, revise os achados e colete novo comprovante. Ele prepara um especialista de domínio, que deverá ser consultado antes do desenho de cada funcionalidade. Você recebe a decisão e as recomendações contextuais antes da materialização; nada é instalado por essa análise.
 

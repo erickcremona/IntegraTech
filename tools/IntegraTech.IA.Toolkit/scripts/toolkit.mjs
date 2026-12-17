@@ -107,6 +107,7 @@ const help = `IntegraTech Toolkit — Node.js >=22
   technology-check --context-file PATH [--decision-file PATH] [--repo PATH]
   onboarding [--repo PATH] [--name NomeProjeto] [--context-file PATH]
   adopt-project --name NomeProjeto --context-file PATH [--provider codex|claude|cursor|both|all] --preparation-file PATH --technology-file PATH --architecture-file PATH [--repo PATH] [--dry-run] [--details] [--progress]
+  adoption-start --name NomeProjeto --problem RESUMO [--repo PATH] [--provider codex|claude|cursor|both|all] [--dry-run] [--progress]
   adoption-preflight [--repo PATH] [--provider codex|claude|cursor|both|all] [--context-file PATH] [--progress]
   restore-adoption --journal PATH [--dry-run]
   create-project --name NomeProjeto --target PATH [--repo RAIZ_DO_ACEITE] [--provider codex|claude|cursor|both|all] --context-file PATH --preparation-file PATH --technology-file PATH --architecture-file PATH [--dry-run]
@@ -175,6 +176,7 @@ export async function main(argv, services = {}) {
     'windows-diagnose':['message'],
     'validation-host': ['repo', 'provider'],
     'adoption-preflight': ['repo', 'provider', 'context-file', 'progress'],
+    'adoption-start': ['repo', 'name', 'problem', 'provider', 'dry-run', 'progress'],
     'loop-advance': ['id', 'revision', 'event', 'repo', 'full'], 'loop-recover': ['id', 'repo', 'full']
   };
   Object.assign(allowed,{'system-design-assess':['context-file','specification-file'],'architecture-assess':['repo','context-file','requirements-file'],'architecture-check':['repo','context-file','technology-file','decision-file'],'architecture-hash':['decision-file'],'architecture-status':['repo'],'architecture-baseline':['repo'],'architecture-complete':['repo']});
@@ -312,6 +314,11 @@ export async function main(argv, services = {}) {
       return inspectTechnologyDecision({ context, decision: readDecision(options['decision-file']), repo: resolve(options.repo ?? repoRoot) });
     }
     case 'onboarding': return onboarding({ repo: resolve(options.repo ?? repoRoot), name: options.name, context: readContext(options['context-file']) });
+    case 'adoption-start': return await adoptProject({
+      repo: resolve(options.repo ?? repoRoot), name: options.name, problem: options.problem, provider: options.provider,
+      prepareOnly: true, dryRun: options['dry-run'] ?? false, gitExecFileSync: services.adoptionGitExec,
+      onProgress: (options.progress || services.interactiveAdoptionProgress) ? services.onAdoptionProgress : undefined
+    });
     case 'adoption-preflight':
     case 'adopt-project': return await adoptProject({ provider: options.provider, repo: resolve(options.repo ?? repoRoot), name: options.name, context: readContext(options['context-file']), technologyDecision: readDecision(options['technology-file']), architectureDecision:readDecision(options['architecture-file']), preparation: readDecision(options['preparation-file']), researchRequest: services.researchRequest, hostDependencies: services.hostDependencies, contextFile: options['context-file'] ? resolve(options['context-file']) : undefined, dryRun: options['dry-run'] ?? false, inspectOnly: command === 'adoption-preflight', details: options.details ?? false, onProgress: (options.progress || services.interactiveAdoptionProgress) ? services.onAdoptionProgress : undefined });
     case 'restore-adoption': if (!options.journal) throw new Error('journal obrigatório'); return restoreAdoption(resolve(options.journal), { dryRun: options['dry-run'] ?? false });
@@ -368,7 +375,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   } catch (error) {
     // Adoption errors identify controlled conflicts/recovery paths, never print file contents.
     if(formatOperationalError(process.argv[2],error))console.error(formatOperationalError(process.argv[2],error));
-    else if (['install', 'adopt-project', 'adoption-preflight', 'restore-adoption', 'create-project', 'dependencies', 'research-collect', 'specialist-check', 'specialist-prepare', 'specialist-status', 'consultation-record', 'consultation-check', 'coherence-check', 'coherence-status', 'coherence-run','capability-report'].includes(process.argv[2])) console.error(error instanceof SyntaxError ? 'Documento da operação inválido.' : error.message);
+    else if (['install', 'adopt-project', 'adoption-start', 'adoption-preflight', 'restore-adoption', 'create-project', 'dependencies', 'research-collect', 'specialist-check', 'specialist-prepare', 'specialist-status', 'consultation-record', 'consultation-check', 'coherence-check', 'coherence-status', 'coherence-run','capability-report'].includes(process.argv[2])) console.error(error instanceof SyntaxError ? 'Documento da operação inválido.' : error.message);
     else console.error('Operação rejeitada: verifique comando, arquivos, contratos e conflitos. Use help.');
     process.exitCode = 2;
   }
