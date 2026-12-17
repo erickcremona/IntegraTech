@@ -8,7 +8,7 @@ import { normalizeInitialContext } from './business-context.mjs';
 export { normalizeInitialContext } from './business-context.mjs';
 import { assessContext } from './domain-specialist.mjs';
 import { checkPolicy } from './policy.mjs';
-import { auditToolkit } from './toolkit-audit.mjs';
+import { auditToolkit, fingerprintToolkitFiles } from './toolkit-audit.mjs';
 import { formatInstallationRequest } from './host-dependencies.mjs';
 
 export const baselineHash = data => exactHash(data.toString('utf8').replaceAll('\r\n', '\n'));
@@ -28,14 +28,15 @@ export function onboarding({ repo, name, context }) {
   questions.push(...assessed.questions.map(q => q.question));
   return { status: questions.length ? 'needs_input' : 'needs_domain_research', questions };
 }
-export async function adoptProject({ repo, name, context, dryRun = false, inspectOnly = false, contextFile, technologyDecision, architectureDecision, preparation, researchRequest, provider, hostDependencies, gitExecFileSync = execFileSync }) {
+export async function adoptProject({ repo, name, context, dryRun = false, inspectOnly = false, details = false, contextFile, technologyDecision, architectureDecision, preparation, researchRequest, provider, hostDependencies, gitExecFileSync = execFileSync }) {
   const root = resolve(repo);
   assertNoLinks(root);
   const identity = JSON.parse(readFileSync(transactionPath(root, 'project.json'), 'utf8'));
   if (identity.is_model !== true) throw new Error('projeto já é real/adotado; alteração de identidade deve ser uma tarefa explícita');
   if (checkPolicy({ repo: root, action: 'adopt', agent: 'cto', phase: 'discovery' }).status !== 'allowed') throw new Error('política não permite adoção');
   const baselinePath = `tools/${identity.name}.IA.Toolkit/fabrica/template-baseline.json`;
-  const baseline = JSON.parse(readFileSync(transactionPath(root, baselinePath), 'utf8'));
+  const baselineSource = readFileSync(transactionPath(root, baselinePath));
+  const baseline = JSON.parse(baselineSource.toString('utf8'));
   if (baseline.version !== 1 || !baseline.files || !baseline.canonical_repository) throw new Error('baseline inválido');
   const selectedProvider = provider ?? identity.provider;
   let gitBlocker;
@@ -64,7 +65,7 @@ export async function adoptProject({ repo, name, context, dryRun = false, inspec
   for (const path of old) {
     const full = transactionPath(root, path);
     if (!existsSync(full)) { conflicts.push(`arquivo do modelo ausente: ${path}`); continue; }
-    const data = readFileSync(full);
+    const data = path === baselinePath ? baselineSource : readFileSync(full);
     const isInput = contextFile && resolve(contextFile) === full && path === 'references/business-context.json';
     if (isInput) {
       let selected;
@@ -76,7 +77,13 @@ export async function adoptProject({ repo, name, context, dryRun = false, inspec
     before.set(path, data);
   }
   if (conflicts.length) throw new Error(`conflito: ${conflicts.slice(0, 10).join('; ')}${conflicts.length > 10 ? `; mais ${conflicts.length - 10} conflito(s)` : ''}`);
-  const readinessReport = auditToolkit(root, { provider: selectedProvider, hostDependencies });
+  const readinessReport = auditToolkit(root, {
+    provider: selectedProvider, hostDependencies,
+    report: inspectOnly ? 'none' : details ? 'full' : 'summary',
+    // Reuse only this operation's checked bytes. Fresh checks before and
+    // during the transaction below still detect changes after the snapshot.
+    sourceFingerprint: () => fingerprintToolkitFiles(baselineSource, path => before.get(path))
+  });
   if (readinessReport.structural_status === 'blocked') throw new Error(`auditoria estrutural do toolkit bloqueou a adoção: ${readinessReport.issues.join('; ')}`);
   if (inspectOnly) {
     const blockers = [
@@ -107,7 +114,7 @@ export async function adoptProject({ repo, name, context, dryRun = false, inspec
   }
   const operations = [...new Set([...old, ...files.keys()])].sort((a, b) => a === 'project.json' ? 1 : b === 'project.json' ? -1 : a.localeCompare(b))
     .map(path => ({ path, before: before.has(path) ? exactHash(before.get(path)) : null, after: files.has(path) ? exactHash(Buffer.from(files.get(path), 'utf8')) : null }));
-  if (dryRun) return { status: 'planned', name, root, dependencies: readinessReport.dependencies, operations: operations.map(op => ({ path: op.path, action: op.after === null ? 'remove' : op.before === null ? 'create' : 'replace' })), capability_recommendations: { path: 'references/capability-recommendations.md', content: files.get('references/capability-recommendations.md'), presentation_required_before_product_work: true } };
+  if (dryRun) return { status: 'planned', name, root, dependencies: readinessReport.dependencies, operations: operations.map(op => ({ path: op.path, action: op.after === null ? 'remove' : op.before === null ? 'create' : 'replace' })), capability_recommendations: { path: 'references/capability-recommendations.md', ...(details ? { content: files.get('references/capability-recommendations.md') } : {}), presentation_required_before_product_work: true } };
   const parent = join(root, '.scratch/adoptions');
   assertNoLinks(parent);
   mkdirSync(parent, { recursive: true });
@@ -145,5 +152,5 @@ export async function adoptProject({ repo, name, context, dryRun = false, inspec
     try { restoreAdoption(journalPath); } catch { throw new Error(`adoção interrompida; recuperação local necessária: ${journalPath}`); }
     throw error;
   }
-  return { status: 'adopted', name, root, journal: journalPath, recovery: join(run, 'recover.mjs'), dependencies: readinessReport.dependencies, readiness_report: { status: readinessReport.status, generation_status: 'generated', path: 'references/toolkit-readiness.md', content: readinessReport.content, presentation_required_before_product_work: true }, capability_recommendations: { status: 'ready', path: 'references/capability-recommendations.md', content: files.get('references/capability-recommendations.md'), presentation_required_before_product_work: true }, next_step: 'Apresente os relatórios de prontidão e de recomendações antes de iniciar qualquer trabalho do produto.' };
+  return { status: 'adopted', name, root, journal: journalPath, recovery: join(run, 'recover.mjs'), dependencies: readinessReport.dependencies, readiness_report: { status: readinessReport.status, generation_status: 'generated', path: 'references/toolkit-readiness.md', ...(details ? { content: readinessReport.content } : {}), presentation_required_before_product_work: true }, capability_recommendations: { status: 'ready', path: 'references/capability-recommendations.md', ...(details ? { content: files.get('references/capability-recommendations.md') } : {}), presentation_required_before_product_work: true }, next_step: 'Apresente os relatórios de prontidão e de recomendações antes de iniciar qualquer trabalho do produto.' };
 }

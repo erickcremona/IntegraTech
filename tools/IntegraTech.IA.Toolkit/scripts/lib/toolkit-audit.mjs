@@ -6,20 +6,24 @@ import { inspectHostDependencies } from './host-dependencies.mjs';
 const providers = ['codex', 'claude', 'cursor'];
 const readJson = path => JSON.parse(readFileSync(path, 'utf8'));
 
-export function toolkitSourceFingerprint(repo) {
-  const identity = readJson(join(repo, 'project.json'));
-  const baselinePath = `tools/${identity.name}.IA.Toolkit/fabrica/template-baseline.json`;
-  const baselineText = readFileSync(join(repo, baselinePath), 'utf8').replace(/\r\n/g, '\n');
+export function fingerprintToolkitFiles(baselineSource, readControlledFile) {
+  const baselineText = baselineSource.toString('utf8').replace(/\r\n/g, '\n');
   const baseline = JSON.parse(baselineText);
   const hash = createHash('sha256').update(baselineText);
   for (const path of Object.keys(baseline.files).sort()) {
     hash.update(`\0${path}\0`);
-    hash.update(readFileSync(join(repo, path)).toString('utf8').replace(/\r\n/g, '\n'));
+    hash.update(readControlledFile(path).toString('utf8').replace(/\r\n/g, '\n'));
   }
   return hash.digest('hex');
 }
 
-export function auditToolkit(repo, { provider, hostDependencies } = {}) {
+export function toolkitSourceFingerprint(repo) {
+  const identity = readJson(join(repo, 'project.json'));
+  const baselinePath = `tools/${identity.name}.IA.Toolkit/fabrica/template-baseline.json`;
+  return fingerprintToolkitFiles(readFileSync(join(repo, baselinePath)), path => readFileSync(join(repo, path)));
+}
+
+export function auditToolkit(repo, { provider, hostDependencies, report = 'full', sourceFingerprint = () => toolkitSourceFingerprint(repo) } = {}) {
   const identity = readJson(join(repo, 'project.json'));
   if (typeof identity.name !== 'string' || !/^[A-Z][A-Za-z0-9]{0,49}$/.test(identity.name)
     || /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i.test(identity.name)) throw new Error('nome de fábrica inválido em project.json');
@@ -33,18 +37,10 @@ export function auditToolkit(repo, { provider, hostDependencies } = {}) {
   const missingSkills = skills.filter(skill => !existsSync(join(factory, 'skills', skill, 'SKILL.md')));
   const invalidRoutes = routeEntries.filter(([, role]) => !roleNames.has(role));
   const missingProviders = providers.filter(provider => !existsSync(join(factory, 'providers', `${provider}.json`)));
-  const schemas = readdirSync(join(factory, 'team/contracts')).filter(name => name.endsWith('.schema.json')).sort();
-  const tests = readdirSync(join(toolkit, 'tests')).filter(name => name.endsWith('.test.mjs')).sort();
-  const cliSource = readFileSync(join(toolkit, 'scripts/toolkit.mjs'), 'utf8');
-  const help = cliSource.match(/const help = `([\s\S]*?)`;/)?.[1] ?? '';
-  const commands = help.split(/\r?\n/).flatMap(line => {
-    const match = line.match(/^  ([a-z][a-z0-9-]*)\b/);
-    return match ? [match[1]] : [];
-  });
   let verification = null;
   try {
     const evidence = readJson(join(repo, '.scratch/toolkit-verification.json'));
-    if (evidence.status === 'passed' && evidence.source_sha256 === toolkitSourceFingerprint(repo)) verification = evidence;
+    if (evidence.status === 'passed' && evidence.source_sha256 === sourceFingerprint()) verification = evidence;
   } catch { /* Missing, stale, or malformed evidence is reported as unavailable. */ }
   const dependencies = typeof hostDependencies === 'function' ? hostDependencies() : hostDependencies ?? inspectHostDependencies({ repo, provider });
   const issues = [
@@ -57,6 +53,31 @@ export function auditToolkit(repo, { provider, hostDependencies } = {}) {
     : dependencies.status === 'installation_required' ? 'installation_required'
       : dependencies.status === 'verification_required' ? 'verification_required'
         : verification ? 'ready' : 'verification_required';
+  const dynamicStatus = verification
+    ? `npm run verify passou em ${verification.completed_at} (${verification.checks.length} verificações; origem vinculada por SHA-256 ${verification.source_sha256}).`
+    : 'sem evidência atual para esta versão do toolkit; execute npm run verify antes de adotar.';
+  if (report !== 'full') {
+    const content = report === 'none' ? undefined : `# Relatório de prontidão do toolkit
+
+Status: **${status}**. Integridade estrutural: **${structuralStatus}**.
+Provedor: ${dependencies.provider_selection}. Ambiente: **${dependencies.status}**.
+
+- Validação dinâmica completa: ${dynamicStatus}
+- Dependências obrigatórias: ${dependencies.checks.filter(item => item.required).map(item => `${item.id}=${item.status}`).join(', ') || 'nenhuma no diagnóstico'}
+- Revisores: ${dependencies.providers.map(item => `${item.id}=${item.status}`).join(', ') || 'nenhum no diagnóstico'}
+${issues.map(issue => `- ${issue}\n`).join('')}
+Esta evidência é do toolkit na adoção, não do produto, credenciais ou provedores em execução.
+`;
+    return { status, structural_status: structuralStatus, issues, content, verification, dependencies };
+  }
+  const schemas = readdirSync(join(factory, 'team/contracts')).filter(name => name.endsWith('.schema.json')).sort();
+  const tests = readdirSync(join(toolkit, 'tests')).filter(name => name.endsWith('.test.mjs')).sort();
+  const cliSource = readFileSync(join(toolkit, 'scripts/toolkit.mjs'), 'utf8');
+  const help = cliSource.match(/const help = `([\s\S]*?)`;/)?.[1] ?? '';
+  const commands = help.split(/\r?\n/).flatMap(line => {
+    const match = line.match(/^  ([a-z][a-z0-9-]*)\b/);
+    return match ? [match[1]] : [];
+  });
   const routeTable = routeEntries.map(([route, roleName]) => {
     const role = roles.find(item => item.name === roleName);
     return `| ${route} | ${roleName} | ${role?.description ?? 'papel ausente'} | ${role?.skill ?? 'ausente'} | ${role?.read_only ? 'somente leitura' : 'execução conforme fase e autorização'} |`;
@@ -69,9 +90,6 @@ export function auditToolkit(repo, { provider, hostDependencies } = {}) {
     return `| ${skill} | ${description} | ${linkedRoles} |`;
   }).join('\n');
   const issueText = issues.length ? issues.map(issue => `- ${issue}`).join('\n') : '- Nenhuma inconsistência estrutural detectada no inventário analisado.';
-  const dynamicStatus = verification
-    ? `npm run verify passou em ${verification.completed_at} (${verification.checks.length} verificações; origem vinculada por SHA-256 ${verification.source_sha256}).`
-    : 'sem evidência atual para esta versão do toolkit; execute npm run verify antes de adotar.';
   const content = `# Relatório de prontidão do toolkit
 
 Status: **${status}**
