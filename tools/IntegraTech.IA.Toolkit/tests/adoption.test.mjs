@@ -76,6 +76,59 @@ test('pré-checagem: --progress preserva o JSON e fica silencioso sem terminal',
   assert.match(verbose.stderr, /\[adoção\] .*Pré-checagem/);
   assert.match(verbose.stderr, /\[adoção\] .*bloqueada/);
 });
+test('adoção mínima: prepara e retoma sem pesquisa, sem identidade adotada e sem aprovar arquitetura', options, async t => {
+  const f = await fixture();
+  t.after(() => rmSync(f.repo, { recursive: true, force: true }));
+  const { main } = await import('../scripts/toolkit.mjs');
+  const args = ['adoption-start', '--repo', f.repo, '--name', 'ProdutoPiloto', '--problem', 'Organizar atendimento.', '--provider', 'codex'];
+  const neverInspect = () => { throw new Error('A preparação mínima não deve consultar dependências do produto.'); };
+  const cli = flags => main([...args, ...flags], { hostDependencies: neverInspect, researchRequest: neverInspect });
+  const preview = await cli(['--dry-run']);
+  assert.equal(preview.status, 'planned');
+  await assert.rejects(main([...args.slice(0, -3), 'api_key=fixture-only', ...args.slice(-2)]), /possível segredo/);
+  assert.equal(existsSync(join(f.repo, '.scratch')), false);
+  const result = await cli([]);
+  assert.equal(result.status, 'prepared_for_discovery');
+  assert.equal(result.architecture.status, 'not_assessed');
+  assert.equal(result.architecture.starting_profile, 'simple-application');
+  assert.equal(JSON.parse(readFileSync(join(f.repo, 'project.json'))).is_model, true);
+  assert.equal(existsSync(join(f.repo, 'references/architecture-decision.json')), false);
+  const path = join(f.repo, result.intent_path);
+  const saved = readFileSync(path, 'utf8');
+  assert.ok(Buffer.byteLength(saved) < 1024);
+  assert.deepEqual(await cli([]), result);
+  assert.equal(readFileSync(path, 'utf8'), saved);
+  const resumed = f.onboarding({ repo: f.repo });
+  assert.equal(resumed.status, 'prepared_for_discovery');
+  assert.equal(resumed.name, 'ProdutoPiloto');
+  assert.equal(resumed.problem, 'Organizar atendimento.');
+  const {generationOptions} = await import('./generation-fixture.mjs');
+  await assert.rejects(f.rawAdoptProject(generationOptions({
+    repo: f.repo, name: 'ProdutoPiloto', context: 'Organizar atendimento.', presentation: 'worker'
+  })), /npm run verify/);
+});
+test('adoção mínima: protege origem, arquivos modificados e intenção existente', options, async t => {
+  const {main} = await import('../scripts/toolkit.mjs');
+  for (const kind of ['canonical','modified','collision','invalid-name']) {
+    const f = await fixture({git:kind==='canonical',canonical:kind==='canonical'});
+    t.after(() => rmSync(f.repo, { recursive: true, force: true }));
+    const launch = (problem = 'Organizar atendimento.') => main([
+      'adoption-start','--repo',f.repo,'--name',kind==='invalid-name'?'CON':'ProjetoProtegido','--provider','codex','--problem',problem
+    ], { adoptionGitExec: f.gitExecFileSync });
+    if (kind==='modified') writeFileSync(join(f.repo,'README.md'),'arquivo preservado');
+    if (kind==='collision') {
+      const result = await launch();
+      const file = join(f.repo,result.intent_path);
+      const previous = readFileSync(file,'utf8');
+      await assert.rejects(launch('Outro projeto.'), /intenção|conflito/i);
+      assert.equal(readFileSync(file,'utf8'),previous);
+    } else {
+      await assert.rejects(launch(), kind==='canonical'?/canônico/:kind==='modified'?/conflito/:/nome inválido/);
+      assert.equal(existsSync(join(f.repo,'.scratch')),false);
+    }
+    assert.equal(JSON.parse(readFileSync(join(f.repo,'project.json'))).is_model,true);
+  }
+});
 test('adoção: simula sem escrita e converte nome/contexto na mesma pasta', options, async () => {
   const f = await fixture({ git: true });
   const gitConfig = readFileSync(join(f.repo, '.git/config'));

@@ -18,6 +18,10 @@ import { inspectHostDependencies, formatInstallationRequest } from './host-depen
 import { inspectCapabilityRecommendations, renderCapabilityRecommendations } from './capability-recommendations.mjs';
 
 const sourceRoot = fileURLToPath(new URL('../../../../', import.meta.url));
+export function assertProjectName(name) {
+  if (typeof name !== 'string' || !/^[A-Z][A-Za-z0-9]{0,49}$/.test(name)
+    || /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i.test(name)) throw new Error('nome inválido: use PascalCase alfanumérico, sem nomes reservados');
+}
 export async function prepareProject({ name, provider = 'both', source = sourceRoot, context, technologyDecision, architectureDecision, preparation, researchRequest, decisionRepo = source, hostDependencies, readinessReport: existingReadiness }) {
   if (!technologyDecision) throw new Error('Decisão tecnológica pesquisada e aprovada obrigatória.');
   const technology = inspectTechnologyDecision({ decision: technologyDecision, context, repo: decisionRepo, requireApproval: true });
@@ -28,8 +32,7 @@ export async function prepareProject({ name, provider = 'both', source = sourceR
   const initialContext = normalizeInitialContext(context);
   const architecture = inspectArchitectureDecision({ repo: decisionRepo, context: initialContext, technologyDecision, decision: architectureDecision, requireApproval: true });
   if (architecture.mode !== 'initial' || architectureDecision.layout.name !== name || architectureDecision.layout.stack !== technology.selection.stack) throw new Error('Decisão arquitetural diverge do produto ou da stack aprovada.');
-  if (typeof name !== 'string' || !/^[A-Z][A-Za-z0-9]{0,49}$/.test(name)
-    || /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i.test(name)) throw new Error('nome inválido: use PascalCase alfanumérico, sem nomes reservados');
+  assertProjectName(name);
   selectedProviders(provider);
   const identity = JSON.parse(readFileSync(resolve(source, 'project.json'), 'utf8'));
   const manifest = JSON.parse(readFileSync(contained(source, `tools/${identity.name}.IA.Toolkit/fabrica/project-template.json`), 'utf8'));

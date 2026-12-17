@@ -1,5 +1,19 @@
 # Transformar a cópia em projeto real
 
+## 1. Prepare a cópia sem decidir a arquitetura
+
+Em uma cópia nova do modelo, registre somente nome, problema e provedor da IDE:
+
+```bash
+npm run toolkit -- adoption-start --name AgendaFacil --problem "Organizar agendamentos sem horários duplicados" --provider codex
+```
+
+Use `--dry-run` para conferir a intenção sem gravar nada. A etapa bloqueia origem canônica, links e conflitos de integridade, mas não exige pesquisa externa, suíte completa, stack ou arquitetura aprovada. Só grava `.scratch/adoption-intent.json` no checkout local: não renomeia arquivos, não instala adaptadores e não muda `is_model`. Repetir os mesmos dados não reescreve o registro; dados diferentes não sobrescrevem a intenção anterior. Use `onboarding` para ler o registro e retomar. Não inclua segredos ou dados pessoais.
+
+Aplicação simples é um ponto de partida, não uma decisão assinada. Na descoberta, use a avaliação contextual para propor módulos ou camadas somente se houver requisitos que os justifiquem. Explique motivo, custo e alternativa; só aplique uma decisão com aceite humano. Para sistemas existentes, mantenha o fluxo de vínculo e a arquitetura atual até uma proposta de evolução ser aprovada.
+
+## 2. Materialize o projeto depois dos aceites
+
 Abra uma cópia própria do modelo no Codex, Claude Code ou Cursor e informe nome e problema. Exemplo:
 
 > O projeto se chamará MensagensCliente. Quero automatizar mensagens do WhatsApp para os atendentes. Adote esta cópia como meu projeto e continue a descoberta do negócio.

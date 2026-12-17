@@ -1,8 +1,8 @@
-import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, existsSync, unlinkSync, rmdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, existsSync, lstatSync, unlinkSync, rmdirSync } from 'node:fs';
 import { resolve, join, dirname } from 'node:path';
 import { execFileSyncWithFileFallback as execFileSync } from './process-fallback.mjs';
-import { prepareProject } from './project-generator.mjs';
-import { contained, assertNoLinks } from './paths.mjs';
+import { assertProjectName, prepareProject } from './project-generator.mjs';
+import { contained, assertNoLinks, assertSanitized } from './paths.mjs';
 import { restoreAdoption, transactionPath, exactHash, currentHash, atomicFileWrite } from './adoption-recovery.mjs';
 import { normalizeInitialContext } from './business-context.mjs';
 export { normalizeInitialContext } from './business-context.mjs';
@@ -10,6 +10,7 @@ import { assessContext } from './domain-specialist.mjs';
 import { checkPolicy } from './policy.mjs';
 import { auditToolkit, fingerprintToolkitFiles } from './toolkit-audit.mjs';
 import { formatInstallationRequest } from './host-dependencies.mjs';
+import { selectedProviders } from './provider-selection.mjs';
 
 export const baselineHash = data => exactHash(data.toString('utf8').replaceAll('\r\n', '\n'));
 const normalizeRemote = value => {
@@ -19,9 +20,36 @@ const normalizeRemote = value => {
     return `${url.hostname}${url.pathname}`.replace(/\.git\/?$/i, '').replace(/\/$/, '').toLowerCase();
   } catch { return text.replace(/\.git\/?$/i, '').replace(/\/$/, '').toLowerCase(); }
 };
+const intentPath = '.scratch/adoption-intent.json';
+const discoveryNextStep = 'Continue a descoberta. Recomende a arquitetura mais simples que atenda ao contexto e obtenha aceite antes de materializar o projeto.';
+function initialAdoptionIntent(name, problem, provider) {
+  assertProjectName(name);
+  selectedProviders(provider);
+  if (typeof problem !== 'string' || !problem.trim() || problem.trim().length > 1000) {
+    throw new Error('Informe o problema em até 1.000 caracteres, sem segredos ou dados pessoais.');
+  }
+  assertSanitized(problem);
+  return {schema_version: 1, status: 'prepared_for_discovery', name, problem: problem.trim(), provider,
+    architecture: {starting_profile: 'simple-application', status: 'not_assessed'}};
+}
+function readAdoptionIntent(root) {
+  const file = join(root, intentPath);
+  assertNoLinks(file);
+  if (!existsSync(file)) return null;
+  const info = lstatSync(file);
+  if (!info.isFile() || info.size > 8192) throw new Error('intenção de adoção inválida');
+  const saved = JSON.parse(readFileSync(file, 'utf8'));
+  const expected = initialAdoptionIntent(saved?.name, saved?.problem, saved?.provider);
+  if (JSON.stringify(saved) !== JSON.stringify(expected)) throw new Error('intenção de adoção inválida');
+  return expected;
+}
 export function onboarding({ repo, name, context }) {
   const identity = JSON.parse(readFileSync(transactionPath(resolve(repo), 'project.json'), 'utf8'));
   if (identity.is_model === false) return { status: 'project_real', name: identity.name, next_step: 'Ler o contexto existente e continuar a descoberta; não repetir adoção.' };
+  if (name === undefined && context == null) {
+    const intent = readAdoptionIntent(resolve(repo));
+    if (intent) return {...intent, intent_path: intentPath, next_step: discoveryNextStep};
+  }
   const questions = [];
   if (typeof name !== 'string' || !name.trim()) questions.push('Qual será o nome do projeto?');
   const assessed = assessContext(context);
@@ -42,7 +70,7 @@ export async function adoptProject({ onProgress, ...options }) {
     throw error;
   }
 }
-async function runAdoption({ progress, repo, name, context, dryRun = false, inspectOnly = false, details = false, contextFile, technologyDecision, architectureDecision, preparation, researchRequest, provider, hostDependencies, gitExecFileSync = execFileSync }) {
+async function runAdoption({ progress, repo, name, context, dryRun = false, inspectOnly = false, details = false, prepareOnly = false, problem, contextFile, technologyDecision, architectureDecision, preparation, researchRequest, provider, hostDependencies, gitExecFileSync = execFileSync }) {
   const root = resolve(repo);
   assertNoLinks(root);
   const identity = JSON.parse(readFileSync(transactionPath(root, 'project.json'), 'utf8'));
@@ -72,7 +100,7 @@ async function runAdoption({ progress, repo, name, context, dryRun = false, insp
     if (remotes?.split(/\r?\n/).filter(Boolean).some(line => normalizeRemote(line.replace(/^\S+\s+/, '')) === canonical))
       throw new Error('modelo canônico protegido: use uma cópia/repositório próprio antes de adotar');
   }
-  const initial = inspectOnly && !contextFile ? null : normalizeInitialContext(context);
+  const initial = prepareOnly || (inspectOnly && !contextFile) ? null : normalizeInitialContext(context);
   const old = new Set([...Object.keys(baseline.files), baselinePath]);
   const before = new Map();
   const conflicts = [];
@@ -91,6 +119,23 @@ async function runAdoption({ progress, repo, name, context, dryRun = false, insp
     before.set(path, data);
   }
   if (conflicts.length) throw new Error(`conflito: ${conflicts.slice(0, 10).join('; ')}${conflicts.length > 10 ? `; mais ${conflicts.length - 10} conflito(s)` : ''}`);
+  if (prepareOnly) {
+    const intent = initialAdoptionIntent(name, problem, selectedProvider);
+    const saved = readAdoptionIntent(root);
+    if (saved && JSON.stringify(saved) !== JSON.stringify(intent)) {
+      throw new Error('conflito: já existe uma intenção de adoção diferente nesta cópia; preserve o registro existente');
+    }
+    if (!dryRun && !saved) {
+      progress?.('apply', 'started', 'Registrando somente a intenção local, sem materializar o projeto.');
+      const target = join(root, intentPath);
+      assertNoLinks(target);
+      mkdirSync(dirname(target), { recursive: true });
+      assertNoLinks(target);
+      atomicFileWrite(target, JSON.stringify(intent, null, 2) + '\n', { exclusive: true });
+    }
+    progress?.('finish', 'completed', dryRun ? 'Prévia da intenção concluída. Nada foi gravado.' : 'Preparação mínima concluída. A arquitetura ainda não foi avaliada.');
+    return {...intent, status: dryRun ? 'planned' : intent.status, intent_path: intentPath, next_step: discoveryNextStep};
+  }
   progress?.('verification', 'started', 'Cópia conferida. Verificando pré-requisitos e evidências.');
   const readinessReport = auditToolkit(root, {
     provider: selectedProvider, hostDependencies,
