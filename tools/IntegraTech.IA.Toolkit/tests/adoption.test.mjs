@@ -129,6 +129,29 @@ test('adoção mínima: protege origem, arquivos modificados e intenção existe
     assert.equal(JSON.parse(readFileSync(join(f.repo,'project.json'))).is_model,true);
   }
 });
+test('pré-checagem orienta reaproveitar evidência exata e pedir nova conferência se ela divergir', options, async t => {
+  const f = await fixture();
+  t.after(() => rmSync(f.repo, { recursive: true, force: true }));
+  const {toolkitSourceFingerprint} = await import('../scripts/lib/toolkit-audit.mjs');
+  const {generationOptions} = await import('./generation-fixture.mjs');
+  const {hostDependencies} = generationOptions({repo: f.repo});
+  const file = join(f.repo, '.scratch/toolkit-verification.json');
+  mkdirSync(dirname(file), { recursive: true });
+  const evidence = {status: 'passed', source_sha256: toolkitSourceFingerprint(f.repo), completed_at: 'fixture-only', checks: [{check: 'fixture', status: 'passed'}]};
+  const inspect = () => f.rawAdoptProject({repo: f.repo, inspectOnly: true, hostDependencies});
+  writeFileSync(file, JSON.stringify(evidence));
+  const current = await inspect();
+  assert.equal(current.status, 'ready_for_preparation');
+  assert.equal(current.model_verification.status, 'current');
+  assert.match(current.next_step, /não repita/i);
+  writeFileSync(file, JSON.stringify({...evidence, source_sha256: '0'.repeat(64)}));
+  const stale = await inspect();
+  assert.equal(stale.status, 'blocked');
+  assert.equal(stale.model_verification.status, 'verification_required');
+  assert.ok(stale.blockers.some(item => item.id === 'model_verification'));
+  assert.doesNotMatch(stale.next_step, /não repita/i);
+});
+
 test('adoção: simula sem escrita e converte nome/contexto na mesma pasta', options, async () => {
   const f = await fixture({ git: true });
   const gitConfig = readFileSync(join(f.repo, '.git/config'));
