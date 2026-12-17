@@ -412,3 +412,26 @@ test('adoção neutra remove exemplo controlado e preserva arquivos desconhecido
   assert.equal(existsSync(join(f.repo, example)), false);
   assert.equal(readFileSync(personalSource, 'utf8'), 'Preservar anotações locais');
 });
+
+test('adoção registra bloqueio de ambiente automaticamente, sem duplicar e sem gravar na prévia', options, async t => {
+  const f = await fixture();
+  t.after(() => rmSync(f.repo, { recursive: true, force: true }));
+  const {generationOptions} = await import('./generation-fixture.mjs');
+  const args = generationOptions({repo:f.repo, name:'ProdutoPiloto', context:'Organizar atendimento.', presentation:'worker'});
+  const path = join(f.repo, 'references/toolkit-feedback.jsonl');
+  await f.rawAdoptProject({...args,inspectOnly:true});
+  assert.equal(existsSync(path), false);
+  const hostDependencies = () => ({ ...args.hostDependencies, status:'verification_required', unverified_required:[],
+    checks:[{id:'npm', required:true, status:'unverified', reason:'PRIVATE raw diagnostic'}] });
+  for (let i=0;i<2;i++) await assert.rejects(f.rawAdoptProject({...args,hostDependencies}), /Adoção bloqueada/);
+  assert.equal(existsSync(path), true, 'bloqueio da execução deve entrar no registro sem solicitação do usuário');
+  const before = readFileSync(path, 'utf8');
+  const events = before.trim().split(/\r?\n/).map(JSON.parse);
+  assert.equal(events.length, 1);
+  assert.doesNotMatch(before, /ProdutoPiloto|Organizar atendimento|PRIVATE raw diagnostic/);
+  const result = await f.adoptProject(args);
+  assert.equal(result.status,'adopted');
+  assert.equal(result.feedback.count,1);
+  assert.equal(readFileSync(path,'utf8'),before);
+  assert.equal(JSON.parse(readFileSync(join(f.repo,result.feedback.path),'utf8')).records.length,1);
+});

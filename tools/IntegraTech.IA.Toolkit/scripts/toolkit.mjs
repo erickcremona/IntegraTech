@@ -40,7 +40,7 @@ import { validateGraph, graphImpact } from './lib/traceability-graph.mjs';
 import { scanRepository } from './lib/secret-scan.mjs';
 import { acceptCandidate, validateCandidate, reviewCandidate, engineeringStatus, handoffTask } from './lib/engineering-loop.mjs';
 import { startTask, inspectTask, advanceTask, recoverTask } from './lib/task-loop.mjs';
-import { captureFeedback, listFeedback, exportFeedback, updateFeedback, importFeedback } from './lib/toolkit-feedback.mjs';
+import { captureFeedback, listFeedback, exportFeedback, updateFeedback, importFeedback, closeAdoptionFeedback } from './lib/toolkit-feedback.mjs';
 import { diagnoseWindowsLaunchFailure } from './lib/windows-diagnostics.mjs';
 import { taskRunSummary, traceabilitySummary } from './lib/task-run-summary.mjs';
 
@@ -123,6 +123,7 @@ const help = `IntegraTech Toolkit — Node.js >=22
   resume --file PATH
   feedback-add --file PATH [--repo PATH]
   feedback-list [--repo PATH]
+  feedback-close [--repo PATH]
   feedback-export [--repo PATH]
   feedback-import --file PACOTE_SANITIZADO.json [--repo PATH]
   feedback-triage --id ID --status triado|rejeitado|adiado|"promovido ao modelo" --file PATH [--repo PATH]
@@ -172,7 +173,7 @@ export async function main(argv, services = {}) {
     contract: ['kind', 'file'], dispatch: ['provider', 'task', 'files', 'phase', 'repo', 'timeout'], resume: ['file'],
     'loop-handoff': ['id', 'revision', 'provider', 'repo', 'full'], 'loop-candidate': ['id', 'revision', 'profile', 'repo', 'full'], 'loop-validate': ['id', 'revision', 'repo', 'full'], 'loop-review': ['id', 'revision', 'files', 'repo', 'full'],
     'loop-start': ['task', 'phase', 'provider', 'repo', 'full'], 'loop-status': ['id', 'repo', 'full'],
-    'feedback-add':['repo','file'],'feedback-list':['repo'],'feedback-export':['repo'],'feedback-import':['repo','file'], 'feedback-triage':['repo','id','status','file'],
+    'feedback-add':['repo','file'],'feedback-list':['repo'],'feedback-close':['repo'],'feedback-export':['repo'],'feedback-import':['repo','file'], 'feedback-triage':['repo','id','status','file'],
     'windows-diagnose':['message'],
     'validation-host': ['repo', 'provider'],
     'adoption-preflight': ['repo', 'provider', 'context-file', 'progress'],
@@ -248,6 +249,7 @@ export async function main(argv, services = {}) {
     case 'release-deploy':return deployRelease({repo:resolve(options.repo??repoRoot),id:options.id,stage:options.stage,approvalFile:options['approval-file'],dryRun:options['dry-run']??false});
     case 'help': return help;
     case 'feedback-add': return captureFeedback({repo:resolve(options.repo??repoRoot),record:read(options.file)});
+    case 'feedback-close': return closeAdoptionFeedback({repo:resolve(options.repo??repoRoot)});
     case 'feedback-list': return listFeedback({repo:resolve(options.repo??repoRoot)});
     case 'feedback-export': return exportFeedback({repo:resolve(options.repo??repoRoot)});
     case 'feedback-import': return importFeedback({repo:resolve(options.repo??repoRoot),package:read(options.file)});

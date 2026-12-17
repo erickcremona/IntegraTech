@@ -11,6 +11,7 @@ import { checkPolicy } from './policy.mjs';
 import { auditToolkit, fingerprintToolkitFiles } from './toolkit-audit.mjs';
 import { formatInstallationRequest } from './host-dependencies.mjs';
 import { selectedProviders } from './provider-selection.mjs';
+import { closeAdoptionFeedback, feedbackLogPath, hasAdoptionFeedback, recordAdoptionSignal } from './toolkit-feedback.mjs';
 
 export const baselineHash = data => exactHash(data.toString('utf8').replaceAll('\r\n', '\n'));
 const normalizeRemote = value => {
@@ -136,6 +137,12 @@ async function runAdoption({ progress, repo, name, context, dryRun = false, insp
     progress?.('finish', 'completed', dryRun ? 'Prévia da intenção concluída. Nada foi gravado.' : 'Preparação mínima concluída. A arquitetura ainda não foi avaliada.');
     return {...intent, status: dryRun ? 'planned' : intent.status, intent_path: intentPath, next_step: discoveryNextStep};
   }
+  // Feedback is observational: neither its storage nor its absence may bypass a gate.
+  const observe = code => {
+    if (dryRun || inspectOnly) return;
+    try { recordAdoptionSignal(root, code); }
+    catch { progress?.('feedback', 'unavailable', 'Não foi possível registrar um achado local; preserve o diagnóstico original.'); }
+  };
   progress?.('verification', 'started', 'Cópia conferida. Verificando pré-requisitos e evidências.');
   const readinessReport = auditToolkit(root, {
     provider: selectedProvider, hostDependencies,
@@ -144,7 +151,10 @@ async function runAdoption({ progress, repo, name, context, dryRun = false, insp
     // during the transaction below still detect changes after the snapshot.
     sourceFingerprint: () => fingerprintToolkitFiles(baselineSource, path => before.get(path))
   });
-  if (readinessReport.structural_status === 'blocked') throw new Error(`auditoria estrutural do toolkit bloqueou a adoção: ${readinessReport.issues.join('; ')}`);
+  if (readinessReport.structural_status === 'blocked') {
+    observe('structural_audit_blocked');
+    throw new Error(`auditoria estrutural do toolkit bloqueou a adoção: ${readinessReport.issues.join('; ')}`);
+  }
   if (inspectOnly) {
     const blockers = [
       ...(gitBlocker ? [gitBlocker] : []),
@@ -167,7 +177,10 @@ async function runAdoption({ progress, repo, name, context, dryRun = false, insp
   }
   if (!dryRun) {
     const blockers = [];
-    if (['installation_required', 'verification_required'].includes(readinessReport.dependencies.status)) blockers.push(formatInstallationRequest(readinessReport.dependencies));
+    if (['installation_required', 'verification_required'].includes(readinessReport.dependencies.status)) {
+      observe(readinessReport.dependencies.status === 'installation_required' ? 'host_missing' : 'host_unverified');
+      blockers.push(formatInstallationRequest(readinessReport.dependencies));
+    }
     if (!readinessReport.verification) blockers.push('Execute npm run verify (ou node tools/IntegraTech.IA.Toolkit/scripts/verify-model.mjs) até obter a evidência aprovada para o conteúdo atual do toolkit.');
     if (blockers.length) throw new Error(`Adoção bloqueada. ${blockers.join(' ')}`);
   }
@@ -187,6 +200,8 @@ async function runAdoption({ progress, repo, name, context, dryRun = false, insp
   files.set('project.json', JSON.stringify(newIdentity, null, 2) + '\n');
   files.set('references/business-context.json', JSON.stringify(initial, null, 2) + '\n');
   files.set('README.md', files.get('README.md').replace('O problema de negócio ainda não foi definido.', 'Projeto real com contexto inicial registrado em references/business-context.json. Continue a descoberta a partir dos fatos já informados.').replace('Nenhum remoto, credencial, aprovação ou evidência de outro projeto foi herdado.', 'Git, remotos existentes e arquivos pessoais foram preservados. Adoção não autoriza push, deploy ou implementação sem os gates aplicáveis.'));
+  // An existing feedback log is not a template output to replace or roll back.
+  if (files.has(feedbackLogPath) && hasAdoptionFeedback(root)) files.delete(feedbackLogPath);
   for (const path of files.keys()) {
     const full = transactionPath(root, path);
     if (existsSync(full) && !old.has(path)) throw new Error(`conflito: destino já existe: ${path}`);
@@ -239,9 +254,14 @@ async function runAdoption({ progress, repo, name, context, dryRun = false, insp
       progress?.('recovery', 'blocked', 'Restauração automática bloqueada. Veja o diagnóstico de recuperação.');
       throw new Error(`adoção interrompida; recuperação local necessária: ${journalPath}`);
     }
+    observe('apply_rolled_back');
     progress?.('recovery', 'completed', 'Cópia restaurada. A adoção não foi concluída.');
     throw error;
   }
+  let feedback;
+  try { feedback = closeAdoptionFeedback({repo:root}); }
+  catch { feedback = {status:'unavailable',next_step:'Não foi possível preparar o pacote local. Revise o registro e execute feedback-close.'}; }
+  if (feedback.status !== 'no_findings') progress?.('feedback', 'completed', feedback.next_step);
   progress?.('finish', 'completed', 'Adoção concluída. Os relatórios estão nos caminhos informados no resultado.');
-  return { status: 'adopted', name, root, journal: journalPath, recovery: join(run, 'recover.mjs'), dependencies: readinessReport.dependencies, readiness_report: { status: readinessReport.status, generation_status: 'generated', path: 'references/toolkit-readiness.md', ...(details ? { content: readinessReport.content } : {}), presentation_required_before_product_work: true }, capability_recommendations: { status: 'ready', path: 'references/capability-recommendations.md', ...(details ? { content: files.get('references/capability-recommendations.md') } : {}), presentation_required_before_product_work: true }, next_step: 'Apresente os relatórios de prontidão e de recomendações antes de iniciar qualquer trabalho do produto.' };
+  return { status: 'adopted', ...(feedback.status === 'no_findings' ? {} : {feedback}), name, root, journal: journalPath, recovery: join(run, 'recover.mjs'), dependencies: readinessReport.dependencies, readiness_report: { status: readinessReport.status, generation_status: 'generated', path: 'references/toolkit-readiness.md', ...(details ? { content: readinessReport.content } : {}), presentation_required_before_product_work: true }, capability_recommendations: { status: 'ready', path: 'references/capability-recommendations.md', ...(details ? { content: files.get('references/capability-recommendations.md') } : {}), presentation_required_before_product_work: true }, next_step: 'Apresente os relatórios de prontidão e de recomendações antes de iniciar qualquer trabalho do produto.' };
 }

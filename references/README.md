@@ -7,7 +7,7 @@
    Antes de apresentar referências de capacidades como atuais, confira `capability-status`; após mudança de contexto, gere nova avaliação com `capability-report` e preserve a versão anterior.
 4. Para manter o toolkit, use toolkit. Essa fase não libera implementação de negócio.
 5. Ao alternar Codex/Claude Code/Cursor, confira handoff, arquivos e autorização atuais.
-6. Para feedback da adoção, consulte `references/toolkit-feedback.jsonl`; não sobrescreva eventos antigos. No fechamento, apresente oportunidades capturadas e ofereça exportação sanitizada.
+6. Para feedback da adoção, consulte `references/toolkit-feedback.jsonl`; não sobrescreva eventos antigos. Registre atritos observados sem esperar pedido do usuário. No fechamento, execute `npm run toolkit -- feedback-close`; se houver pacote, informe o caminho para revisão e envio manual à pessoa responsável pelo modelo.
 
 Mantenha este arquivo como orientação curta de retomada. Estado vivo vem de `references/project-state.json` e `sdd-status`; execução, tentativas e revisões ficam em `qa-artifacts/loops/<ID>/state.json`. Não copie o histórico detalhado para este resumo. Se o texto de retomada divergir do plano/estado, marque-o como desatualizado e atualize somente o resumo depois de conferir o próximo passo liberado.
 
