@@ -12,6 +12,14 @@ Cada fase tem id, depends_on (IDs de fases), entregáveis, critérios de aceite,
 
 O agente prepara e explica esses documentos. O usuário aprova o plano já com a decomposição; o aceite contém o hash do plano que fixa os hashes da especificação/desenho. Não decompor silenciosamente em tarefas diferentes depois do aceite. Mudanças nesses documentos exigem reavaliação e novo aceite aplicável. Critérios devem favorecer pequenas entregas verificáveis, preferencialmente incrementos funcionais completos, sem usar tamanho artificial de commit como prova de qualidade.
 
+Antes de pedir aceite, valide a proposta por caminho explícito, relativo à raiz de gestão do projeto:
+
+```powershell
+npm run toolkit -- sdd-plan-check --plan-file references/proposta/business-plan-v2.json
+```
+
+A checagem usa as mesmas regras documentais do precheck de negócio: contexto, desenho (inclusive system design), ownership dos testes, consultas e vínculos por hash. Se estiver válida, retorna os hashes de contexto, plano, especificação e desenho usados na checagem. Não lê um aceite para a proposta, não ativa o plano, não materializa tarefas e não executa comandos de teste. Use os hashes para solicitar o aceite; depois, execute a checagem de negócio normal, que continua exigindo o aceite vigente. Segurança e demais revisões independentes não são substituídas por esse comando.
+
 ## Após aprovação
 
 ```powershell
