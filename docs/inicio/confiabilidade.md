@@ -49,6 +49,8 @@ npm run toolkit -- run-state --id RUN_ID
 npm run toolkit -- close-interrupted-run --id RUN_ID
 ```
 
+`run-state` distingue `process_not_started` (processo não iniciado), `process_exit_failed` (iniciou, mas falhou) e `invalid_json` (encerrou com sucesso, mas a resposta não é JSON válido). O `exit_code` é numérico quando observado, inclusive zero, e permanece `null` quando não foi obtido. `process_failed` permanece para registros anteriores ou quando faltam sinais para classificar. Não se gravam a mensagem bruta do sistema, stdout ou stderr nesse diagnóstico. Esses dados não confirmam entrega do pacote, autenticação ou isolamento do revisor.
+
 run-state confere o snapshot atual e nunca reexecuta uma ação. Mudanças nos inputs invalidam a continuidade presumida. O lock impede duas revisões simultâneas da mesma tarefa. Se o processo original morreu, close-interrupted-run pode marcar a tentativa como falha e liberar seu lock, sem replay; processo ativo ou impossibilidade de confirmar sua morte bloqueia a operação. Verifique o estado antes de iniciar outra tentativa.
 
 Cada despacho tem uma tentativa e um orçamento total de tempo configurável, por padrão 120 segundos. O limite inclui diagnóstico do provedor e processo; encerramento do processo pode acrescentar latência. Os dados não estabelecem limite financeiro: quando a CLI não informa consumo, não se inventa custo nem se promete teto de cobrança.
