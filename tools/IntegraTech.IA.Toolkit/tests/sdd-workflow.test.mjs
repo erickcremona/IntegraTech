@@ -386,3 +386,75 @@ test('approved architecture migration does not auto-generate or compare a source
  assert.equal(existsSync(join(f.repo,'qa-artifacts/loops',delegation.task_id)),false);
  assert.equal(architectureStatus({repo:f.repo}).validation_status,'not_run');
 });
+
+test('SDD preflight validates an explicit alternate draft without approval or state changes', async t => {
+  const f = fixture(t);
+  const draft = 'references/proposta/business-plan-v2.json';
+  const plan = { ...f.plan, objective: 'Track new requests and their assigned owners' };
+  const hash = f.save(draft, plan);
+  const statePath = join(f.repo, 'references/project-state.json');
+  // The draft must not depend on an approval, even if the active plan has none.
+  f.state.plan_gate = 'pending';
+  f.save('references/project-state.json', f.state);
+  rmSync(join(f.repo, f.state.approval_path));
+  const stateBefore = readFileSync(statePath);
+  const activeBefore = readFileSync(join(f.repo, f.state.plan_path));
+  const result = await main(['sdd-plan-check', '--repo', f.repo, '--plan-file', draft]);
+  assert.equal(result.status, 'valid');
+  assert.equal(result.plan_sha256, hash);
+  assert.equal(result.specification_sha256, f.plan.specification_sha256);
+  assert.equal(result.design_sha256, f.plan.design_sha256);
+  assert.equal(result.approval_required, true);
+  assert.equal(result.implementation_authorized, false);
+  assert.deepEqual(readFileSync(statePath), stateBefore);
+  assert.deepEqual(readFileSync(join(f.repo, f.state.plan_path)), activeBefore);
+  assert.equal(existsSync(join(f.repo, 'references/action-plans')), false);
+  assert.equal(existsSync(join(f.repo, 'qa-artifacts')), false);
+  assert.equal(existsSync(join(f.repo, f.state.approval_path)), false);
+  assert.equal(precheck(f.repo, 'business').status, 'blocked');
+});
+
+test('SDD preflight rejects out-of-scope tests and incompatible UX before approval', async t => {
+  const f = fixture(t);
+  const draft = 'references/proposta/business-plan-v2.json';
+  const designPath = f.plan.design_path;
+  const plan = structuredClone(f.plan);
+  const check = () => main(['sdd-plan-check', '--repo', f.repo, '--plan-file', draft]);
+  const saveDraft = () => f.save(draft, plan);
+  plan.phases[0].tasks[0].test_paths = ['other/regression.test.mjs'];
+  saveDraft();
+  const badTest = await check();
+  assert.equal(badTest.status, 'blocked');
+  assert.match(badTest.reason, /teste fora do ownership/i);
+  assert.equal('plan_sha256' in badTest, false);
+
+  plan.phases[0].tasks[0].test_paths = f.plan.phases[0].tasks[0].test_paths;
+  const design = JSON.parse(readFileSync(join(f.repo, designPath), 'utf8'));
+  f.state.system_design_mode = 'contextual-v1';
+  f.save('references/project-state.json', f.state);
+  design.system_design = { applicability: 'not_required', decision: 'not_applicable',
+    rationale: 'O requisito não altera arquitetura de sistema.', signals: [],
+    components: [], flows: [], data_boundaries: [], integrations: [], failure_modes: [],
+    quality_attributes: [], security: [], observability: [], ux_touchpoints: ['PRIVATE_UI_MARKER'], validation_strategy: [] };
+  plan.design_sha256 = f.save(designPath, design);
+  saveDraft();
+  const badUx = await check();
+  assert.equal(badUx.status, 'blocked');
+  assert.match(badUx.reason, /ux_touchpoints/);
+  assert.doesNotMatch(JSON.stringify(badUx), /PRIVATE_UI_MARKER/);
+  design.system_design.ux_touchpoints = [];
+  plan.design_sha256 = f.save(designPath, design);
+  saveDraft();
+  assert.equal((await check()).status, 'valid');
+});
+
+test('SDD preflight also checks the current specialist consultation and requires an explicit draft', async t => {
+  const f = fixture(t);
+  const draft = 'references/proposta/business-plan-v2.json';
+  f.save(draft, { ...f.plan, consultation_paths: [f.plan.consultation_paths[0]] });
+  const invalid = await main(['sdd-plan-check', '--repo', f.repo, '--plan-file', draft]);
+  assert.equal(invalid.status, 'blocked');
+  assert.match(invalid.reason, /cada fase funcional/i);
+  assert.equal((await main(['sdd-plan-check', '--repo', f.repo])).status, 'blocked');
+  assert.equal((await main(['sdd-plan-check', '--repo', f.repo, '--plan-file', '../outside.json'])).status, 'blocked');
+});

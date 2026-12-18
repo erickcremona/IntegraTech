@@ -146,6 +146,8 @@ A referência React passou por build e browser com teclado e axe. A revisão ind
 
 ## Plano aprovado e execução SDD
 
+Antes de pedir aceite, valide o rascunho com `npm run toolkit -- sdd-plan-check --plan-file PATH`. A checagem não ativa o plano.
+
 Novos produtos usam especificação funcional, desenho técnico e plano v2 faseado, com requisitos/cenários ligados às tarefas e testes previstos. Após o aceite, a fábrica materializa o plano de ação sem alterar a decomposição aprovada. Dependências exigem checkpoints de conclusão observada antes do avanço. Planos antigos são identificados como legados e precisam de migração explícita. [Fluxo e comandos SDD](docs/inicio/sdd.md).
 
 ## Recomendações e paralelismo

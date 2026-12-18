@@ -15,7 +15,7 @@ import { generateInterface, validateInterface } from './lib/interface-generator.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { catalog, precheck, route, factoryRoot, sha256 } from './lib/governance.mjs';
+import { catalog, precheck, checkProposedSDDPlan, route, factoryRoot, sha256 } from './lib/governance.mjs';
 import { validateContract, loadSchema, assertSupported, contractKinds } from './lib/contracts.mjs';
 import { install, validateInstalled, repoRoot } from './lib/installer.mjs';
 import { checkProvider, diagnoseProviders } from './lib/providers.mjs';
@@ -59,6 +59,7 @@ const help = `IntegraTech Toolkit — Node.js >=22
   attach-project --id ID [--source PATH] [--name NOME] [--context-file PATH] [--provider codex|claude|cursor|both|all] [--dry-run] [--repo TOOLKIT]
   attached-projects [--repo TOOLKIT]
   project-status --project ID [--repo TOOLKIT]
+  sdd-plan-check --plan-file PATH [--repo PATH] [--project ID]
   sdd-plan [--dry-run] [--repo PATH]
   sdd-task --id TASK_ID [--repo PATH]
   sdd-status [--repo PATH]
@@ -162,7 +163,7 @@ export async function main(argv, services = {}) {
     'graph-validate': ['repo', 'file'], 'graph-impact': ['repo', 'file', 'id'],
     'ui-recover': ['repo'], 'ui-design-hash':['repo'],'ui-design-init':['repo'],'ui-design-check':['repo'],'ui-capabilities': [], 'ui-prepare': ['repo','dry-run'], 'ui-status': ['repo'], 'ui-generate': ['repo','dry-run'], 'ui-validate': ['repo','local'],
     'release-init':['repo','id'],'release-check':['repo','id','stage'],'release-deploy':['repo','id','stage','approval-file','dry-run'],
-    'sdd-plan':['repo','dry-run'],'sdd-task':['repo','id'],'sdd-status':['repo'],'sdd-complete':['repo','id','run-id'],
+    'sdd-plan-check':['repo','plan-file'],'sdd-plan':['repo','dry-run'],'sdd-task':['repo','id'],'sdd-status':['repo'],'sdd-complete':['repo','id','run-id'],
     'capability-status':['repo'],'capability-report':['repo','preparation-file'],
     'attach-project':['repo','id','source','name','provider','context-file','dry-run'], 'attached-projects':['repo'], 'project-status':['repo','project'],
     help: [], 'create-project': ['repo', 'name', 'target', 'provider', 'dry-run', 'context-file', 'technology-file', 'preparation-file'], precheck: ['repo', 'phase'], route: ['category','request','last-asset'], providers: [], hash: ['file'],
@@ -182,7 +183,7 @@ export async function main(argv, services = {}) {
   };
   Object.assign(allowed,{'system-design-assess':['context-file','specification-file'],'architecture-assess':['repo','context-file','requirements-file'],'architecture-check':['repo','context-file','technology-file','decision-file'],'architecture-hash':['decision-file'],'architecture-status':['repo'],'architecture-baseline':['repo'],'architecture-complete':['repo']});
   allowed['create-project'].push('architecture-file');allowed['adopt-project'].push('architecture-file');
-  const projectCommands=['system-design-assess','architecture-status','architecture-baseline','architecture-complete','release-init','release-check','release-deploy','dispatch','precheck','policy-check','loop-start','loop-advance','loop-candidate','loop-validate','loop-review','loop-status','loop-handoff','loop-recover','run-state','close-interrupted-run','specialist-prepare','specialist-status','consultation-record','consultation-check','coherence-snapshot','coherence-run','coherence-check','coherence-status','sdd-plan','sdd-task','sdd-complete','sdd-status','capability-status','capability-report','graph-sync','graph-validate','graph-impact','ui-design-hash','ui-design-init','ui-design-check','ui-prepare','ui-recover','ui-status','ui-generate','ui-validate','technology-check'];
+  const projectCommands=['system-design-assess','architecture-status','architecture-baseline','architecture-complete','release-init','release-check','release-deploy','dispatch','precheck','policy-check','loop-start','loop-advance','loop-candidate','loop-validate','loop-review','loop-status','loop-handoff','loop-recover','run-state','close-interrupted-run','specialist-prepare','specialist-status','consultation-record','consultation-check','coherence-snapshot','coherence-run','coherence-check','coherence-status','sdd-plan-check','sdd-plan','sdd-task','sdd-complete','sdd-status','capability-status','capability-report','graph-sync','graph-validate','graph-impact','ui-design-hash','ui-design-init','ui-design-check','ui-prepare','ui-recover','ui-status','ui-generate','ui-validate','technology-check'];
   for(const name of projectCommands)allowed[name].push('project');
   if (!Object.hasOwn(allowed, command) || Object.keys(options).some(key => !allowed[command].includes(key))) throw new Error('comando/opção desconhecido');
   const read = path => JSON.parse(readFileSync(resolve(path), 'utf8'));
@@ -238,6 +239,7 @@ export async function main(argv, services = {}) {
     case 'ui-status': return interfaceStatus(resolve(options.repo??repoRoot));
     case 'ui-generate': return generateInterface({repo:resolve(options.repo??repoRoot),dryRun:options['dry-run']??false});
     case 'ui-validate': return validateInterface({repo:resolve(options.repo??repoRoot),local:options.local??false});
+    case 'sdd-plan-check': return checkProposedSDDPlan(resolve(options.repo??repoRoot), options['plan-file']);
     case 'sdd-plan': return prepareActionPlan({repo:resolve(options.repo??repoRoot),dryRun:options['dry-run']??false});
     case 'sdd-task': return sddDelegation({repo:resolve(options.repo??repoRoot),id:options.id});
     case 'sdd-status': return sddStatus({repo:resolve(options.repo??repoRoot)});
