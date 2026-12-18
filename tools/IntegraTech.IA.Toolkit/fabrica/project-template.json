@@ -160,6 +160,7 @@
     "tools/IntegraTech.IA.Toolkit/scripts/lib/capability-recommendations.mjs",
     "tools/IntegraTech.IA.Toolkit/scripts/lib/capability-report.mjs",
     "tools/IntegraTech.IA.Toolkit/scripts/lib/candidate.mjs",
+    "tools/IntegraTech.IA.Toolkit/scripts/lib/codex-review-schema.mjs",
     "tools/IntegraTech.IA.Toolkit/scripts/lib/contracts.mjs",
     "tools/IntegraTech.IA.Toolkit/scripts/lib/dispatcher.mjs",
     "tools/IntegraTech.IA.Toolkit/scripts/lib/domain-research.mjs",
