@@ -75,7 +75,7 @@ A entrega deve indicar arquivos alterados, verificações executadas, resultados
 
 Os perfis executam no sistema operacional da sessão de desenvolvimento usando comandos fixos, ambiente reduzido, cópia temporária e limites de tempo/saída. A execução tem as permissões do usuário local; o resultado registra `host_controlled` e isolamento `unverified`. Os testes originais são preservados como referência de regressão; novos critérios também precisam ser avaliados.
 
-O dispatcher automatiza revisões Codex/Claude sobre um pacote explícito autorizado, com provedores disponíveis e compatíveis. Cursor usa seus adaptadores e a sessão nativa; não possui dispatcher automatizado. Testes locais ou simulações não comprovam execução nos aplicativos externos. Consulte [loop assistido](loop-engenharia.md) e [confiabilidade](confiabilidade.md).
+O dispatcher automatiza revisões Codex/Claude sobre um pacote explícito autorizado, com provedores disponíveis e compatíveis. Cursor usa seus adaptadores e a sessão nativa; não possui dispatcher automatizado. Se um parecer falhar, consulte `run-state --id RUN_ID`: o diagnóstico distingue processo não iniciado, falha após iniciar e JSON inválido, sem mostrar documentos ou saída bruta. Testes locais ou simulações não comprovam execução nos aplicativos externos. Consulte [loop assistido](loop-engenharia.md) e [confiabilidade](confiabilidade.md).
 
 Receber uma entrega não publica o produto. Push, merge, deploy e alterações externas precisam de autorização aplicável. Exemplo de próximo pedido, após revisar o resultado:
 

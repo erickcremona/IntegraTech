@@ -24,9 +24,10 @@ export function runProcess({ command, args, cwd, input = '', outputPath, timeout
   return new Promise(resolve => {
     let child, killer, fallbackTimer, finalizeTimer, fileMonitor, captureDirectory, capturePaths, fileMode = false;
     let stdout = '', stderr = '', timedOut = false, overflow = false, settled = false, stopping = false, receivedBytes = 0;
+    let processStarted = false;
     let terminationStatus = 'not_requested';
     const cleanupFiles = () => { if (captureDirectory) { try { rmSync(captureDirectory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {} captureDirectory = null; } };
-    const finish = value => { if (!settled) { settled = true; clearTimeout(timer); clearTimeout(fallbackTimer); clearTimeout(finalizeTimer); clearInterval(fileMonitor); cleanupFiles(); resolve(value); } };
+    const finish = value => { if (!settled) { settled = true; clearTimeout(timer); clearTimeout(fallbackTimer); clearTimeout(finalizeTimer); clearInterval(fileMonitor); cleanupFiles(); resolve({ ...value, process_started: processStarted }); } };
     const stop = () => {
       if (stopping) return;
       stopping = true;
@@ -81,8 +82,12 @@ export function runProcess({ command, args, cwd, input = '', outputPath, timeout
       }, 100);
     };
     const attach = current => {
+      // A native ChildProcess has a PID only if the OS created it. Keep
+      // the spawn event as an additional signal, but never log the PID.
+      if (Number.isInteger(current.pid) && current.pid > 0) processStarted = true;
+      current.once('spawn', () => { processStarted = true; });
       current.on('error', error => {
-        if (!fileMode && error.code === 'EPERM' && !settled) {
+        if (!fileMode && !processStarted && error.code === 'EPERM' && !settled) {
           current.removeAllListeners('close');
           startFileMode();
           return;
@@ -122,7 +127,7 @@ export function runProcess({ command, args, cwd, input = '', outputPath, timeout
       attach(child);
       child.stdin?.end?.(input, 'utf8');
     } catch (error) {
-      if (error.code === 'EPERM') startFileMode();
+      if (!processStarted && error.code === 'EPERM') startFileMode();
       else finish({ code: null, error: error.code ?? 'SPAWN_FAILED', stdout: '' });
     }
   });

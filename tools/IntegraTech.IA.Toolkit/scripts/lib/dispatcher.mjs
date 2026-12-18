@@ -18,7 +18,7 @@ export async function dispatch({ repo, provider, task, phase, files, timeoutMs =
     runStatus = 'blocked'; runReason = reasonCode;
     return { status: 'blocked', reason, reason_code: reasonCode, ...(run ? { run_id: run.id } : {}) };
   };
-  let rawOutput, temporarySchema;
+  let rawOutput, temporarySchema, exitCode;
   try {
     if (provider === 'cursor') return blocked('Automação Cursor ainda não suportada; use a sessão nativa do editor.');
     validateContract('delegation', task);
@@ -85,13 +85,26 @@ export async function dispatch({ repo, provider, task, phase, files, timeoutMs =
     const invocation = buildInvocation(provider, { workspace, schemaPath, outputPath: rawOutput });
     const remaining = timeoutMs - Math.ceil(performance.now() - start);
     if (remaining < 1) return blocked('Orçamento de tempo esgotado.');
-    const response = await runner({ ...invocation, input: prompt, timeoutMs: remaining });
-    if (!response || typeof response !== 'object') return blocked('Executor de revisão não retornou um resultado válido.', 'process_failed');
-    const processReason = response.timedOut ? 'timeout' : response.overflow ? 'output_limit' : response.code === 0 && !response.error ? 'process_succeeded' : 'process_failed';
-    eventRun(run, 'process_finished', { status: processReason === 'process_succeeded' ? 'succeeded' : 'failed', reason_code: processReason, duration_ms: Math.ceil(performance.now() - start) });
-    if (response.timedOut) return blocked('Revisão excedeu o tempo permitido.', 'timeout');
-    if (response.overflow) return blocked('Saída da revisão excedeu o limite permitido.', 'output_limit');
-    if (response.code !== 0 || response.error) return blocked('Processo falhou ou não iniciou.', 'process_failed');
+    let response;
+    try { response = await runner({ ...invocation, input: prompt, timeoutMs: remaining }); }
+    catch { /* A thrown executor error does not tell us whether it started. */ }
+    if (Number.isSafeInteger(response?.code)) exitCode = response.code;
+    const processReason = response?.timedOut ? 'timeout'
+      : response?.overflow ? 'output_limit'
+      : response?.process_started === false ? 'process_not_started'
+      : exitCode === 0 && !response?.error ? 'process_succeeded'
+      : response?.process_started === true || exitCode !== undefined ? 'process_exit_failed'
+      : 'process_failed';
+    eventRun(run, 'process_finished', {
+      status: processReason === 'process_succeeded' ? 'succeeded' : 'failed',
+      reason_code: processReason, duration_ms: Math.ceil(performance.now() - start),
+      ...(exitCode === undefined ? {} : { exit_code: exitCode })
+    });
+    if (processReason === 'timeout') return blocked('Revisão excedeu o tempo permitido.', processReason);
+    if (processReason === 'output_limit') return blocked('Saída da revisão excedeu o limite permitido.', processReason);
+    if (processReason === 'process_not_started') return blocked('O processo do revisor não iniciou.', processReason);
+    if (processReason === 'process_exit_failed') return blocked('O processo do revisor iniciou, mas falhou.', processReason);
+    if (processReason !== 'process_succeeded') return blocked('Não foi possível confirmar como o processo do revisor falhou.', processReason);
     if (typeof response.stdout !== 'string' || !response.stdout.trim()) return blocked('Revisor não produziu saída estruturada.', 'empty_output');
     let result;
     try { result = JSON.parse(response.stdout.trim()); }
@@ -133,6 +146,6 @@ export async function dispatch({ repo, provider, task, phase, files, timeoutMs =
     try {
       for (const path of [rawOutput, temporarySchema]) if (path && existsSync(path)) unlinkSync(path);
     }
-    finally { if (run) finishRun(run, { status: runStatus, reason_code: runReason, ...(runVerdict ? { verdict: runVerdict } : {}) }); }
+    finally { if (run) finishRun(run, { status: runStatus, reason_code: runReason, exit_code: exitCode, ...(runVerdict ? { verdict: runVerdict } : {}) }); }
   }
 }

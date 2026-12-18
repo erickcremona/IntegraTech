@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 const toolkit = new URL('../', import.meta.url);
@@ -180,3 +180,44 @@ test('dispatcher: null de transporte não dispensa requisitos de segurança ou U
     assert.equal(result.output, undefined);
   }
 });
+
+for (const [label, source, expected, exitCode] of [
+  ['revisor indisponível no spawn', null, 'process_not_started', null],
+  ['revisor iniciado encerra com falha', 'process.stderr.write("MARCADOR_ERRO"); process.stdout.write("MARCADOR_SAIDA"); process.exitCode = 7;', 'process_exit_failed', 7],
+  ['revisor encerra normalmente, mas devolve JSON inválido', 'process.stdout.write("MARCADOR_SAIDA");', 'invalid_json', 0]
+]) {
+  test(`dispatcher com processo fictício local: ${label}`, async t => {
+    const { dispatch } = await import(new URL('scripts/lib/dispatcher.mjs', toolkit));
+    const { runProcess } = await import(new URL('scripts/lib/providers.mjs', toolkit));
+    const { inspectRun } = await import(new URL('scripts/lib/runs.mjs', toolkit));
+    const { repo, task } = fixture();
+    t.after(() => rmSync(repo, { recursive: true, force: true }));
+    writeFileSync(join(repo, 'README.md'), 'MARCADOR_DOCUMENTO');
+    let observed;
+    const result = await dispatch({ repo, task, provider: 'codex', phase: 'toolkit', files: ['README.md'],
+      probe: async () => ({ status: 'available' }),
+      runner: async invocation => {
+        observed = await runProcess({ ...invocation,
+          command: source === null ? join(repo, 'MARCADOR_EXECUTAVEL_INEXISTENTE') : process.execPath,
+          args: source === null ? [] : ['-e', source] });
+        return observed;
+      } });
+    if (source !== null && observed?.error === 'EPERM') return t.skip('host não permite iniciar o Node filho');
+    assert.equal(result.status, 'blocked');
+    assert.equal(result.reason_code, expected);
+    assert.equal('output' in result, false);
+    const inspected = inspectRun(repo, result.run_id);
+    assert.equal(inspected.reason_code, expected);
+    assert.equal(inspected.exit_code, exitCode);
+    const runPath = join(repo, 'qa-artifacts', 'runs', result.run_id);
+    const audit = readFileSync(join(runPath, 'events.jsonl'), 'utf8');
+    const state = readFileSync(join(runPath, 'state.json'), 'utf8');
+    for (const record of [audit, state, JSON.stringify(result), JSON.stringify(inspected)])
+      assert.doesNotMatch(record, /MARCADOR_/);
+    const events = audit.trim().split('\n').map(row => JSON.parse(row));
+    const processEvent = events.find(event => event.type === 'process_finished');
+    assert.equal(processEvent.reason_code, expected === 'invalid_json' ? 'process_succeeded' : expected);
+    assert.equal(processEvent.exit_code ?? null, exitCode);
+    assert.equal(events.at(-1).reason_code, expected);
+  });
+}
