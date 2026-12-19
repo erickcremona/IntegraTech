@@ -140,7 +140,7 @@ export function closeAdoptionFeedback({ repo }) {
       || typeof existing.exported_at !== 'string' || !/^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(existing.exported_at)) throw new Error('pacote local divergente');
   } else atomicFileWrite(output, JSON.stringify({schema_version:1,exported_at:new Date().toISOString(),records},null,2)+'\n',{exclusive:true});
   return {status:'ready_to_share',...counts,path,
-    next_step:'Revise o pacote sanitizado e envie este JSON à pessoa responsável pelo IntegraTech. Nada foi enviado automaticamente.'
+    next_step:'Revise o pacote sanitizado e envie este JSON à pessoa responsável pelo repositório-modelo de origem. Nada foi enviado automaticamente.'
       + (counts.pending_review ? ' Há achados fora do pacote que ainda precisam de revisão local.' : '')};
 }
 

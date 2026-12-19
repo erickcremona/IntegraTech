@@ -104,13 +104,46 @@ test('CLI: system-design-assess recusa especificação vinculada a outro context
 test('validation host reports blocked launch and keeps review and PSEC assurance unverified', async () => {
   const report = inspectValidationHost({
     repo: '.', runner: () => ({ available: false, error: 'EPERM' }),
-    dependencies: () => ({ providers: [{ id: 'codex', status: 'available' }] })
+    dependencies: () => ({ providers: [
+      { id: 'codex', status: 'available', cli_probe: 'help_passed' },
+      { id: 'claude', status: 'unverified', cli_probe: 'help_permission_denied' },
+      { id: 'cursor', status: 'manual_confirmation', cli_probe: 'not_applicable' }
+    ] })
   });
   assert.deepEqual(report.profiles[0], {
     id: 'node-tests-v1', status: 'blocked', reason_code: 'host_execution_unavailable',
     execution_mode: 'host_controlled', isolation: 'unverified'
   });
-  assert.deepEqual(report.reviewers[0], { id: 'codex', cli_status: 'available', review_execution: 'unverified' });
+  assert.deepEqual(report.reviewers, [
+    { id: 'codex', cli_status: 'available', cli_probe: 'help_passed', review_execution: 'unverified' },
+    { id: 'claude', cli_status: 'unverified', cli_probe: 'help_permission_denied', review_execution: 'unverified' },
+    { id: 'cursor', cli_status: 'manual_confirmation', cli_probe: 'not_applicable', review_execution: 'unverified' }
+  ]);
   assert.equal(report.psec.status, 'unsupported');
   assert.equal(report.psec.disk_quota, 'not_enforced');
+});
+
+test('sondagem da CLI usa somente ajuda local e sanitiza a causa de falha', async () => {
+  const { inspectHostDependencies } = await import('../scripts/lib/host-dependencies.mjs');
+  const repo = fileURLToPath(new URL('../../../', import.meta.url));
+  const codexHelp = '--sandbox --ask-for-approval --output-schema --output-last-message --ephemeral --skip-git-repo-check';
+  for (const [probeResult, expected] of [
+    [{ available: true, stdout: codexHelp }, 'help_passed'],
+    [{ available: true, stdout: '' }, 'flags_missing'],
+    [{ available: false, error: 'ENOENT' }, 'command_missing'],
+    [{ available: false, error: 'EPERM' }, 'help_permission_denied'],
+    [{ available: false, error: 'EACCES' }, 'help_permission_denied'],
+    [{ available: false, error: 'ETIMEDOUT' }, 'help_timeout'],
+    [{ available: false, error: 'EXIT_2' }, 'help_process_failed'],
+    [{ available: false, error: 'privado@example.com' }, 'help_not_verified']
+  ]) {
+    const calls = [];
+    const report = inspectHostDependencies({ repo, provider: 'codex',
+      runner: () => ({ available: true, stdout: '1.0.0' }),
+      providerRunner: (...args) => { calls.push(args); return probeResult; }
+    });
+    assert.deepEqual(calls, [['codex', ['exec', '--help']]]);
+    assert.equal(report.providers[0].cli_probe, expected);
+    assert.doesNotMatch(JSON.stringify(report.providers), /privado@example\.com/);
+  }
 });

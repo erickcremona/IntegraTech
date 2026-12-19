@@ -56,7 +56,7 @@ Quando o contexto indicar interface ou jornadas de usuário, avalie o plugin Pro
 
 ## Utilitários usados pela fábrica
 
-O CTO pode preparar um arquivo temporário ignorado, como .scratch/contexto-inicial.json, contendo apenas os fatos fornecidos. A decisão em .scratch/decisao-tecnologica.json deve estar pesquisada, vinculada ao contexto e aprovada conforme o guia. O contexto deve estar completo e estruturado; texto parcial inicia apenas descoberta. Prepare também .scratch/pesquisa.json conforme [especialista-dominio.md](especialista-dominio.md). Pesquisa indisponível bloqueia a materialização. Não incluir segredos, tokens ou dados pessoais reais.
+O CTO pode preparar um arquivo temporário ignorado, como .scratch/contexto-inicial.json, contendo apenas os fatos fornecidos. A decisão em .scratch/decisao-tecnologica.json deve estar pesquisada, vinculada ao contexto e aprovada conforme o guia. O contexto deve estar completo e estruturado; texto parcial inicia apenas descoberta. Prepare também .scratch/pesquisa.json conforme [especialista-dominio.md](especialista-dominio.md). Pesquisa indisponível bloqueia a materialização. Se a fonte não puder ser revalidada, procure uma publicação oficial equivalente e, se houver, versionada; registre e valide essa substituição antes de materializar, sem dispensar a confirmação. Não incluir segredos, tokens ou dados pessoais reais.
 
 ```powershell
 npm run toolkit -- onboarding --name MensagensCliente --context-file .scratch/contexto-inicial.json

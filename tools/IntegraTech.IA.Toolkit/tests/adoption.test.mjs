@@ -432,6 +432,11 @@ test('adoção registra bloqueio de ambiente automaticamente, sem duplicar e sem
   const result = await f.adoptProject(args);
   assert.equal(result.status,'adopted');
   assert.equal(result.feedback.count,1);
+  const { main } = await import(pathToFileURL(join(f.repo, 'tools/ProdutoPiloto.IA.Toolkit/scripts/toolkit.mjs')));
+  const handoff = await main(['feedback-close', '--repo', f.repo]);
+  assert.match(handoff.next_step, /responsável pelo repositório-modelo de origem/);
+  assert.doesNotMatch(handoff.next_step, /ProdutoPiloto|IntegraTech/);
+
   assert.equal(readFileSync(path,'utf8'),before);
   assert.equal(JSON.parse(readFileSync(join(f.repo,result.feedback.path),'utf8')).records.length,1);
 });

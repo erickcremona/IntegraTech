@@ -71,35 +71,44 @@ function installation(id) {
   return entries?.[process.platform === 'win32' ? 'windows' : 'other'] ?? null;
 }
 
-function checkProvider(provider, providerDir) {
+function helpFailure(error) {
+  if (error === 'ENOENT') return 'command_missing';
+  if (error === 'EPERM' || error === 'EACCES') return 'help_permission_denied';
+  if (error === 'ETIMEDOUT') return 'help_timeout';
+  if (typeof error === 'string' && /^EXIT_\d+$/.test(error)) return 'help_process_failed';
+  return 'help_not_verified';
+}
+
+function checkProvider(provider, providerDir, runner) {
   if (provider === 'cursor') return {
-    id: provider, status: 'manual_confirmation', required: false,
+    id: provider, status: 'manual_confirmation', cli_probe: 'not_applicable', required: false,
     reason: 'O toolkit usa Cursor pela sessão nativa; não há CLI/revisor automatizado para detectar.'
   };
   const command = provider === 'codex' ? 'codex' : 'claude';
   let profile;
   try { profile = readJson(join(providerDir, `${provider}.json`)); }
-  catch { return { id: provider, status: 'unverified', required: false, capability: 'dispatcher de revisão independente', reason: `Perfil de CLI ${provider} ausente ou inválido; as flags requeridas não puderam ser conferidas.` }; }
+  catch { return { id: provider, status: 'unverified', cli_probe: 'profile_invalid', required: false, capability: 'dispatcher de revisão independente', reason: `Perfil de CLI ${provider} ausente ou inválido; as flags requeridas não puderam ser conferidas.` }; }
   if (!Array.isArray(profile?.required_flags) || profile.required_flags.some(flag => typeof flag !== 'string'))
-    return { id: provider, status: 'unverified', required: false, capability: 'dispatcher de revisão independente', reason: `Perfil de CLI ${provider} não contém a lista de flags esperada.` };
-  const result = providerRun(command, provider === 'codex' ? ['exec', '--help'] : ['--help']);
+    return { id: provider, status: 'unverified', cli_probe: 'profile_invalid', required: false, capability: 'dispatcher de revisão independente', reason: `Perfil de CLI ${provider} não contém a lista de flags esperada.` };
+  const result = runner(command, provider === 'codex' ? ['exec', '--help'] : ['--help']);
   if (!result.available) {
     const status = commandStatus(result);
     const missing = status === 'missing';
+    const cliProbe = helpFailure(result.error);
     return {
-      id: provider, status: missing ? 'optional_missing' : status, required: false,
+      id: provider, status: missing ? 'optional_missing' : status, cli_probe: cliProbe, required: false,
       capability: 'dispatcher de revisão independente',
       ...(missing ? { install: installation(provider) } : {}),
-      reason: missing ? `CLI ${command} não encontrado; a sessão nativa continua disponível, mas o dispatcher deste provedor não poderá executar revisões.` : `Execução de diagnóstico do CLI ${command} não foi permitida (${result.error}); a sessão nativa não foi avaliada.`
+      reason: missing ? `CLI ${command} não encontrado; a sessão nativa continua disponível, mas o dispatcher deste provedor não poderá executar revisões.` : `Diagnóstico de ajuda do CLI ${command} não concluído (${cliProbe}); a sessão nativa não foi avaliada.`
     };
   }
   const missingFlags = profile.required_flags.filter(flag => !result.stdout.includes(flag));
   return missingFlags.length
-    ? { id: provider, status: 'incompatible', required: false, capability: 'dispatcher de revisão independente', missing_flags: missingFlags, reason: `CLI ${command} não oferece as flags requeridas ao dispatcher: ${missingFlags.join(', ')}.`, install: installation(provider) }
-    : { id: provider, status: 'available', required: false, capability: 'dispatcher de revisão independente' };
+    ? { id: provider, status: 'incompatible', cli_probe: 'flags_missing', required: false, capability: 'dispatcher de revisão independente', missing_flags: missingFlags, reason: `CLI ${command} não oferece as flags requeridas ao dispatcher: ${missingFlags.join(', ')}.`, install: installation(provider) }
+    : { id: provider, status: 'available', cli_probe: 'help_passed', required: false, capability: 'dispatcher de revisão independente' };
 }
 
-export function inspectHostDependencies({ repo, provider, runner = run } = {}) {
+export function inspectHostDependencies({ repo, provider, runner = run, providerRunner = providerRun } = {}) {
   if (typeof repo !== 'string' || !repo) throw new Error('repositório obrigatório para verificar dependências');
   const identity = readJson(join(repo, 'project.json'));
   if (typeof identity.name !== 'string' || !/^[A-Z][A-Za-z0-9]{0,49}$/.test(identity.name)
@@ -140,7 +149,7 @@ export function inspectHostDependencies({ repo, provider, runner = run } = {}) {
       ...(gitStatus === 'missing' ? { install: installation('git') } : {}) });
   }
   const providerDir = join(repo, `tools/${identity.name}.IA.Toolkit/fabrica/providers`);
-  const providerChecks = providers.map(name => checkProvider(name, providerDir));
+  const providerChecks = providers.map(name => checkProvider(name, providerDir, providerRunner));
   const requiredMissing = [...checks, ...providerChecks].filter(item => item.required && ['missing', 'incompatible'].includes(item.status));
   const requiredUnverified = [...checks, ...providerChecks].filter(item => item.required && item.status === 'unverified');
   const manual = providerChecks.filter(item => item.status === 'manual_confirmation' || (!item.required && item.status !== 'available'));
@@ -190,7 +199,7 @@ export function inspectValidationHost({ repo, provider, runner = run, dependenci
     { id: 'dotnet-offline-v1', status: !dotnet ? 'unverified' : dotnetProbe.available ? 'probe_passed' : 'blocked',
       reason_code: !dotnet ? 'dotnet_sdk_not_observed' : dotnetProbe.available ? null : 'host_execution_unavailable' }
   ].map(profile => ({ ...profile, execution_mode: 'host_controlled', isolation: 'unverified' }));
-  const reviewers = dependencies({ repo, provider }).providers.map(({ id, status }) => ({ id, cli_status: status, review_execution: 'unverified' }));
+  const reviewers = dependencies({ repo, provider }).providers.map(({ id, status, cli_probe }) => ({ id, cli_status: status, cli_probe, review_execution: 'unverified' }));
   return {
     schema_version: 1,
     host: { platform, os_release: release(), architecture: process.arch, node_version: process.versions.node },

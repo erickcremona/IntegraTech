@@ -214,6 +214,49 @@ test('SDD CLI exposes plan preview, task bindings, phase readiness, and blocked 
   await assert.rejects(main(['sdd-complete', '--repo', f.repo, '--id', 'register-task', '--run-id', delegation.task_id, '--passed']));
 });
 
+test('SDD resumes the original workspace after preparing a separate plan, but rejects mixed inventories', async t => {
+  const a = fixture(t);
+  const planA = prepareActionPlan(a);
+  const delegation = sddDelegation({ repo: a.repo, id: 'register-task' });
+  const id = delegation.task_id;
+  startTask({ repo: a.repo, delegation, phase: 'business', provider: 'codex' });
+  let state = advanceTask({ repo: a.repo, id, expectedRevision: 1, event: { type: 'gate_checked' } });
+  state = advanceTask({ repo: a.repo, id, expectedRevision: state.revision, event: { type: 'gate_checked' } });
+  a.save('src/request.mjs', 'export const value = 2;\n');
+  state = acceptCandidate({ repo: a.repo, id, expectedRevision: state.revision, profile: 'node-tests-v1' });
+  state = await simulateValidationAndReviews(a, state);
+  const checkpoint = completeSDDTask({ repo: a.repo, id: 'register-task', runId: id });
+  const tracked = [planA.path, checkpoint.receipt, `qa-artifacts/loops/${id}/state.json`];
+  const before = tracked.map(path => readFileSync(a.disk(path)));
+  assert.equal(state.attempts, 1);
+
+  const b = fixture(t);
+  const planPath = 'references/plan-b.json';
+  const approvalPath = 'references/approval-b.json';
+  const planHash = b.save(planPath, { ...b.plan, objective: 'Plan B explores an alternative scope' });
+  b.save(approvalPath, { ...b.approval, plan_sha256: planHash });
+  b.save('references/project-state.json', { ...b.state, plan_path: planPath, approval_path: approvalPath });
+  const planB = prepareActionPlan(b);
+  assert.notEqual(planA.path, planB.path);
+  assert.deepEqual(sddStatus(b).completed, []);
+
+  // Work in B does not count as changes in A, and A can proceed without replaying its review.
+  assert.equal(engineeringStatus({ repo: a.repo, id }).delivery_valid, true);
+  assert.deepEqual(sddStatus(a).ready, ['list-task']);
+  assert.equal(completeSDDTask({ repo: a.repo, id: 'register-task', runId: id }).status, 'unchanged');
+  assert.deepEqual(tracked.map(path => readFileSync(a.disk(path))), before);
+
+  // A manual switch that leaves B's files in A must still fail closed.
+  for (const path of [planPath, approvalPath, planB.path]) a.save(path, readFileSync(b.disk(path), 'utf8'));
+  assert.throws(() => sddStatus(a), /checkpoint SDD histórico/);
+  assert.deepEqual(tracked.map(path => readFileSync(a.disk(path))), before);
+  for (const path of [planPath, approvalPath, planB.path]) rmSync(a.disk(path));
+  assert.deepEqual(sddStatus(a).ready, ['list-task']);
+  a.save('src/request.test.mjs', readFileSync(a.disk('src/request.test.mjs'), 'utf8') + '// unreviewed edit\n');
+  assert.throws(() => sddStatus(a), /checkpoint SDD histórico/);
+  assert.deepEqual(tracked.map(path => readFileSync(a.disk(path))), before);
+});
+
 for (const external of [false,true]) for (const attestTests of [false, true]) test((external?'EXTERNAL SOURCE: ':'')+(attestTests
   ? 'SDD genuine engine transitions with simulated isolated checks and reviews unlock the next phase'
   : 'SDD passing engine validation and reviews still require observed execution of intended tests'), async t => {
