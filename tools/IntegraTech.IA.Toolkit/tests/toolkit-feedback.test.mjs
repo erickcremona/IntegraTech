@@ -62,7 +62,8 @@ test('encerramento sem achados não gera pacote; com achados exporta apenas camp
   assert.equal(result.count, 2);
   assert.equal(result.pending_review, 1);
   assert.equal(result.exported, 1);
-  assert.match(result.next_step, /IntegraTech/);
+  assert.match(result.next_step, /responsável pelo repositório-modelo de origem/);
+  assert.doesNotMatch(result.next_step, /IntegraTech|ProdutoAdotado/);
   const data = readFileSync(join(repo, result.path), 'utf8');
   assert.doesNotMatch(data, /privado@example.com|não revisado/);
   assert.equal(JSON.parse(data).records.length, 1);

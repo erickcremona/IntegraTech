@@ -53,6 +53,14 @@ O checkpoint preserva a conclusão histórica do incremento. Fases seguintes pod
 
 UI continua exigindo o padrão de design aprovado, revisão UX e executor isolado de UI; SDD não contorna esses bloqueios. Indisponibilidade de sandbox, browser ou provedor bloqueia as etapas dependentes. A implementação continua na sessão nativa; não há execução autônoma de todo o projeto por sdd-plan.
 
+## Preparar outro plano sem interromper o atual
+
+Mantenha a pasta do plano A intacta, inclusive os arquivos locais não versionados e os registros em `qa-artifacts`. Para preparar ou experimentar o plano B, use uma cópia de trabalho separada, baseada na versão pretendida do código. Prepare e valide B nessa pasta com seus próprios documentos e aceite; não reutilize os checkpoints ou o orçamento de A para aprovar B.
+
+Para retomar A, volte à **pasta original** e rode `npm run toolkit -- sdd-status`. Continue apenas se o toolkit reconhecer os checkpoints e indicar a tarefa disponível. Não troque os apontamentos de `references/project-state.json` entre planos na mesma pasta. Mesmo que o código de A não mude, documentos adicionais podem tornar seu inventário diferente do checkpoint. Se o status não confirmar a retomada, preserve os registros e reconcilie a diferença antes de iniciar outra tarefa.
+
+A separação das pastas serve para preparar B sem alterar A. Não é um procedimento de integração: incorporar mudanças de B em A exige revalidar o inventário, o escopo e as evidências aplicáveis. O toolkit não oferece um comando de alternância de planos na mesma pasta.
+
 ## Planos antigos
 
 Planos v1 permanecem legados e não ganham alegação de conformidade SDD. sdd-status informa migration_required. Projetos novos exigem v2; alterar o marcador para legacy não é procedimento de migração. Para migrar, prepare especificação/desenho, decomposição v2 e novo aceite, preserve histórico e depois marque execution_workflow=sdd-v2. Nenhum contexto, tarefa concluída ou aprovação é fabricado. Perfis legados mantêm seus gates existentes, identificados como tal.
