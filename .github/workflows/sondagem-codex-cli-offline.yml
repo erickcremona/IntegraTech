@@ -1,0 +1,118 @@
+name: Sondagem offline do Codex CLI
+on:
+  push:
+    branches: ['dot/sondagem-revisor-offline']
+    paths: ['.github/workflows/sondagem-codex-cli-offline.yml']
+permissions: {}
+jobs:
+  cli:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Baixar binario oficial e confirmar digest publicado
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/codex-offline-$GITHUB_RUN_ID"
+          mkdir -p "$stage"/{bin,entrada,saida,checkout-ficticio}
+          tag=rust-v0.179.0
+          asset=codex-x86_64-unknown-linux-musl.tar.gz
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 25 "https://api.github.com/repos/openai/codex/releases/tags/$tag" > "$stage/release.json"
+          digest="$(jq -er --arg asset "$asset" '[.assets[] | select(.name == $asset)][0].digest | select(test("^sha256:[a-f0-9]{64}$")) | sub("^sha256:";"")' "$stage/release.json")"
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 100 "https://github.com/openai/codex/releases/download/$tag/$asset" > "$stage/archive.tgz"
+          printf '%s  %s\n' "$digest" "$stage/archive.tgz" | sha256sum -c --quiet
+          tar -xOzf "$stage/archive.tgz" codex-x86_64-unknown-linux-musl > "$stage/bin/codex"
+          chmod 755 "$stage/bin/codex"
+          chmod 755 "$stage/bin"
+          printf '%s\n' 'entrada ficticia' > "$stage/entrada/pacote.txt"
+          printf '%s\n' 'checkout ficticio' > "$stage/checkout-ficticio/sentinela.txt"
+          sudo chown -R 65532:65532 "$stage/entrada" "$stage/saida"
+          sudo chmod 700 "$stage/entrada" "$stage/saida"
+          sudo chmod 600 "$stage/entrada/pacote.txt"
+          docker pull alpine@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f >/dev/null
+          echo "Binario oficial conferido por SHA-256; imagem identica ao ensaio ficticio."
+      - name: Inicializar protocolo local sem turn e sem rede
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/codex-offline-$GITHUB_RUN_ID"
+          name="codex-prova-$GITHUB_RUN_ID"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true; sudo rm -rf -- "$stage"' EXIT
+          before="$(sudo sha256sum "$stage/entrada/pacote.txt" | cut -d ' ' -f1)"
+          docker create -i --name "$name" --pull=never --network none --read-only \
+            --user 65532:65532 --cap-drop ALL --security-opt no-new-privileges:true --ipc none \
+            --mount "type=bind,src=$stage/bin,dst=/cli,readonly" \
+            --mount "type=bind,src=$stage/entrada,dst=/entrada,readonly" \
+            --mount "type=bind,src=$stage/saida,dst=/saida" \
+            --env HOME=/saida --env CODEX_HOME=/saida/.codex --env TMPDIR=/saida/tmp \
+            --env "FICTITIOUS_CHECKOUT=$stage/checkout-ficticio/sentinela.txt" \
+            alpine@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f /bin/sh -ceu '
+              [ "$(id -u)" = 65532 ]
+              [ "$(cat /entrada/pacote.txt)" = "entrada ficticia" ]
+              if ( : >> /entrada/pacote.txt ) 2>/dev/null; then exit 11; fi
+              if [ -e "$FICTITIOUS_CHECKOUT" ] || cat "$FICTITIOUS_CHECKOUT" >/dev/null 2>&1; then exit 12; fi
+              mkdir -p "$CODEX_HOME" "$TMPDIR"
+              printf "%s\n" saida-ficticia > /saida/controle.txt
+              cd /entrada
+              exec /cli/codex app-server --listen stdio://
+            ' >/dev/null
+          docker inspect "$name" | jq -e '.[0] | .HostConfig.NetworkMode=="none" and .HostConfig.ReadonlyRootfs and
+            .Config.User=="65532:65532" and (.Mounts|length==3) and
+            (.Mounts|any(.Destination=="/entrada" and .RW==false)) and
+            (.Mounts|any(.Destination=="/cli" and .RW==false)) and
+            (.Mounts|any(.Destination=="/saida" and .RW==true))' >/dev/null
+          python3 - "$name" "$stage" <<'PY'
+          import json, os, select, subprocess, sys, time
+          name, stage = sys.argv[1:]
+          with open(os.path.join(stage, 'cli-stderr.txt'), 'wb') as err:
+              p = subprocess.Popen(['docker','start','-ai',name], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, bufsize=0)
+              buf=b''
+              def send(payload):
+                  p.stdin.write(json.dumps(payload).encode()+b'\n')
+              def response(i):
+                  global buf
+                  until=time.monotonic()+25
+                  while time.monotonic()<until:
+                      if b'\n' in buf:
+                          row,buf=buf.split(b'\n',1)
+                          try: msg=json.loads(row)
+                          except ValueError: continue
+                          if msg.get('id')!=i: continue
+                          if 'error' in msg:
+                              raise RuntimeError(str(msg['error'].get('message','protocol error'))[:250])
+                          return msg['result']
+                      if not select.select([p.stdout],[],[],max(0,until-time.monotonic()))[0]: break
+                      read=os.read(p.stdout.fileno(),65536)
+                      if not read: break
+                      buf+=read
+                  raise RuntimeError(f'Nenhuma resposta ao protocolo id={i}; exit={p.poll()}')
+              try:
+                  send({'id':1,'method':'initialize','params':{'clientInfo':{'name':'integratech-offline-probe','title':'IntegraTech offline diagnostic','version':'1.0'}}})
+                  response(1)
+                  print('PASS initialize; CLI oficial iniciou dentro do executor',flush=True)
+                  send({'method':'initialized'})
+                  send({'id':2,'method':'thread/start','params':{'cwd':'/entrada','approvalPolicy':'never','sandbox':'read-only','ephemeral':True}})
+                  result=response(2)
+                  approval=result.get('approvalPolicy')
+                  sandbox=result.get('sandbox')
+                  policy=sandbox.get('type') if isinstance(sandbox,dict) else sandbox
+                  print(f'THREAD_LOCAL approvalPolicy={approval!r} sandbox={policy!r}',flush=True)
+                  assert approval=='never' and policy in ('readOnly','read-only'), 'Politicas efetivas nao confirmadas na resposta local'
+                  print('PASS thread/start local; nenhum turn/start ou modelo',flush=True)
+              except Exception as e:
+                  print(f'BLOCKED offline protocol: {e}',flush=True)
+                  err.flush()
+                  with open(err.name,'rb') as check:
+                      tail=check.read()[-1400:].decode('utf8','replace').replace(os.path.expanduser('~'),'<home>')
+                      print(tail,flush=True)
+                  raise SystemExit(1)
+              finally:
+                  p.stdin.close()
+                  try: p.wait(timeout=7)
+                  except subprocess.TimeoutExpired:
+                      p.terminate()
+                      p.wait(timeout=5)
+          PY
+          test "$(sudo sha256sum "$stage/entrada/pacote.txt" | cut -d ' ' -f1)" = "$before"
+          test "$(sudo cat "$stage/saida/controle.txt")" = saida-ficticia
+          echo "PASS sentinela preservada e janela de saida gravavel"
