@@ -1,0 +1,35 @@
+name: Sondagem HTTPS de fontes publicas
+on:
+  push:
+    branches: ['dot/sondagem-https-fontes-publicas']
+    paths: ['.github/workflows/sondagem-https-fontes-publicas.yml']
+permissions: {}
+jobs:
+  sondagem:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verificar HTTPS e tamanho das fontes publicas
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          probe() {
+            local label="$1" url="$2" result rc
+            if result="$(curl --silent --show-error --fail --location --max-redirs 3 --proto '=https' --proto-redir '=https' --connect-timeout 5 --max-time 15 --max-filesize 2097152 --output "$tmp/body" --write-out 'HTTP=%{http_code} bytes=%{size_download} TLS=%{time_appconnect}s' "$url")" && test -s "$tmp/body"; then
+              printf '%s: PASS %s\n' "$label" "$result"
+            else
+              rc=$?
+              printf '%s: FAIL curl/validation=%s %s\n' "$label" "$rc" "$result"
+              failed=1
+            fi
+            rm -f "$tmp/body"
+          }
+          failed=0
+          probe Node 'https://github.com/nodejs/node/blob/v22.24.0/doc/api/fs.md'
+          probe Electron-Security 'https://www.electronjs.org/docs/latest/tutorial/security/'
+          probe Electron-SafeStorage 'https://www.electronjs.org/docs/latest/api/safe-storage/'
+          probe OWASP 'https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html'
+          probe KDP 'https://kdp.amazon.com/pt_BR/help/topic/G200672390'
+          exit "$failed"
