@@ -17,8 +17,7 @@ jobs:
           mkdir -p "$stage"/{bin,entrada,saida,checkout-ficticio}
           tag=rust-v0.179.0
           asset=codex-x86_64-unknown-linux-musl.tar.gz
-          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 25 "https://api.github.com/repos/openai/codex/releases/tags/$tag" > "$stage/release.json"
-          digest="$(jq -er --arg asset "$asset" '[.assets[] | select(.name == $asset)][0].digest | select(test("^sha256:[a-f0-9]{64}$")) | sub("^sha256:";"")' "$stage/release.json")"
+          digest=8b465d21c85547983e2b4c789f5c05075b746fcff7cd67455b65481c78c93e74
           curl -fsSL --proto '=https' --proto-redir '=https' --max-time 100 "https://github.com/openai/codex/releases/download/$tag/$asset" > "$stage/archive.tgz"
           printf '%s  %s\n' "$digest" "$stage/archive.tgz" | sha256sum -c --quiet
           tar -xOzf "$stage/archive.tgz" codex-x86_64-unknown-linux-musl > "$stage/bin/codex"
