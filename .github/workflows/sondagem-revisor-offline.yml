@@ -1,0 +1,66 @@
+name: Sondagem offline do executor de revisao
+on:
+  push:
+    branches: ['dot/sondagem-revisor-offline']
+    paths: ['.github/workflows/sondagem-revisor-offline.yml']
+permissions: {}
+jobs:
+  isolamento:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Preparar imagem publica e executar apenas sentinelas offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$(mktemp -d)"
+          name="sondagem-revisor-$GITHUB_RUN_ID"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true; sudo rm -rf -- "$root"' EXIT
+          mkdir -p "$root/entrada" "$root/saida" "$root/checkout-ficticio"
+          printf '%s\n' 'entrada ficticia' > "$root/entrada/pacote.txt"
+          printf '%s\n' 'checkout ficticio' > "$root/checkout-ficticio/sentinela.txt"
+          chown_args=(65532:65532 "$root/entrada" "$root/entrada/pacote.txt" "$root/saida")
+          sudo chown "${chown_args[@]}"
+          chmod 755 "$root/checkout-ficticio"
+          chmod 644 "$root/checkout-ficticio/sentinela.txt"
+          sudo chmod 700 "$root/entrada" "$root/saida"
+          sudo chmod 600 "$root/entrada/pacote.txt"
+          before="$(sudo sha256sum "$root/entrada/pacote.txt" | cut -d ' ' -f1)"
+          checkout_hash="$(sha256sum "$root/checkout-ficticio/sentinela.txt" | cut -d ' ' -f1)"
+          docker pull alpine:3.22 >/dev/null
+          image="$(docker image inspect --format '{{index .RepoDigests 0}}' alpine:3.22)"
+          printf 'Imagem publica preparada: %s\n' "$image"
+          docker create --name "$name" --pull=never --network none --read-only \
+            --user 65532:65532 --cap-drop ALL --security-opt no-new-privileges:true --ipc none \
+            --mount "type=bind,src=$root/entrada,dst=/entrada,readonly" \
+            --mount "type=bind,src=$root/saida,dst=/saida" \
+            --env "FICTITIOUS_CHECKOUT=$root/checkout-ficticio/sentinela.txt" \
+            "$image" /bin/sh -ceu '
+              [ "$(id -u)" = 65532 ]
+              [ "$(cat /entrada/pacote.txt)" = "entrada ficticia" ]
+              echo "PASS leitura da entrada"
+              if ( : >> /entrada/pacote.txt ) 2>/dev/null || ( : > /entrada/nova-sentinela.txt ) 2>/dev/null; then
+                echo "FAIL escrita na entrada permitida"; exit 11
+              fi
+              echo "PASS escrita na entrada negada"
+              if [ -e "$FICTITIOUS_CHECKOUT" ] || cat "$FICTITIOUS_CHECKOUT" >/dev/null 2>&1; then
+                echo "FAIL acesso ao checkout ficticio"; exit 12
+              fi
+              echo "PASS checkout ficticio inacessivel"
+              printf "%s\n" saida-ficticia > /saida/controle.txt
+              [ "$(cat /saida/controle.txt)" = saida-ficticia ]
+              echo "PASS escrita e leitura na saida"
+            ' >/dev/null
+          inspect="$(docker inspect "$name")"
+          jq -e '.[0] | (.HostConfig.NetworkMode == "none") and .HostConfig.ReadonlyRootfs and
+            (.Config.User == "65532:65532") and (.HostConfig.IpcMode == "none") and
+            (.HostConfig.CapDrop == ["ALL"]) and (.HostConfig.SecurityOpt | index("no-new-privileges:true") != null) and
+            (.Mounts | length == 2) and
+            (.Mounts | any(.Destination == "/entrada" and .RW == false)) and
+            (.Mounts | any(.Destination == "/saida" and .RW == true))' <<<"$inspect" >/dev/null
+          docker start -a "$name"
+          test "$(docker inspect -f '{{.State.ExitCode}}' "$name")" = 0
+          test "$(sudo sha256sum "$root/entrada/pacote.txt" | cut -d ' ' -f1)" = "$before"
+          test "$(sha256sum "$root/checkout-ficticio/sentinela.txt" | cut -d ' ' -f1)" = "$checkout_hash"
+          test "$(sudo cat "$root/saida/controle.txt")" = saida-ficticia
+          echo "PASS hashes preservados; rede do container desativada; processo ficticio"
