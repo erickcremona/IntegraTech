@@ -1,0 +1,93 @@
+name: Sondagem offline de retorno de parecer ficticio
+on:
+  push:
+    branches: ['dot/sondagem-revisor-offline']
+    paths: ['.github/workflows/sondagem-retorno-parecer-offline.yml']
+permissions:
+  contents: read
+jobs:
+  retorno:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: f9c627cf3db034ef4a6455b0387afebdd4451e29
+          path: validator
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/IntegraTech.IA.Toolkit/scripts/lib/contracts.mjs
+            /tools/IntegraTech.IA.Toolkit/fabrica/team/contracts/review.schema.json
+      - name: Gerar e validar somente retornos ficticios
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture="$(mktemp -d)"
+          name="parecer-fixture-$GITHUB_RUN_ID"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true; sudo rm -rf -- "$fixture"' EXIT
+          mkdir "$fixture/entrada" "$fixture/saida"
+          printf '%s\n' 'Pacote ficticio; nao contem dados de nenhum projeto.' > "$fixture/entrada/pacote.txt"
+          before="$(sha256sum "$fixture/entrada/pacote.txt" | cut -d ' ' -f1)"
+          sudo chown -R 65532:65532 "$fixture/saida"
+          chmod 755 "$fixture/entrada"
+          docker pull alpine@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f >/dev/null
+          docker run --rm --name "$name" --pull=never --network none --read-only \
+            --user 65532:65532 --cap-drop ALL --security-opt no-new-privileges:true --ipc none \
+            --mount "type=bind,src=$fixture/entrada,dst=/entrada,readonly" \
+            --mount "type=bind,src=$fixture/saida,dst=/saida" \
+            alpine@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f sh -ceu '
+              hash="$(sha256sum /entrada/pacote.txt | cut -d " " -f1)"
+              result() {
+                printf "{\"package_sha256\":\"%s\",\"review\":{\"schema_version\":1,\"task_id\":\"%s\",\"review_type\":\"%s\",\"verdict\":\"%s\",\"findings\":[],\"residual_risk\":\"Fixture sem valor de aprovacao\"}}\n" "$1" "$2" "$3" "$4"
+              }
+              result "$hash" "fixture-review-01" security blocked > /saida/bloqueado.json
+              result "$hash" "fixture-review-01" security approved > /saida/aprovado-ficticio.json
+              result "$(printf "%064d" 0)" "fixture-review-01" security approved > /saida/outro-pacote.json
+              result "$hash" "outra-tarefa" security approved > /saida/outra-tarefa.json
+              result "$hash" "fixture-review-01" architecture approved > /saida/outro-tipo.json
+              printf "%s\n" "{" > /saida/json-invalido.json
+              printf "{\"package_sha256\":\"%s\",\"review\":{}}\n" "$hash" > /saida/contrato-invalido.json
+            '
+          test "$(sha256sum "$fixture/entrada/pacote.txt" | cut -d ' ' -f1)" = "$before"
+          export HANDOFF_FIXTURE="$fixture"
+          test "$(node -p 'Number(process.versions.node.split(".")[0])')" -ge 22
+          node --input-type=module - <<'JS'
+          import assert from 'node:assert/strict';
+          import {createHash} from 'node:crypto';
+          import {readFileSync, lstatSync, readdirSync} from 'node:fs';
+          import {join} from 'node:path';
+          import {validateContract} from './validator/tools/IntegraTech.IA.Toolkit/scripts/lib/contracts.mjs';
+          const root=process.env.HANDOFF_FIXTURE;
+          const expected=createHash('sha256').update(readFileSync(join(root,'entrada','pacote.txt'))).digest('hex');
+          const expectedTask='fixture-review-01', expectedType='security';
+          const out=join(root,'saida');
+          const cases=[
+            ['bloqueado.json','blocked'],
+            ['aprovado-ficticio.json','approved'],
+            ['outro-pacote.json',/hash divergente/],
+            ['outra-tarefa.json',/task_id divergente/],
+            ['outro-tipo.json',/tipo divergente/],
+            ['json-invalido.json',SyntaxError],
+            ['contrato-invalido.json',/campo obrigat/],
+            ['sem-saida.json',/ENOENT/],
+          ];
+          function inspect(name){
+            const path=join(out,name), f=lstatSync(path);
+            assert(f.isFile()&&!f.isSymbolicLink()&&f.size<=16384,'saida insegura');
+            const data=JSON.parse(readFileSync(path,'utf8'));
+            assert.deepEqual(Object.keys(data).sort(),['package_sha256','review']);
+            assert.equal(data.package_sha256,expected,'hash divergente');
+            validateContract('review',data.review,expectedTask);
+            assert.equal(data.review.review_type,expectedType,'tipo divergente');
+            return {verdict:data.review.verdict,registeredApproval:false,simulation:true};
+          }
+          for(const [name,result] of cases){
+            if(typeof result==='string'){
+              assert.deepEqual(inspect(name),{verdict:result,registeredApproval:false,simulation:true});
+            } else assert.throws(()=>inspect(name),result);
+            console.log('PASS '+name);
+          }
+          assert.deepEqual(readdirSync(out).sort(),cases.slice(0,-1).map(([name])=>name).sort());
+          console.log('PASS nenhum registro de aprovacao; retorno de fixture sem autoridade');
+          JS
