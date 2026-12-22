@@ -7,7 +7,7 @@ import { resolve, join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { dotnetSourceDigest, validateIsolated } from '../../../scripts/lib/isolated-validation.mjs';
+import { dotnetSourceDigest, validateIsolated, validationEnvironment } from '../../../scripts/lib/isolated-validation.mjs';
 const feed = resolve(process.argv[2] ?? '');
 if (!process.argv[2]) throw new Error('Provide the prepared local feed path.');
 const fixtureRoot = fileURLToPath(new URL('./', import.meta.url));
@@ -32,8 +32,7 @@ async function diagnosePublicFixtureRestore(){
     const escape=value=>value.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;');
     await writeFile(config,`<configuration><packageSources><clear/><add key="offline" value="${escape(localFeed)}"/></packageSources><fallbackPackageFolders><clear/></fallbackPackageFolders></configuration>`,{flag:'wx'});
     for(const path of ['qa-artifacts','.scratch',join(dirname(project),'bin'),join(dirname(project),'obj')])await mkdir(join(candidate,path),{recursive:true});
-    const systemRoot=process.env.SystemRoot??process.env.WINDIR??'C:\\Windows';
-    const env={PATH:[dirname(process.execPath),join(systemRoot,'System32'),dotnetRoot].join(';'),SystemRoot:systemRoot,WINDIR:systemRoot,TEMP:staging,TMP:staging,DOTNET_ROOT:dotnetRoot,DOTNET_CLI_HOME:join(staging,'dotnet-home'),NUGET_PACKAGES:join(staging,'nuget'),DOTNET_SKIP_FIRST_TIME_EXPERIENCE:'1',DOTNET_NOLOGO:'1',DOTNET_CLI_UI_LANGUAGE:'en-US',DOTNET_CLI_TELEMETRY_OPTOUT:'1',DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE:'true',NUGET_HTTP_CACHE_PATH:join(staging,'nuget-http'),HOME:staging,USERPROFILE:staging,APPDATA:join(staging,'appdata'),LOCALAPPDATA:join(staging,'localappdata'),MSBUILDDISABLENODEREUSE:'1'};
+    const env=await validationEnvironment({staging,dotnetRoot});
     const executable=join(dotnetRoot,'dotnet.exe');
     const commands=[
       ['msbuild',project,'-getProperty:TargetFramework,TargetFrameworks'],

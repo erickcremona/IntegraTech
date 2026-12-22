@@ -304,3 +304,18 @@ test('dotnet validation blocks NuGet SDK, SDK imports and global SDK map before 
   assert.equal(result.execution_started,false);
  }
 }));
+
+test('Windows .NET validation environment supplies disposable machine config roots without inheriting host configuration',()=>fixture(async staging=>{
+ const {validationEnvironment}=await import('../scripts/lib/isolated-validation.mjs');
+ const {stat,readdir}=await import('node:fs/promises');
+ const dotnetRoot=join(staging,'sdk'),systemRoot='C:\\Windows';
+ const env=await validationEnvironment({staging,dotnetRoot,systemRoot,hostPlatform:'win32'});
+ for(const [key,subdir] of Object.entries({PROGRAMFILES:'program-files','PROGRAMFILES(X86)':'program-files-x86',PROGRAMDATA:'program-data',ALLUSERSPROFILE:'program-data'})){
+  assert.equal(env[key],join(staging,subdir));assert.ok((await stat(env[key])).isDirectory());assert.deepEqual(await readdir(env[key]),[]);
+ }
+ assert.equal(env.DOTNET_ROOT,dotnetRoot);assert.equal(env.NUGET_PACKAGES,join(staging,'nuget'));
+ const linux=await validationEnvironment({staging,dotnetRoot,systemRoot,hostPlatform:'linux'});
+ assert.equal(linux.PROGRAMFILES,undefined);assert.equal(linux['PROGRAMFILES(X86)'],undefined);
+ const node=await validationEnvironment({staging,systemRoot,hostPlatform:'win32'});
+ assert.equal(node.PROGRAMFILES,undefined);
+}));

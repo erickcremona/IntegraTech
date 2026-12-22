@@ -255,6 +255,20 @@ async function inventoryBytes(root,entries,deadline) {
   }
  return buffers;
 }
+// Constrain environment, not OS access. Windows NuGet computes machine-wide config
+// paths from these variables even with an explicit configfile. Supply fresh empty
+// directories instead of inheriting the host's package configuration roots.
+export async function validationEnvironment({staging,dotnetRoot,hostPlatform=process.platform,systemRoot=process.env.SystemRoot??process.env.WINDIR??'C:\\Windows'}) {
+  const pathEntries=hostPlatform==='win32'?[dirname(process.execPath),join(systemRoot,'System32'),...(dotnetRoot?[dotnetRoot]:[])]:[dirname(process.execPath),'/usr/bin','/bin',...(dotnetRoot?[dotnetRoot]:[])];
+  const safeEnv={PATH:pathEntries.join(hostPlatform==='win32'?';':':'),SystemRoot:systemRoot,WINDIR:systemRoot,TEMP:staging,TMP:staging};
+  if(dotnetRoot) Object.assign(safeEnv,{DOTNET_ROOT:dotnetRoot,DOTNET_CLI_HOME:join(staging,'dotnet-home'),NUGET_PACKAGES:join(staging,'nuget'),DOTNET_SKIP_FIRST_TIME_EXPERIENCE:'1',DOTNET_NOLOGO:'1',DOTNET_CLI_UI_LANGUAGE:'en-US',DOTNET_CLI_TELEMETRY_OPTOUT:'1',DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE:'true',NUGET_HTTP_CACHE_PATH:join(staging,'nuget-http'),HOME:staging,USERPROFILE:staging,APPDATA:join(staging,'appdata'),LOCALAPPDATA:join(staging,'localappdata'),MSBUILDDISABLENODEREUSE:'1'});
+  if(dotnetRoot&&hostPlatform==='win32'){
+   const programFiles=join(staging,'program-files'),programFilesX86=join(staging,'program-files-x86'),programData=join(staging,'program-data');
+   for(const path of [programFiles,programFilesX86,programData])await mkdir(path);
+   Object.assign(safeEnv,{PROGRAMFILES:programFiles,'PROGRAMFILES(X86)':programFilesX86,PROGRAMDATA:programData,ALLUSERSPROFILE:programData});
+  }
+  return safeEnv;
+}
 export async function validateIsolated({repo,files,profile,timeoutMs=120000,oracles,requestedTests=[],symlinkProbe=symlinkCapability,dotnetPackageSource}={}) {
  const checks=[]; let staging, executionStarted=false;
  const blocked=(code,diagnostics=[])=>({...result('blocked','unverified',checks,code),execution_started:executionStarted,...(diagnostics.length?{diagnostics}: {})});
@@ -309,10 +323,7 @@ export async function validateIsolated({repo,files,profile,timeoutMs=120000,orac
   checks.push({id:'inventory',code:0});
   staging=await mkdtemp(join(tmpdir(),'integratech-validation-')); const candidate=join(staging,'candidate'); await mkdir(candidate);
   for(const [path,data] of buffers) {if(Date.now()>=deadline)return blocked('timeout');const dest=join(candidate,path);await mkdir(dirname(dest),{recursive:true});await writeFile(dest,data,{flag:'wx',mode:0o600});}
-  const systemRoot=process.env.SystemRoot??process.env.WINDIR??'C:\\Windows';
-  const pathEntries=process.platform==='win32'?[dirname(process.execPath),join(systemRoot,'System32'),...(dotnetRoot?[dotnetRoot]:[])]:[dirname(process.execPath),'/usr/bin','/bin',...(dotnetRoot?[dotnetRoot]:[])];
-  const safeEnv={PATH:pathEntries.join(process.platform==='win32'?';':':'),SystemRoot:systemRoot,WINDIR:systemRoot,TEMP:staging,TMP:staging};
-  if(dotnetRoot) Object.assign(safeEnv,{DOTNET_ROOT:dotnetRoot,DOTNET_CLI_HOME:join(staging,'dotnet-home'),NUGET_PACKAGES:join(staging,'nuget'),DOTNET_SKIP_FIRST_TIME_EXPERIENCE:'1',DOTNET_NOLOGO:'1',DOTNET_CLI_UI_LANGUAGE:'en-US',DOTNET_CLI_TELEMETRY_OPTOUT:'1',DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE:'true',NUGET_HTTP_CACHE_PATH:join(staging,'nuget-http'),HOME:staging,USERPROFILE:staging,APPDATA:join(staging,'appdata'),LOCALAPPDATA:join(staging,'localappdata'),MSBUILDDISABLENODEREUSE:'1'});
+  const safeEnv=await validationEnvironment({staging,dotnetRoot});
   let localFeed, config;
   if(dotnet){
    localFeed=join(staging,'local-nuget-source');await mkdir(localFeed);
