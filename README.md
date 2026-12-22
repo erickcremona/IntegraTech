@@ -25,11 +25,11 @@ Não há uma linguagem de programação, banco de dados ou servidor obrigatório
 
 ## Mapa mental completo do IntegraTech
 
-Quer visualizar todas as etapas, decisões e possibilidades do toolkit em um só lugar? O mapa mental da versão anterior continua aqui, como referência da jornada completa.
+Quer visualizar todas as etapas, decisões e possibilidades do toolkit em um só lugar? O mapa mental panorâmico reúne a jornada completa, com a mesma identidade visual dos fluxos.
 
-![Mapa mental completo do IntegraTech: produto novo ou existente, contexto, tecnologia, plano, execução, validação, retomada e publicação.](docs/imagens/mapa-mental-integratech-v2.png)
+![Mapa mental completo do IntegraTech: produto novo ou existente, contexto, tecnologia, plano, execução, validação, retomada e publicação.](docs/imagens/mapa-mental-integratech-v3.svg)
 
-[Abrir mapa mental em tamanho original](docs/imagens/mapa-mental-integratech-v2.png).
+[Abrir mapa mental em tamanho original](docs/imagens/mapa-mental-integratech-v3.svg) · [Versão anterior](docs/imagens/mapa-mental-integratech-v2.png).
 
 ## Comece em três passos
 
