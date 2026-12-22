@@ -91,6 +91,12 @@ test('gerador: materializa identidade e provedores independentes', async () => {
     assert.ok(originCredit);
     assert.ok(entrance.includes(originCredit));
     assert.ok(entrance.includes('Próximo passo'));
+    assert.ok(entrance.includes('product-status'));
+    assert.ok(entrance.includes('docs/inicio/planejamento-entrega.md'));
+    assert.ok(entrance.includes('docs/inicio/publicacao.md'));
+    assert.equal((await main(['release-preflight'])).status, 'not_started');
+    assert.equal((await main(['product-status'])).current_phase, 'discovery');
+    assert.ok(existsSync(join(target,'docs/inicio/planejamento-entrega.md')));
     assert.ok(readFileSync(join(target,'references/README.md'),'utf8').includes(name));
     const entry=readFileSync(join(target,provider==='claude'?'CLAUDE.md':'AGENTS.md'),'utf8');
     assert.ok(entry.includes('doctor --quick'));

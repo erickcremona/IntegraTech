@@ -20,6 +20,25 @@ Você conversa com o agente sobre o projeto; ele organiza o trabalho e prepara o
 
 O CI verifica o núcleo, os adaptadores e os testes locais/sintéticos, inclusive symlink real no runner Windows. Não confirma autenticação, execução de modelos reais, isolamento do reviewer ou funcionamento na sua máquina. Veja [o que a CI prova](docs/inicio/confiabilidade.md#verificação-reproduzível-e-ci) e [pendências conhecidas](docs/validacao/adocao-e-metricas.md#pendências-e-próximos-passos).
 
+## Da ideia ao produto funcionando
+
+Se você nunca criou software, não precisa aprender terminal ou infraestrutura para começar. O agente explica escolhas com exemplos, recomenda o caminho mais simples e pede sua decisão somente quando necessário. A tecnologia e a publicação são decisões adequadas ao seu produto, não pacotes obrigatórios.
+
+| Momento | O que você pode pedir |
+| --- | --- |
+| Começar | “Quero criar uma solução para este problema. Ajude-me a organizar a ideia.” |
+| Planejar | “Qual é a maneira mais simples de construir, testar e disponibilizar? Explique custos e o que precisa de mim.” |
+| Acompanhar | “Em que etapa estamos? O que posso fazer agora?” |
+| Testar | “Prepare uma versão de teste, confira os fluxos principais e diga o que eu preciso validar.” |
+| Publicar | “Oriente a publicação para os usuários finais. Quero conhecer o custo, os riscos e como voltar atrás antes de aprovar.” |
+| Operar | “Prepare as orientações de atualização, suporte e recuperação adequadas ao meu produto.” |
+
+O agente usa a visão única `product-status` para consultar os registros disponíveis e `release-preflight` para antecipar requisitos de entrega e operação. Não há um novo estado de aprovação nem publicação automática universal: o fluxo de negócio e os gates de segurança/release continuam autoritativos.
+
+**Exemplo:** um aplicativo instalado no computador pode precisar só de um instalador e testes locais. Um aplicativo de celular pode exigir conta da loja, testes e revisão externa. Um serviço hospedado pode precisar de domínio, servidor, segredos, backup e monitoramento. O IntegraTech contextualiza e orienta, não exige tudo para todos.
+
+[Guia da jornada e publicação](docs/inicio/primeiro-projeto.md#4-chegue-à-publicação-e-operação) · [Planejamento de entrega](docs/inicio/planejamento-entrega.md) · [Prontidão por versão](docs/inicio/publicacao.md)
+
 ## Entenda o fluxo
 
 ![Mapa mental do IntegraTech: entrada para produto novo ou sistema existente, contexto, decisões, plano SDD, execução assistida, validação e publicação orientada.](docs/imagens/mapa-mental-integratech-v2.png)
@@ -84,7 +103,7 @@ mindmap
 
 [Fluxo de uso do toolkit](docs/inicio/fluxo-toolkit.md) · [Execução SDD](docs/inicio/sdd.md)
 
-Para acompanhar um projeto aprovado, use `sdd-status`: ele calcula a fase atual a partir dos checkpoints e informa se as recomendações de capacidades ainda correspondem ao contexto. Depois de alterar o contexto, reavalie e valide o relatório antes de apresentá-lo como atual.
+Para acompanhar toda a jornada, o agente consulta `product-status` (somente leitura, próxima ação e bloqueios). Para o detalhe do projeto aprovado, use `sdd-status`: ele calcula a fase atual a partir dos checkpoints e informa se as recomendações de capacidades ainda correspondem ao contexto. Depois de alterar o contexto, reavalie e valide o relatório antes de apresentá-lo como atual.
 
 **Contexto e pesquisa → decisões → system design quando justificado → especificação e desenho → plano faseado aprovado → tarefas → testes e revisão → checkpoints → entrega e evolução.**
 
@@ -195,7 +214,7 @@ Pedidos visuais são reconhecidos pela linguagem da conversa: “crie uma imagem
 
 ## Publicação e prontidão
 
-Após criar a solução, release-engineer orienta a distribuição conforme a stack, o público, os ambientes, custos e operação. O agente deve pesquisar alternativas e preparar um plano progressivo, sem escolher nuvem ou loja por padrão. release-init/check avaliam a versão por critérios obrigatórios e evidências, separando homologação de produção; uma pontuação não compensa bloqueios.
+Desde o planejamento, release-engineer orienta a distribuição conforme a stack, o público, os ambientes, custos e operação. O agente deve pesquisar alternativas e preparar um plano progressivo, sem escolher nuvem ou loja por padrão. release-init/check avaliam a versão por critérios obrigatórios e evidências, separando homologação de produção; uma pontuação não compensa bloqueios.
 
 A automação inicial distribui um artefato local para destino explicitamente aprovado, sem sobrescrita. Ela não ativa serviços nem comprova aplicação online. Cloud e lojas continuam com orientação contextual, sem executor automático. Registros humanos de operação não são certificação; a prontidão depende da suficiência das evidências e dos gates técnicos. [Fluxo, métrica e comandos de publicação](docs/inicio/publicacao.md).
 

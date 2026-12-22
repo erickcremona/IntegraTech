@@ -10,6 +10,12 @@ Este guia acompanha o modelo e os projetos criados a partir dele. Você descreve
 
 Projetos que precisem isolar subprocessos Windows para dados não confiáveis devem seguir [isolamento Windows](isolamento-windows.md): perfil contextual, probes reais, revisão independente e bloqueio sem fallback inseguro.
 
+## Orientação para quem está começando
+
+O CTO assume que a pessoa pode nunca ter desenvolvido software. Explique uma decisão de cada vez, sugira a alternativa simples, informe custo e risco, use exemplos concretos e peça apenas o dado que falta. O agente opera registros e comandos dentro da autorização recebida. Diante de bloqueio, esclareça o que pode continuar, o que depende da pessoa e dê um único próximo passo.
+
+Consulte `product-status` na entrada, retomada ou pedido de andamento. É uma visão derivada dos registros, sem alteração de estado, não substitui os gates. Comece o [planejamento da entrega](planejamento-entrega.md) antes do aceite do plano, quando já se sabe o suficiente sobre o destino; use `release-preflight` como orientação, não como novo bloqueio de discovery.
+
 ## 1. Abra sua cópia e apresente a ideia
 
 Crie seu próprio repositório a partir do template ou baixe uma cópia. Configure Node.js >=22 para o toolkit e a ferramenta de IA escolhida com sua autenticação. Runtimes/SDKs do produto dependem da tecnologia que vier a ser aprovada. Abra a pasta do projeto. Para incluir os três conjuntos de adaptadores ao criar/adotar, peça `--provider all`; `both` inclui Codex e Claude, sem Cursor.
@@ -89,6 +95,16 @@ Ao trocar de ferramenta, o agente prepara o handoff e revalida o snapshot. No lo
 
 Se o problema mudar, informe a mudança e peça análise de impacto antes da implementação. Contexto, pesquisa/especialista, decisão, plano, grafo e aceites são atualizados conforme o impacto, preservando o histórico necessário.
 
+## 7. Homologue, publique e acompanhe
+
+> Ajude-me a levar a versão validada ao ambiente de teste, verificar os fluxos críticos e preparar a publicação. Diga o que precisa de autorização e como recuperar a versão anterior.
+
+O release-engineer retoma a estratégia e prepara o artefato, o destino, responsáveis e as evidências da versão real. O agente distingue prontidão, distribuição, teste observado e operação. O `release-check` verifica os gates aplicáveis; `release-validate` registra uma verificação pós-distribuição vinculada à versão/artefato. A prontidão de produção não é autorização de publicação. Use aceite específico para cada destino/estágio. A única distribuição automatizada do núcleo é a cópia de artefato local; outras integrações exigem capacidade e autorização específicas.
+
+> Depois de publicar, diga como podemos confirmar que está funcionando, acompanhar falhas, atualizar e recuperar se necessário.
+
+Planeje observabilidade, suporte, backup/migração, custos e rollback na proporção do produto. Se um controle não se aplica, justifique; não trate um campo vazio ou formulário preenchido como evidência. Consulte [publicação e prontidão](publicacao.md).
+
 ## Onde consultar o andamento
 
 | Registro | Para que serve |
@@ -98,6 +114,8 @@ Se o problema mudar, informe a mudança e peça análise de impacto antes da imp
 | `references/domain-specialist.json` | Especialista de domínio e referências para consulta |
 | `references/technology-decision.json` | Alternativas e decisão tecnológica, quando registrada |
 | `references/project-state.json` | Fase, referências de plano e aceite |
+| `references/release-strategy.json` | Estratégia proposta de entrega e operação; antecipar decisões |
+| `qa-artifacts/releases/` | Versões, provas e registros de distribuição/validação por ambiente |
 | `references/traceability-graph.json` | Relações e análise de impacto dos itens registrados |
 | `qa-artifacts/loops/` e `qa-artifacts/agents/` | Tarefas, resultados e pareceres locais; ignorados pelo Git |
 
