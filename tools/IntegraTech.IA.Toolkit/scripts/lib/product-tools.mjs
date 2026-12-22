@@ -1,7 +1,7 @@
 // Version probes only. No install, network, shell snippets or tool names supplied by a document.
 import { spawnSyncWithFileFallback as spawnSync } from './process-fallback.mjs';
 import { realpathSync, statSync } from 'node:fs';
-import { resolve, relative, isAbsolute, join, delimiter } from 'node:path';
+import { resolve, relative, isAbsolute, join, delimiter, dirname } from 'node:path';
 const catalog=Object.freeze({
   node:{source:'https://nodejs.org/en/download/'},
   npm:{commands:['npm'],args:['--version'],source:'https://docs.npmjs.com/downloading-and-installing-node-js-and-npm'},
@@ -34,15 +34,22 @@ function probe(id,definition,repo){
   const path=locate(definition.commands,repo);
   if(!path)return {status:'missing'};
   let cmd=path,args=definition.args;
-  // Only the fixed npm --version batch invocation, with strict metacharacter rejection.
+  let env={...process.env,DOTNET_CLI_TELEMETRY_OPTOUT:'1',DOTNET_NOLOGO:'1'};
+  const cwd=process.platform==='win32'?(process.env.SystemRoot??'C:/Windows'):'/';
+  // Reuse the fixed cmd invocation already proved by the host dependency probe.
+  // The resolved npm directory is passed as environment data, not interpolated
+  // in a command line. Remove alternate PATH spellings and repository entries.
   if(process.platform==='win32'&&path.toLowerCase().endsWith('.cmd')){
-    if(id!=='npm'||/[%!&|<>^"\r\n]/.test(path))return {status:'unverified'};
-    cmd=join(process.env.SystemRoot??'C:/Windows','System32/cmd.exe');
-    args=['/d','/s','/c',`""${path}" --version"`];
+    if(id!=='npm')return {status:'unverified'};
+    cmd=join(cwd,'System32/cmd.exe');
+    args=['/d','/s','/c','npm --version'];
+    env=Object.fromEntries(Object.entries(env).filter(([key])=>!['PATH','PATHEXT'].includes(key.toUpperCase())));
+    env.PATH=[dirname(path),dirname(process.execPath),join(cwd,'System32'),cwd].join(delimiter);
+    env.PATHEXT='.COM;.EXE;.BAT;.CMD';
   }
   let result;
-  try{result=spawnSync(cmd,args,{cwd:process.platform==='win32'?(process.env.SystemRoot??'C:/Windows'):'/',encoding:'utf8',timeout:8000,maxBuffer:64*1024,windowsHide:true,stdio:['ignore','pipe','pipe'],env:{...process.env,DOTNET_CLI_TELEMETRY_OPTOUT:'1',DOTNET_NOLOGO:'1'}});}catch{return {status:'unverified'};}
-  if(result.error||result.status!==0)return {status:'unverified'};
+  try{result=spawnSync(cmd,args,{cwd,encoding:'utf8',timeout:8000,maxBuffer:64*1024,windowsHide:true,stdio:['ignore','pipe','pipe'],env});}catch{return {status:'unverified',reason_code:'probe_failed'};}
+  if(result.error||result.status!==0)return {status:'unverified',reason_code:result.error?.code==='EPERM'?'probe_permission_denied':result.error?.code==='ETIMEDOUT'?'probe_timeout':'probe_failed'};
   const output=String(result.stdout)+'\n'+String(result.stderr);
   const version=(id==='go'?output.match(/\bgo(\d+\.\d+(?:\.\d+)?)\b/):id==='adb'?output.match(/(?:^|\n)Version (\d+\.\d+(?:\.\d+)?)/):output.match(/\b(\d+\.\d+(?:\.\d+)?)\b/))?.[1];
   return version?{version}:{status:'unverified'};
@@ -61,7 +68,7 @@ export function inspectProductTools(selection,{repo=process.cwd()}={}){
     seen.add(r.id);
     const d=Object.hasOwn(catalog,r.id)?catalog[r.id]:null;
     const p=d?probe(r.id,d,resolve(repo)):{status:'unsupported'};
-    checks.push({id:r.id,minimum_version:r.minimum_version,status:p.status??(atLeast(p.version,r.minimum_version)?'available':'incompatible'),...(p.version?{version:p.version}:{}),...(d?{source:d.source}:{})});
+    checks.push({id:r.id,minimum_version:r.minimum_version,status:p.status??(atLeast(p.version,r.minimum_version)?'available':'incompatible'),...(p.version?{version:p.version}:{}),...(p.reason_code?{reason_code:p.reason_code}:{}),...(d?{source:d.source}:{})});
   }
   const ready=checks.every(c=>c.status==='available');
   return {status:ready?'ready':'blocked',checks,next_action:ready?'Ferramentas declaradas verificadas por versão; testes e disponibilidade de serviços continuam pendentes.':'Explique as ferramentas faltantes e o motivo; solicite autorização antes de instalar/atualizar por fonte oficial. Diagnóstico não é instalação; adoção só segue após todas as verificações. Ferramenta sem sondagem exige extensão segura do diagnóstico.'};
