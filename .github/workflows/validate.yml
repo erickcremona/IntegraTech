@@ -60,5 +60,7 @@ jobs:
           }finally{$env:PATH=$old}
       - name: Require real file symlinks and directory junctions
         run: node tools/IntegraTech.IA.Toolkit/scripts/check-symlink-capability.mjs
+      - name: Verify bootstrap regressions on Windows with explicit assertions
+        run: node --test tools/IntegraTech.IA.Toolkit/tests/bootstrap.test.mjs
       - name: Verify toolkit and security oracles on Windows
         run: npm run verify
