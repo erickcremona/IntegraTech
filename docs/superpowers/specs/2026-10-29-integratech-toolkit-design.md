@@ -1,4 +1,6 @@
-# IntegraTech — base da fábrica e arquitetura
+# Registro histórico — desenho inicial do IntegraTech (29/10/2026)
+
+> **Registro histórico — não é orientação vigente.** Este documento preserva decisões, exemplos e evidências da época, inclusive referências à implementação original. O IntegraTech atual é um toolkit sem tecnologia de produto predefinida; consulte a [arquitetura vigente](../../arquitetura/base.md). Exemplos, comandos e verificações antigas não constituem requisitos atuais de adoção.
 
 Estado: desenho aprovado pelo usuário em 2026-10-29 e base implementada localmente. Revisão independente por serviço externo pendente de autorização do pacote. Evidências em docs/validacao/bootstrap.md.
 

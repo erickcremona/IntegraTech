@@ -1,5 +1,7 @@
 # Loop assistido — validação de 2026-11-10
 
+> **Registro histórico — não é orientação vigente.** Este documento preserva decisões, exemplos e evidências da época, inclusive referências à implementação original. O IntegraTech atual é um toolkit sem tecnologia de produto predefinida; consulte a [arquitetura vigente](../arquitetura/base.md). Exemplos, comandos e verificações antigas não constituem requisitos atuais de adoção.
+
 ## Implementação
 
 O incremento fecha os vínculos locais de candidato, validação e revisão. Inventário identifica inclusões, alterações e exclusões fora do ownership; fontes Node em bin/ não são confundidas com outputs .NET. Fontes são somente leitura na cópia descartável. Testes originais e helpers de test/ ou tests/ são congelados antes da implementação, verificados por hash e sobrepostos somente dentro do candidato descartável. Node executa apenas entradas congeladas em processos separados, exige resumo terminal do reporter pai e recusa fallback de arquivo encerrado sem testes. .NET usa restore offline, build e harness original de arquitetura.

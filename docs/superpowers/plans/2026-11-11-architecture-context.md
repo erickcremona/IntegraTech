@@ -1,5 +1,7 @@
 # Architecture context Implementation Plan
 
+> **Registro histórico — não é orientação vigente.** Este documento preserva decisões, exemplos e evidências da época, inclusive referências à implementação original. O IntegraTech atual é um toolkit sem tecnologia de produto predefinida; consulte a [arquitetura vigente](../../arquitetura/base.md). Exemplos, comandos e verificações antigas não constituem requisitos atuais de adoção.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development ou executing-plans. Execução sequencial por componente; revisões podem ocorrer somente de leitura.
 
 **Goal:** Escolher arquitetura contextual, gerar perfis verdadeiros e apoiar migração arquitetural SDD aprovada.

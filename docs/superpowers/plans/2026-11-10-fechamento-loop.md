@@ -1,5 +1,7 @@
 # Fechamento do loop assistido
 
+> **Registro histórico — não é orientação vigente.** Este documento preserva decisões, exemplos e evidências da época, inclusive referências à implementação original. O IntegraTech atual é um toolkit sem tecnologia de produto predefinida; consulte a [arquitetura vigente](../../arquitetura/base.md). Exemplos, comandos e verificações antigas não constituem requisitos atuais de adoção.
+
 **Objetivo:** executar o plano de evolução de 2026-11-09 nos pontos solicitados pelo usuário: candidato, validação observada, revisão vinculada, correções limitadas e avaliações determinísticas.
 
 **Desenho:** manter a sessão nativa como implementador. O núcleo aceita um candidato explícito após comparar o inventário completo com o ownership original; testes e pareceres pertencem ao mesmo digest. Usar perfis fixos e Bubblewrap Linux com ambiente vazio, candidato descartável e sem rede. Canários devem passar antes dos comandos do candidato. Ausência de isolamento retorna bloqueio, nunca execução no host como fallback. A automação de escrita permanece desabilitada.

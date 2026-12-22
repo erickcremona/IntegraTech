@@ -1,5 +1,7 @@
 # Arquitetura por contexto e evolução controlada
 
+> **Registro histórico — não é orientação vigente.** Este documento preserva decisões, exemplos e evidências da época, inclusive referências à implementação original. O IntegraTech atual é um toolkit sem tecnologia de produto predefinida; consulte a [arquitetura vigente](../../arquitetura/base.md). Exemplos, comandos e verificações antigas não constituem requisitos atuais de adoção.
+
 Pedido autorizado: escolher arquitetura conforme contexto do produto, reavaliar ao evoluir e sugerir mudanças fundamentadas; executar mudanças somente aprovadas, incrementalmente com testes, revisão e recuperação. Robustez não significa complexidade máxima.
 
 Escolhas: simple-application, modular-monolith, layered-monolith (compatibilidade explícita com o modelo existente) e distributed-services (recomendação contextual, sem gerador universal). O contexto e os sinais qualitativos são interpretados pela sessão nativa; regras de apoio não inventam volume/SLAs nem substituem avaliação humana. Requisitos não conhecidos geram perguntas. Decisão aprovada referencia contexto, tecnologia, opções, justificativa, módulos, dependências, riscos e estratégia de validação. Distinguir topologia, organização de código e apresentação API/Worker/Console.

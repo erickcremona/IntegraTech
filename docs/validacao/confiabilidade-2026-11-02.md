@@ -1,5 +1,7 @@
 # Confiabilidade da fábrica
 
+> **Registro histórico — não é orientação vigente.** Este documento preserva decisões, exemplos e evidências da época, inclusive referências à implementação original. O IntegraTech atual é um toolkit sem tecnologia de produto predefinida; consulte a [arquitetura vigente](../arquitetura/base.md). Exemplos, comandos e verificações antigas não constituem requisitos atuais de adoção.
+
 Escopo implementado: política de ações por papel e fase; registros duráveis de revisão com identificação, impressão dos insumos, bloqueio de concorrência e recuperação manual sem repetição; limites de tempo e tentativa; diagnóstico de provedores; sete cenários determinísticos; avaliação opcional de protocolo; varredura de padrões de credenciais; validação automatizada do modelo e das apresentações Worker, API e Console.
 
 A revisão independente encontrou aceitação de identificadores inválidos nas avaliações. O veredito original permanece em `confiabilidade-2026-11-02-review.json`. A correção exige identidade exata e validação completa do contrato suportado. A inspeção local também encontrou um bloqueio residual após gravação do estado terminal: a recuperação agora libera somente o bloqueio correspondente após comprovar que o processo encerrou, preservando o resultado. Ambos os testes de regressão falharam antes das correções e passaram depois delas. Não houve nova aprovação independente.

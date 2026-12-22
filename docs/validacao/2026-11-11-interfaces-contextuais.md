@@ -1,5 +1,7 @@
 # Interfaces contextuais — validação de 2026-11-11
 
+> **Registro histórico — não é orientação vigente.** Este documento preserva decisões, exemplos e evidências da época, inclusive referências à implementação original. O IntegraTech atual é um toolkit sem tecnologia de produto predefinida; consulte a [arquitetura vigente](../arquitetura/base.md). Exemplos, comandos e verificações antigas não constituem requisitos atuais de adoção.
+
 ## Implementação entregue
 
 Seleção estruturada de interface dentro da alternativa tecnológica, independente do backend, com source_roots aprovadas, fontes consultadas, versão, renderização, componentes/estilos, identidade, acessibilidade e critérios. Ausência/none não infere UI. A preparação valida contexto, especialista, evidências técnicas e aceite; geração/adoção preparam metadata e especialização do projeto nos adaptadores selecionados, sem frontend ou instalação implícita.

@@ -1,5 +1,7 @@
 # SDD faseado — validação da manutenção
 
+> **Registro histórico — não é orientação vigente.** Este documento preserva decisões, exemplos e evidências da época, inclusive referências à implementação original. O IntegraTech atual é um toolkit sem tecnologia de produto predefinida; consulte a [arquitetura vigente](../arquitetura/base.md). Exemplos, comandos e verificações antigas não constituem requisitos atuais de adoção.
+
 Escopo: especificação funcional, desenho técnico e plano v2 com decomposição aprovada, dependências, execução vinculada e checkpoints. README, mapa Mermaid e guias de uso foram atualizados. Templates e contratos acompanham projetos criados/adotados; planos antigos continuam identificados como legados.
 
 ## Evidências e revisão

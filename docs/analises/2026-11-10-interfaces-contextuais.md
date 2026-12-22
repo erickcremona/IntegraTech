@@ -1,5 +1,7 @@
 # Interfaces orientadas pelo contexto — pesquisa e proposta
 
+> **Registro histórico — não é orientação vigente.** Este documento preserva decisões, exemplos e evidências da época, inclusive referências à implementação original. O IntegraTech atual é um toolkit sem tecnologia de produto predefinida; consulte a [arquitetura vigente](../arquitetura/base.md). Exemplos, comandos e verificações antigas não constituem requisitos atuais de adoção.
+
 Consultas realizadas em 2026-11-10 UTC. Este documento é pesquisa e proposta: não implementa capacidades de interface nem altera os geradores existentes.
 
 ## Situação do toolkit

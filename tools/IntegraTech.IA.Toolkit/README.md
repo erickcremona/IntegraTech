@@ -22,7 +22,7 @@ npm run check
 npm run toolkit -- precheck --phase toolkit
 npm run toolkit -- precheck --phase business
 npm run toolkit -- providers
-npm run toolkit -- route --category worker
+npm run toolkit -- route --category application
 npm run toolkit -- install --provider both --dry-run
 node tools/IntegraTech.IA.Toolkit/scripts/toolkit.mjs loop-start --task delegation.json --phase toolkit --provider codex
 node tools/IntegraTech.IA.Toolkit/scripts/toolkit.mjs loop-status --id TASK_RUN_ID

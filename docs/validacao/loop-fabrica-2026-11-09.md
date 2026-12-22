@@ -1,5 +1,7 @@
 # Loop de engenharia da fábrica — validação de 2026-11-09
 
+> **Registro histórico — não é orientação vigente.** Este documento preserva decisões, exemplos e evidências da época, inclusive referências à implementação original. O IntegraTech atual é um toolkit sem tecnologia de produto predefinida; consulte a [arquitetura vigente](../arquitetura/base.md). Exemplos, comandos e verificações antigas não constituem requisitos atuais de adoção.
+
 ## Resultado do incremento
 
 O toolkit agora possui um registro durável de tarefa em `qa-artifacts/loops`, com validação do contrato `task-run`, revisão esperada para transições, snapshot dos arquivos declarados, rechecagem de política/precheck e recuperação fail-closed de locks. A identidade `task_id` é idempotente: repetir a mesma delegação encontra o mesmo loop; reutilizar a identidade com delegação, fase ou provedor diferentes é rejeitado. A ação `implement_toolkit` está restrita a `platform-engineer` na fase `toolkit`. O gerador e a adoção passam a transportar o novo runtime e o contrato.

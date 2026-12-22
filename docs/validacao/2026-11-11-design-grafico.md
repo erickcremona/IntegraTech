@@ -1,5 +1,7 @@
 # Design gráfico e mapa mental v2
 
+> **Registro histórico — não é orientação vigente.** Este documento preserva decisões, exemplos e evidências da época, inclusive referências à implementação original. O IntegraTech atual é um toolkit sem tecnologia de produto predefinida; consulte a [arquitetura vigente](../arquitetura/base.md). Exemplos, comandos e verificações antigas não constituem requisitos atuais de adoção.
+
 Criada a skill integratech-design-grafico, papel graphic-designer e rotas graphic-design/visual-assets/motion-design, com transporte para Codex/Claude/Cursor. O fluxo exige brief, conteúdo/hierarquia, direção visual, formato/tamanho de uso, ferramentas efetivamente disponíveis, inspeção e limites. Motion inclui cronograma, quadro final persistente, replay explícito quando aplicável e alternativa estática/reduced motion. Gerador raster não é declarado como gerador de vídeo; perfil Claude não ganha MCP por inferência e o CTO pode coordenar ferramenta autorizada na sessão principal.
 
 Exercício de referência: o controle sem skill já propôs brief geral e fallback estático. A aplicação com skill explicitou dimensões, tipografia escalada, cronograma de entradas e critérios de inspeção. Esse exercício não demonstrou violação de segurança no controle, não é estudo estatístico de qualidade e não certifica estética. A revisão de integração ajustou referência do manual e esclareceu limites de ferramentas do perfil Claude.

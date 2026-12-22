@@ -1,6 +1,6 @@
 # Contexto IntegraTech
 
-Base técnica: toolkit de desenvolvimento com IA para Codex, Claude Code e Cursor, sem stack de produto predefinida. A apresentação inicial está em project.json. Nenhum domínio de negócio foi escolhido.
+Base técnica: toolkit de desenvolvimento com IA para Codex, Claude Code e Cursor, sem stack de produto predefinida. Não há apresentação inicial de produto; cada projeto registra a tecnologia e a apresentação somente quando decididas pelo seu contexto. Nenhum domínio de negócio foi escolhido.
 
 O desenvolvedor informa o problema, usuários afetados, situação atual e resultados esperados. Contexto editável: references/business-context.json. Integração, banco e autenticação são decisões opcionais determinadas pelo problema.
 
