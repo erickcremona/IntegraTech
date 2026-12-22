@@ -175,3 +175,164 @@ test('SIMULATED TAP failures retain stable sanitized case diagnostics without ou
  try{const source="import test from 'node:test';test('one',()=>{});";await writeFile(join(repo,'one.test.mjs'),source);const r=await actualValidateIsolated({repo,files:{'one.test.mjs':digest(source)},profile:'node-tests-v1',oracles:{root:repo,files:{'one.test.mjs':digest(source)}}});assert.equal(r.status,'failed');assert.equal(r.reason_code,'incomplete_oracles');assert.equal(r.diagnostics[0].kind,'file_or_hook_failure');assert.equal(r.diagnostics[0].file,'one.test.mjs');assert.equal(r.diagnostics[0].error_name,'TypeError');assert.equal(r.diagnostics[0].error_code,'ERR_TEST_FAILURE');assert.match(r.diagnostics[0].case_id,/^case-[a-f0-9]{16}$/);assert.equal(JSON.stringify(r).includes('private'),false);}
  finally{cp.default.spawn=original;syncBuiltinESMExports();}
 })));
+
+test('MSTest offline profile recognizes nested frozen and explicitly planned test projects',()=>fixture(async repo=>{
+ const path='tests/unit/Domain.Tests/Domain.Tests.csproj';
+ const source='<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup><ItemGroup><PackageReference Include="MSTest.TestAdapter" Version="3.6.4"/></ItemGroup></Project>';
+ await mkdir(join(repo,'tests/unit/Domain.Tests'),{recursive:true});await writeFile(join(repo,path),source);
+ const r=await actualValidateIsolated({repo,profile:'dotnet-mstest-offline-v1',files:{[path]:digest(source)},oracles:{root:repo,files:{[path]:digest(source)}},requestedTests:[path]});
+ assert.notEqual(r.reason_code,'unsupported_profile');
+ assert.notEqual(r.reason_code,'no_tests');
+ assert.equal((await actualValidateIsolated({repo,profile:'dotnet-offline-v1',files:{[path]:digest(source)},oracles:{root:repo,files:{[path]:digest(source)}}})).reason_code,'no_tests');
+}));
+
+test('MSTest TRX evidence rejects zero tests, skipped, failed and a made-up PASS banner',async()=>{
+ const {mstestCount}=await import('../scripts/lib/isolated-validation.mjs');
+ const trx='<TestRun><Results><UnitTestResult outcome="Passed" /></Results><ResultSummary outcome="Completed"><Counters total="1" executed="1" passed="1" failed="0" notExecuted="0" /></ResultSummary></TestRun>';
+ assert.equal(mstestCount(trx),1);
+ for(const invalid of ['PASS:1',trx.replace('total="1"','total="0"'),trx.replace('notExecuted="0"','notExecuted="1"'),trx.replace('failed="0"','failed="1"'),trx.replace('outcome="Passed"','outcome="NotExecuted"'),trx.replace('<UnitTestResult outcome="Passed" />',''),trx.replace('<Results>','<Results><!--').replace('</Results>','--></Results>'),trx.replace('<Results>','<Results><![CDATA[').replace('</Results>',']]></Results>'),trx.replace('</Results>','</Bad>'),trx.replace('<Results>','<Wrong>').replace('</Results>','</Wrong>'),trx.replace('failed="0"','failed="0" failed="1"'),trx.replace('<ResultSummary','<?extra x?><ResultSummary'),trx+'<Extra/>',trx.replace('notExecuted="0"','notExecuted="bad"')])assert.equal(mstestCount(invalid),0);
+});
+
+test('SIMULATED dotnet fixed restore/build/test args, validated local feed, all projects attest independently',()=>fixture(async repo=>fixture(async sdk=>fixture(async feed=>{
+ const {dotnetSourceDigest}=await import('../scripts/lib/isolated-validation.mjs');
+ const cp=await import('node:child_process');const {syncBuiltinESMExports}=await import('node:module');const {EventEmitter}=await import('node:events');const {PassThrough}=await import('node:stream');
+ const {readFileSync,writeFileSync}=await import('node:fs');
+ const exe=join(sdk,process.platform==='win32'?'dotnet.exe':'dotnet');await writeFile(exe,'fixture',{mode:0o700});
+ await writeFile(join(feed,'test.1.0.0.nupkg'),'fixture package bytes');
+ const receipt=await dotnetSourceDigest(feed);assert.equal(receipt.packages,1);
+ const project='<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="MSTest.TestAdapter" Version="3.6.4"/></ItemGroup></Project>';
+ const files={};
+ for(const p of ['tests/unit/One.Tests/One.Tests.csproj','tests/unit/Two.Tests/Two.Tests.csproj']){
+  await mkdir(join(repo,p.split('/').slice(0,-1).join('/')),{recursive:true});await writeFile(join(repo,p),project);files[p]=digest(project);
+ }
+ const original=cp.default.spawn;const priorRoot=process.env.DOTNET_ROOT;process.env.DOTNET_ROOT=sdk;
+ const calls=[];
+ let emptySecond=false,failBuild=false,missingPackage=false,multiTarget=false,expireAfterEvaluation=false;const realNow=Date.now;
+ cp.default.spawn=(command,args,options)=>{
+  assert.equal(command,exe);calls.push(args);
+  const c=new EventEmitter();c.pid=99999999;c.stdout=new PassThrough();c.stderr=new PassThrough();
+  queueMicrotask(()=>{
+   if(args[0]==='msbuild'){
+    c.stdout.emit('data',Buffer.from(JSON.stringify({Properties:{TargetFramework:multiTarget?'':'net8.0',TargetFrameworks:multiTarget?'net8.0;net9.0':''}})));
+    if(expireAfterEvaluation)Date.now=()=>realNow()+1000000;
+   }
+   if(args[0]==='restore'){
+    const source=args[args.indexOf('--source')+1];assert.notEqual(source,feed);
+    assert.equal(readFileSync(join(source,'test.1.0.0.nupkg'),'utf8'),'fixture package bytes');
+    assert.ok(args.includes('--configfile'));assert.ok(args.includes('--disable-build-servers'));assert.ok(args.includes('-p:UseSharedCompilation=false'));
+   }
+   if(args[0]==='build')assert.deepEqual(args.slice(2),['--no-restore','--disable-build-servers','-p:UseSharedCompilation=false']);
+   if(args[0]==='test'){
+    assert.deepEqual(args.slice(2,4),['--no-build','--no-restore']);assert.ok(args.includes('--disable-build-servers'));assert.ok(args.includes('-p:UseSharedCompilation=false'));
+    const dir=args[args.indexOf('--results-directory')+1];
+    const skipped=emptySecond&&args[1].includes('Two.Tests');
+    writeFileSync(join(dir,'result.trx'),skipped?'PASS: fake banner':'<TestRun><Results><UnitTestResult outcome="Passed" /></Results><ResultSummary outcome="Completed"><Counters total="1" executed="1" passed="1" failed="0" notExecuted="0" /></ResultSummary></TestRun>');
+   }
+   if(args[0]!=='msbuild')c.stdout.emit('data',Buffer.from('PASS: arbitrary'));
+   if(missingPackage&&args[0]==='restore')c.stderr.emit('data',Buffer.from('private path/NU1101: missing package\nprivate/project.csproj : error NU1101: Unable to find package MSTest.TestAdapter. No packages exist with this id in source(s): private path\nprivate/project.csproj : error NU1102: Unable to find package Microsoft.NET.Test.Sdk with version (>= 17.11.1)\nprivate/project.csproj : error NU1102: Unable to find package ../secret with version (>= 1.0.0)'));
+   c.emit('close',failBuild&&args[0]==='build'||missingPackage&&args[0]==='restore'?1:0);
+  });return c;
+ };syncBuiltinESMExports();
+ try{
+  const base={repo,profile:'dotnet-mstest-offline-v1',files,oracles:{root:repo,files},requestedTests:Object.keys(files),dotnetPackageSource:{path:feed,sha256:receipt.sha256}};
+  const noApproval=await actualValidateIsolated({...base,dotnetPackageSource:undefined});assert.equal(noApproval.reason_code,'dotnet_feed_approval_required');assert.equal(noApproval.execution_started,false);
+  const mismatch=await actualValidateIsolated({...base,dotnetPackageSource:{path:feed,sha256:'0'.repeat(64)}});assert.equal(mismatch.reason_code,'dotnet_feed_digest_mismatch');assert.equal(mismatch.execution_started,false);assert.equal(calls.length,0);
+  const result=await actualValidateIsolated(base);assert.equal(result.status,'passed');assert.equal(result.execution_started,true);assert.equal(calls.length,16);assert.ok(calls.filter(args=>args[0]==='test').every(args=>args.includes('--framework')&&args.includes('net8.0')));
+  assert.deepEqual(result.test_files,Object.keys(files).map(path=>({path,sha256:files[path],test_count:1})));
+  multiTarget=true;const before=calls.length;const multi=await actualValidateIsolated(base);assert.equal(multi.status,'blocked');assert.equal(multi.reason_code,'dotnet_single_target_required');assert.equal(multi.execution_started,true);assert.deepEqual(multi.test_files,[]);assert.deepEqual(calls.slice(before).map(args=>args[0]),['msbuild']);multiTarget=false;
+  expireAfterEvaluation=true;const priorCalls=calls.length;const timeout=await actualValidateIsolated(base);Date.now=realNow;expireAfterEvaluation=false;assert.equal(timeout.reason_code,'timeout');assert.equal(timeout.execution_started,true);assert.deepEqual(calls.slice(priorCalls).map(args=>args[0]),['msbuild']);
+  emptySecond=true;const incomplete=await actualValidateIsolated(base);assert.equal(incomplete.reason_code,'incomplete_oracles');assert.equal(incomplete.execution_started,true);assert.deepEqual(incomplete.test_files,[]);
+  emptySecond=false;failBuild=true;const failed=await actualValidateIsolated(base);assert.equal(failed.reason_code,'dotnet_build_failed');assert.equal(failed.execution_started,true);assert.deepEqual(failed.test_files,[]);
+  failBuild=false;missingPackage=true;const restore=await actualValidateIsolated(base);assert.equal(restore.status,'blocked');assert.equal(restore.reason_code,'dotnet_restore_package_unavailable');assert.equal(restore.execution_started,true);assert.ok(!JSON.stringify(restore).includes('private path'));assert.ok(!JSON.stringify(restore).includes('../secret'));assert.deepEqual(restore.restore_dependencies,[{code:'NU1101'},{code:'NU1101',package_id:'MSTest.TestAdapter'},{code:'NU1102',package_id:'Microsoft.NET.Test.Sdk',requested_version:'>= 17.11.1'},{code:'NU1102'}]);
+ }finally{Date.now=realNow;cp.default.spawn=original;syncBuiltinESMExports();if(priorRoot===undefined)delete process.env.DOTNET_ROOT;else process.env.DOTNET_ROOT=priorRoot;}
+}))));
+
+test('host error after a PID is observed never reports a pre-execution block',()=>fixture(async repo=>{
+ const cp=await import('node:child_process');const {syncBuiltinESMExports}=await import('node:module');const {EventEmitter}=await import('node:events');const {PassThrough}=await import('node:stream');const original=cp.default.spawn;
+ const source="import test from 'node:test';test('one',()=>{});";await writeFile(join(repo,'one.test.mjs'),source);
+ let pid;
+ cp.default.spawn=()=>{const c=new EventEmitter();c.pid=pid;c.stdout=new PassThrough();c.stderr=new PassThrough();queueMicrotask(()=>c.emit('error',Object.assign(new Error('simulated'),{code:'EPERM'})));return c;};syncBuiltinESMExports();
+ try {
+  const base={repo,files:{'one.test.mjs':digest(source)},profile:'node-tests-v1'};
+  const initial=await validateIsolated(base);assert.equal(initial.execution_started,false);
+  pid=99999999;const later=await validateIsolated(base);assert.equal(later.reason_code,'host_execution_unavailable');assert.equal(later.execution_started,true);
+ }finally{cp.default.spawn=original;syncBuiltinESMExports();}
+}));
+
+test('SIMULATED architecture console profile preserves run argv and all frozen architectural projects',()=>fixture(async repo=>fixture(async sdk=>{
+ const cp=await import('node:child_process');const {syncBuiltinESMExports}=await import('node:module');const {EventEmitter}=await import('node:events');const {PassThrough}=await import('node:stream');
+ await writeFile(join(sdk,process.platform==='win32'?'dotnet.exe':'dotnet'),'fixture',{mode:0o700});
+ const files={};const project='<Project Sdk="Microsoft.NET.Sdk" />';
+ for(const name of ['Architecture.One','Arquitetura.Two']){
+  const path=`tests/${name}/${name}.csproj`;
+  await mkdir(join(repo,'tests',name),{recursive:true});await writeFile(join(repo,path),project);files[path]=digest(project);
+ }
+ const original=cp.default.spawn,priorRoot=process.env.DOTNET_ROOT;process.env.DOTNET_ROOT=sdk;const calls=[];
+ let failFirst=false;
+ cp.default.spawn=(command,args)=>{
+  calls.push(args);const c=new EventEmitter();c.pid=99999999;c.stdout=new PassThrough();c.stderr=new PassThrough();
+  queueMicrotask(()=>{if(args[0]==='run')c.stdout.emit('data',Buffer.from('PASS: synthetic architecture oracle'));
+   c.emit('close',failFirst&&args[0]==='run'&&args[2].includes('Architecture.One')?1:0);});return c;
+ };syncBuiltinESMExports();
+ try {
+  const base={repo,profile:'dotnet-offline-v1',files,oracles:{root:repo,files},requestedTests:Object.keys(files)};
+  const result=await actualValidateIsolated(base);
+  assert.equal(result.status,'passed');assert.equal(calls.length,6);
+  assert.deepEqual(calls.filter(args=>args[0]==='build'),Object.keys(files).map(p=>['build',p,'--no-restore','--disable-build-servers','-p:UseSharedCompilation=false']));
+  assert.deepEqual(calls.filter(args=>args[0]==='run'),Object.keys(files).map(p=>['run','--project',p,'--no-build','--no-restore','--disable-build-servers','--property','UseSharedCompilation=false']));
+  assert.deepEqual(result.test_files,Object.keys(files).map(path=>({path,sha256:files[path]})));
+  failFirst=true;const failed=await actualValidateIsolated(base);assert.equal(failed.status,'failed');assert.deepEqual(failed.test_files,[]);assert.equal(calls.length,9);
+ }finally{cp.default.spawn=original;syncBuiltinESMExports();if(priorRoot===undefined)delete process.env.DOTNET_ROOT;else process.env.DOTNET_ROOT=priorRoot;}
+})));
+
+test('dotnet validation blocks NuGet SDK, SDK imports and global SDK map before launching MSBuild',()=>fixture(async repo=>{
+ const path='tests/unit/Domain.Tests/Domain.Tests.csproj';
+ const local='<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="MSTest.TestAdapter" Version="3.6.4"/></ItemGroup></Project>';
+ await mkdir(join(repo,'tests/unit/Domain.Tests'),{recursive:true});
+ const cases=[
+  [path,local.replace('Microsoft.NET.Sdk','MSTest.Sdk/3.6.4')],
+  [path,local.replace('Microsoft.NET.Sdk','Custom.Sdk')],
+  ['Directory.Build.props','<Project><Import Project="Sdk.props" Sdk="Custom.Sdk" Version="1.0.0"/></Project>'],
+  ['Directory.Build.targets','<Project><Sdk Name="Microsoft.NET.Sdk" Version="8.0.0"/></Project>'],
+  ['global.json','{"msbuild-sdks":{"Custom.Sdk":"1.0.0"}}']
+ ];
+ for(const [input,bytes] of cases){
+  await writeFile(join(repo,path),local);await writeFile(join(repo,input),bytes);
+  const files={[path]:digest(local),[input]:digest(bytes)};
+  const result=await actualValidateIsolated({repo,profile:'dotnet-mstest-offline-v1',files,oracles:{root:repo,files:{[path]:files[path]}},requestedTests:[path]});
+  assert.equal(result.reason_code,'dotnet_sdk_declaration_unsupported');
+  assert.equal(result.execution_started,false);
+ }
+}));
+
+test('Windows .NET validation environment supplies disposable machine config roots without inheriting host configuration',()=>fixture(async staging=>{
+ const {validationEnvironment}=await import('../scripts/lib/isolated-validation.mjs');
+ const {stat,readdir}=await import('node:fs/promises');
+ const dotnetRoot=join(staging,'sdk'),systemRoot='C:\\Windows';
+ const env=await validationEnvironment({staging,dotnetRoot,systemRoot,hostPlatform:'win32'});
+ for(const [key,subdir] of Object.entries({PROGRAMFILES:'program-files','PROGRAMFILES(X86)':'program-files-x86',PROGRAMDATA:'program-data',ALLUSERSPROFILE:'program-data'})){
+  assert.equal(env[key],join(staging,subdir));assert.ok((await stat(env[key])).isDirectory());assert.deepEqual(await readdir(env[key]),[]);
+ }
+ assert.equal(env.DOTNET_ROOT,dotnetRoot);assert.equal(env.NUGET_PACKAGES,join(staging,'nuget'));
+ const linux=await validationEnvironment({staging,dotnetRoot,systemRoot,hostPlatform:'linux'});
+ assert.equal(linux.PROGRAMFILES,undefined);assert.equal(linux['PROGRAMFILES(X86)'],undefined);
+ const node=await validationEnvironment({staging,systemRoot,hostPlatform:'win32'});
+ assert.equal(node.PROGRAMFILES,undefined);
+}));
+
+test('staging cleanup is bounded and an unreleased Windows lock suppresses a passing result',()=>fixture(async repo=>{
+ const {cleanupValidationStaging}=await import('../scripts/lib/isolated-validation.mjs');
+ let calls=0;
+ const ok=await cleanupValidationStaging(repo,{remove:async(_path,options)=>{calls++;assert.equal(options.maxRetries,3);assert.equal(options.retryDelay,100);}});
+ assert.equal(ok,true);assert.equal(calls,1);
+ const fs=await import('node:fs/promises');const cp=await import('node:child_process');const {syncBuiltinESMExports}=await import('node:module');const {EventEmitter}=await import('node:events');const {PassThrough}=await import('node:stream');
+ const originalRm=fs.default.rm,originalSpawn=cp.default.spawn;
+ let stagingPath;
+ fs.default.rm=async(path,options)=>{if(String(path).includes('integratech-validation-')){stagingPath=path;assert.equal(options.maxRetries,3);throw Object.assign(new Error('private Windows file path'),{code:'EPERM'});}return originalRm(path,options);};
+ cp.default.spawn=()=>{const c=new EventEmitter();c.pid=99999999;c.stdout=new PassThrough();c.stderr=new PassThrough();queueMicrotask(()=>{c.stdout.emit('data',Buffer.from(parentTap));c.emit('close',0);});return c;};syncBuiltinESMExports();
+ try{
+  const source="import test from 'node:test';test('one',()=>{});";await writeFile(join(repo,'one.test.mjs'),source);
+  const r=await validateIsolated({repo,profile:'node-tests-v1',files:{'one.test.mjs':digest(source)}});
+  assert.equal(r.status,'blocked');assert.equal(r.reason_code,'cleanup_failed');assert.equal(r.execution_started,true);assert.deepEqual(r.test_files,[]);assert.ok(!JSON.stringify(r).includes('private Windows'));
+ }finally{fs.default.rm=originalRm;cp.default.spawn=originalSpawn;syncBuiltinESMExports();if(stagingPath)await originalRm(stagingPath,{recursive:true,force:true});}
+}));

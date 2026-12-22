@@ -115,13 +115,34 @@ test('host startup denial blocks validation without spending an execution attemp
   const f = fixture();
   try {
     const accepted = candidate(f);
-    const blocked = await engineering.validateCandidate({ ...f, expectedRevision: accepted.revision, validator: async () => ({ status: 'blocked', reason_code: 'host_execution_unavailable' }) });
+    const blocked = await engineering.validateCandidate({ ...f, expectedRevision: accepted.revision, validator: async () => ({ status: 'blocked', reason_code: 'host_execution_unavailable', execution_started: false }) });
     assert.equal(blocked.status, 'validation_blocked');
     assert.equal(blocked.attempts, 0);
     assert.equal(blocked.engineering.validation.reason_code, 'host_execution_unavailable');
   } finally { rmSync(f.repo, { recursive: true, force: true }); }
 });
 
+test('verified pre-execution environment blocker preserves attempts but uncertain startup spends one', async () => {
+  const f=fixture();
+  try {
+    let state=candidate(f);
+    state=await engineering.validateCandidate({...f,expectedRevision:state.revision,validator:async()=>({status:'blocked',reason_code:'dotnet_sdk_unavailable',execution_started:false})});
+    assert.equal(state.attempts,0);
+    assert.equal(state.engineering.validation.execution_started,false);
+    state=await engineering.validateCandidate({...f,expectedRevision:state.revision,validator:async()=>({status:'blocked',reason_code:'host_execution_unavailable',execution_started:true})});
+    assert.equal(state.attempts,1);
+    assert.equal(state.engineering.validation.execution_started,true);
+    state=await engineering.validateCandidate({...f,expectedRevision:state.revision,validator:async()=>({status:'blocked',reason_code:'host_execution_unavailable'})});
+    assert.equal(state.attempts,2);
+  } finally { rmSync(f.repo,{recursive:true,force:true}); }
+});
+test('MSTest profile cannot be registered without explicit SDD test projects and approved feed', () => {
+  const f=fixture();
+  try {
+    writeFileSync(join(f.repo,'src/main.mjs'),'export const value = 2;');
+    assert.throws(()=>engineering.acceptCandidate({...f,profile:'dotnet-mstest-offline-v1'}),/SDD|fonte|feed/);
+  } finally {rmSync(f.repo,{recursive:true,force:true});}
+});
 test('failed test requires a changed candidate; corrections consume a persistent budget', async () => {
   const f = fixture();
   try {
@@ -321,5 +342,38 @@ test('rejected concurrent review waits for its peer and preserves blocked outcom
   await new Promise(resolve=>setImmediate(resolve));
   const earlyFinish=finished;release();
   state=await pending;assert.equal(earlyFinish,false);assert.equal(state.status,'review_blocked');assert.equal(state.engineering.review_attempts.length,2);assert.ok(state.engineering.reviews.some(r=>r.type==='security'));
+ }finally{rmSync(f.repo,{recursive:true,force:true});}
+});
+
+test('resume summary distinguishes environment blocking from candidate correction', async () => {
+ const f=fixture();
+ try{
+  const accepted=candidate(f);
+  const blocked=await engineering.validateCandidate({...f,expectedRevision:accepted.revision,validator:async()=>({status:'blocked',reason_code:'dotnet_sdk_entry_limit',execution_started:false})});
+  const {taskRunSummary}=await import('../scripts/lib/task-run-summary.mjs');
+  const r=taskRunSummary({repo:f.repo,state:blocked});
+  assert.equal(r.validation.execution_started,false);
+  assert.equal(r.candidate_sha256,accepted.engineering.candidate_sha256);
+  assert.equal(r.validation.profile,'node-tests-v1');
+  assert.match(r.next_action,/SDK/);
+  assert.doesNotMatch(r.next_action,/corrija o código/i);
+ }finally{rmSync(f.repo,{recursive:true,force:true});}
+});
+
+test('restore diagnostics preserve bounded package identity without arbitrary provider output',async()=>{
+ const f=fixture();
+ try{
+  const accepted=candidate(f);
+  const blocked=await engineering.validateCandidate({...f,expectedRevision:accepted.revision,validator:async()=>({status:'blocked',reason_code:'dotnet_restore_package_unavailable',execution_started:true,restore_dependencies:[
+   {code:'NU1102',package_id:'Demo.Package',requested_version:'>= 1.2.3',raw:'private output'},
+   {code:'NU1101',package_id:'https://private.example/path',requested_version:'private data'},
+   {code:'UNKNOWN',package_id:'Ignore'}
+  ]})});
+  assert.equal(blocked.attempts,1);
+  assert.deepEqual(blocked.engineering.validation.restore_dependencies,[{code:'NU1102',package_id:'Demo.Package',requested_version:'>= 1.2.3'},{code:'NU1101'}]);
+  const {taskRunSummary}=await import('../scripts/lib/task-run-summary.mjs');
+  const summary=taskRunSummary({repo:f.repo,state:blocked});
+  assert.deepEqual(summary.validation.restore_dependencies,blocked.engineering.validation.restore_dependencies);
+  assert.doesNotMatch(JSON.stringify(summary),/private output|private.example|private data/);
  }finally{rmSync(f.repo,{recursive:true,force:true});}
 });

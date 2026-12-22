@@ -40,3 +40,16 @@ export function changes(before, after) {
   const current = new Map(after.map(item => [item.path, item.sha256]));
   return [...new Set([...previous.keys(), ...current.keys()])].filter(path => previous.get(path) !== current.get(path)).sort();
 }
+
+// Fixed categories only: never expose private file names or content in a status report.
+export function inventoryChangeSummary(before,after){
+ const areas={toolkit:0,planning:0,tests:0,documentation:0,product:0};
+ for(const path of changes(before,after)){
+  if(/(^|\/)\w[\w.-]*\.IA\.Toolkit(\/|$)/i.test(path))areas.toolkit++;
+  else if(/^(references\/|project(?:-link)?\.json$)/i.test(path))areas.planning++;
+  else if(/(^|\/)(tests?|specs?)(\/|$)|\.(?:test|spec)\.[^/]+$/i.test(path))areas.tests++;
+  else if(/^(docs\/|README(?:\.|$))/i.test(path))areas.documentation++;
+  else areas.product++;
+ }
+ return areas;
+}

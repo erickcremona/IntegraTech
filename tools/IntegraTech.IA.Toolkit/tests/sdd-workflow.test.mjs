@@ -10,7 +10,7 @@ import { specialistFiles } from '../scripts/lib/domain-specialist.mjs';
 import { fullContext, preparationFor } from './domain-fixture.mjs';
 import { fingerprint, inventory } from '../scripts/lib/candidate.mjs';
 import { precheck } from '../scripts/lib/governance.mjs';
-import { prepareActionPlan, sddDelegation, assertSDDTask, sddStatus } from '../scripts/lib/sdd-workflow.mjs';
+import { prepareActionPlan, sddDelegation, assertSDDTask, sddStatus, sddResumeDiagnosis } from '../scripts/lib/sdd-workflow.mjs';
 import { completeSDDTask } from '../scripts/lib/sdd-completion.mjs';
 import { startTask, advanceTask } from '../scripts/lib/task-loop.mjs';
 import { acceptCandidate, validateCandidate, reviewCandidate, engineeringStatus } from '../scripts/lib/engineering-loop.mjs';
@@ -286,6 +286,25 @@ for (const external of [false,true]) for (const attestTests of [false, true]) te
   assert.deepEqual(status.phases, [{ id: 'register', completed: true }, { id: 'list', completed: false }]);
   const nextDelegation = sddDelegation({ repo: f.repo, id: 'list-task' });
   assert.doesNotThrow(() => assertSDDTask({ repo: f.repo, delegation: nextDelegation, phase: 'business' }));
+  if(!external){
+    const before=readFileSync(f.disk(completed.receipt));
+    const local=sddResumeDiagnosis({repo:f.repo});
+    assert.equal(local.status,'matches_checkpoint');
+    assert.equal(local.checkpoints_verified,1);
+    f.save('tools/Example.IA.Toolkit/scripts/private-secret-name.mjs','// unrelated toolkit change');
+    const divergent=sddResumeDiagnosis({repo:f.repo});
+    assert.equal(divergent.status,'reconciliation_required');
+    assert.equal(divergent.areas.toolkit,1);
+    assert.notEqual(divergent.current_sha256,divergent.reference_sha256);
+    assert.ok(!JSON.stringify(divergent).includes('private-secret-name'));
+    assert.throws(()=>sddStatus(f),/checkpoint SDD histórico/);
+    const {productStatus}=await import('../scripts/lib/product-status.mjs');
+    const report=await productStatus({repo:f.repo});
+    assert.equal(report.resume.status,'reconciliation_required');
+    assert.ok(report.blockers.some(item=>item.id==='candidate_divergence'));
+    assert.deepEqual(readFileSync(f.disk(completed.receipt)),before);
+    rmSync(f.disk('tools/Example.IA.Toolkit'),{recursive:true});
+  }
   // Historical evidence cannot validate new bytes before an authorized task starts.
   for (const path of ['src/request.mjs', 'src/request.test.mjs']) {
     const bytes = readFileSync(f.disk(path), 'utf8');
@@ -568,4 +587,43 @@ test('SDD preflight also checks the current specialist consultation and requires
   assert.match(invalid.reason, /cada fase funcional/i);
   assert.equal((await main(['sdd-plan-check', '--repo', f.repo])).status, 'blocked');
   assert.equal((await main(['sdd-plan-check', '--repo', f.repo, '--plan-file', '../outside.json'])).status, 'blocked');
+});
+
+test('fonte .NET aprovada permanece vinculada à delegação SDD e não aceita substituição posterior',t=>{
+ const f=fixture(t);const sha='a'.repeat(64);
+ const plan={...f.plan,phases:f.plan.phases.map((phase,index)=>index?phase:{...phase,tasks:phase.tasks.map(task=>({...task,dotnet_package_source_sha256:sha}))})};
+ const planHash=f.save(f.state.plan_path,plan);
+ f.save(f.state.approval_path,{...f.approval,plan_sha256:planHash});
+ prepareActionPlan(f);
+ const delegation=sddDelegation({repo:f.repo,id:'register-task'});
+ assert.equal(delegation.sdd.dotnet_package_source_sha256,sha);
+ const changed={...delegation,sdd:{...delegation.sdd,dotnet_package_source_sha256:'b'.repeat(64)}};
+ assert.throws(()=>assertSDDTask({repo:f.repo,delegation:changed,phase:'business'}),/delegação diverge/);
+});
+
+test('MSTest SDD validation carries approved package hash and requires candidate-bound nonzero counts',async t=>{
+ const f=fixture(t),sha='a'.repeat(64),path='tests/Nested/Demo.Tests.csproj';
+ const testHash=f.save(path,'<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="MSTest.TestFramework" Version="3.6.4"/></ItemGroup></Project>');
+ const plan=structuredClone(f.plan),task=plan.phases[0].tasks[0];
+ Object.assign(task,{read_files:['src','tests'],test_paths:[path],validation_commands:['dotnet test '+path],dotnet_package_source_sha256:sha});
+ const planHash=f.save(f.state.plan_path,plan);
+ f.save(f.state.approval_path,{...f.approval,plan_sha256:planHash});
+ prepareActionPlan(f);
+ const delegation=sddDelegation({repo:f.repo,id:task.id});
+ let state=startTask({repo:f.repo,delegation,phase:'business',provider:'codex'});
+ for(let i=0;i<2;i++)state=advanceTask({repo:f.repo,id:state.id,expectedRevision:state.revision,event:{type:'gate_checked'}});
+ f.save('src/request.mjs','export const value = 2;\n');
+ state=acceptCandidate({repo:f.repo,id:state.id,expectedRevision:state.revision,profile:'dotnet-mstest-offline-v1'});
+ const result=(test_count)=>async options=>{
+  assert.deepEqual(options.dotnetPackageSource,{path:join(f.repo,'qa-artifacts','dotnet-packages',sha),sha256:sha});
+  assert.deepEqual(options.requestedTests,[path]);assert.equal(options.files[path],testHash);
+  return {status:'passed',execution_mode:'host_controlled',isolation:'unverified',execution_started:true,
+   checks:['inventory','frozen_oracles','host_controls','dotnet-mstest-offline-v1'].map(id=>({id,code:0})),
+   environment:{platform:'synthetic-test',runtime:'synthetic-dotnet'},test_files:[{path,sha256:testHash,test_count}]};
+ };
+ state=await validateCandidate({repo:f.repo,id:state.id,expectedRevision:state.revision,validator:result(0)});
+ assert.equal(state.status,'validation_blocked');assert.equal(state.attempts,1);
+ state=await validateCandidate({repo:f.repo,id:state.id,expectedRevision:state.revision,validator:result(2)});
+ assert.equal(state.status,'review_pending');assert.equal(state.engineering.validation.test_files[0].test_count,2);
+ assert.equal(engineeringStatus({repo:f.repo,id:state.id}).delivery_valid,false);
 });

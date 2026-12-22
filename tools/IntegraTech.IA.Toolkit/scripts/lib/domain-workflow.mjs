@@ -12,38 +12,60 @@ import { digest, contextHash, inspectPreparation, specialistFiles, meaningful } 
 import { verifyResearch, inspectReceipts } from './domain-research.mjs';
 import { selectedProviders } from './provider-selection.mjs';
 
+const failure = (reason_code, message) => Object.assign(new Error(message), {reason_code});
 export function readDocument(repo, path) {
-  const full = contained(repo, path);
-  if (!lstatSync(full).isFile() || lstatSync(full).size > 128 * 1024) throw new Error('Documento inválido ou acima do limite.');
-  return JSON.parse(readFileSync(full, 'utf8'));
+  try {
+    const full = contained(repo, path);
+    const info = lstatSync(full);
+    if (!info.isFile() || info.size > 128 * 1024) throw failure('document_invalid','Documento inválido ou acima do limite.');
+    const bytes = readFileSync(full);
+    if (bytes.length > 128 * 1024) throw failure('document_invalid','Documento inválido ou acima do limite.');
+    return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+  } catch(error) {
+    if(error.reason_code) throw error;
+    if(error.code==='ENOENT') throw failure('document_missing','Documento obrigatório ausente; confira o caminho e a preparação.');
+    throw failure('document_invalid','Documento inválido ou inacessível; confira o caminho, formato JSON UTF-8 e permissões.');
+  }
 }
 export function inspectSpecialist(repo) {
   const state = readDocument(repo, 'references/project-state.json');
-  if (!state.specialist_path) throw new Error('Especialista ausente; complete contexto e pesquisa com specialist-prepare.');
+  if (!state.specialist_path) throw failure('specialist_missing','Especialista ausente; complete contexto e pesquisa com specialist-prepare.');
   const meta = readDocument(repo, state.specialist_path);
   const context = readDocument(repo, state.context_path);
   const preparation = readDocument(repo, meta.preparation_path);
-  const checked = inspectPreparation({ context, preparation }); inspectReceipts(preparation);
+  let checked;
+  try { checked = inspectPreparation({ context, preparation }); inspectReceipts(preparation); }
+  catch { throw failure('specialist_preparation_invalid','Pesquisa ou preparação inválida; confira contexto, fontes e recibos.'); }
   const identity = readDocument(repo, 'project.json');
-  const expected = specialistFiles({ name: identity.name, provider: identity.provider, context, preparation });
+  let expected;
+  try { expected = specialistFiles({ name: identity.name, provider: identity.provider, context, preparation }); }
+  catch { throw failure('specialist_preparation_invalid','Pesquisa, contexto ou configuração do especialista inválidos.'); }
   const expectedMeta = JSON.parse(expected.get('references/domain-specialist.json'));
-  if (meta.context_sha256 !== checked.context_sha256 || meta.preparation_sha256 !== checked.preparation_sha256 || JSON.stringify(meta) !== JSON.stringify(expectedMeta)) throw new Error('Especialista diverge do contexto, pesquisa ou configuração atual.');
-  for (const path of [meta.skill_path, ...meta.adapter_paths]) if (digest(readFileSync(contained(repo, path))) !== meta.skill_sha256) throw new Error('Skill/adaptador alterado ou divergente.');
+  if (meta.context_sha256 !== checked.context_sha256 || meta.preparation_sha256 !== checked.preparation_sha256 || JSON.stringify(meta) !== JSON.stringify(expectedMeta)) throw failure('specialist_binding_mismatch','Especialista diverge do contexto, pesquisa ou configuração atual.');
+  try {
+    for (const path of [meta.skill_path, ...meta.adapter_paths]) if (digest(readFileSync(contained(repo, path))) !== meta.skill_sha256) throw new Error();
+  } catch { throw failure('specialist_skill_mismatch','Skill/adaptador ausente, alterado ou divergente.'); }
   return meta;
 }
 export function inspectConsultation(repo, record) {
-  validateContract('domain-consultation', record); meaningful(record); assertSanitized(JSON.stringify(record));
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(record.feature_id)) throw new Error('Identificador de funcionalidade inválido.');
+  try { validateContract('domain-consultation', record); meaningful(record); assertSanitized(JSON.stringify(record)); }
+  catch { throw failure('consultation_contract_invalid','Consulta inválida; confira o contrato domain-consultation e a sanitização.'); }
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(record.feature_id)) throw failure('consultation_id_invalid','Identificador de funcionalidade inválido.');
   const meta = inspectSpecialist(repo);
-  for (const field of ['context_sha256', 'preparation_sha256', 'skill_sha256']) if (record[field] !== meta[field]) throw new Error('Consulta diverge do especialista/contexto atual.');
+  for (const field of ['context_sha256', 'preparation_sha256', 'skill_sha256']) if (record[field] !== meta[field]) throw failure('consultation_binding_mismatch','Consulta diverge do especialista/contexto atual.');
   return { status: 'ready', feature_id: record.feature_id };
 }
 export function recordConsultation({ repo, record }) {
   const checked = inspectConsultation(repo, record);
   const path = `references/domain-consultations/${record.feature_id}.json`;
   const full = contained(repo, path);
-  if (existsSync(full)) throw new Error('Registro de consulta já existe; revise e use uma nova versão do identificador de desenho.');
-  mkdirSync(dirname(full), { recursive: true }); atomicFileWrite(full, JSON.stringify(record, null, 2) + '\n', { exclusive: true });
+  if (existsSync(full)) throw failure('consultation_already_exists','Registro de consulta já existe; revise e use uma nova versão do identificador de desenho.');
+  mkdirSync(dirname(full), { recursive: true });
+  try { atomicFileWrite(full, JSON.stringify(record, null, 2) + '\n', { exclusive: true }); }
+  catch(error) {
+    if(error.code==='EEXIST') throw failure('consultation_already_exists','Registro de consulta já existe; preserve o anterior.');
+    throw error;
+  }
   return { ...checked, path };
 }
 export async function prepareSpecialist({ repo, preparation, request }) {

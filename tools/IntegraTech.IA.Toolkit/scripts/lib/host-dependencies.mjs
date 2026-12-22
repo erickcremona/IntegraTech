@@ -99,7 +99,7 @@ function checkProvider(provider, providerDir, runner) {
       id: provider, status: missing ? 'optional_missing' : status, cli_probe: cliProbe, required: false,
       capability: 'dispatcher de revisão independente',
       ...(missing ? { install: installation(provider) } : {}),
-      reason: missing ? `CLI ${command} não encontrado; a sessão nativa continua disponível, mas o dispatcher deste provedor não poderá executar revisões.` : `Diagnóstico de ajuda do CLI ${command} não concluído (${cliProbe}); a sessão nativa não foi avaliada.`
+      reason: missing ? `CLI ${command} não encontrado; a sessão nativa não foi testada, mas o dispatcher deste provedor não poderá executar revisões.` : `Diagnóstico de ajuda do CLI ${command} não concluído (${cliProbe}); a sessão nativa não foi avaliada.`
     };
   }
   const missingFlags = profile.required_flags.filter(flag => !result.stdout.includes(flag));
@@ -166,7 +166,7 @@ export function inspectHostDependencies({ repo, provider, runner = run, provider
     unverified_required: requiredUnverified,
     installation_requests: installableMissing.map(item => ({ dependency: item.id, required: item.required, ...(item.capability ? { capability: item.capability } : {}), reason: item.reason ?? item.purpose ?? item.status, ...item.install })),
     authentication: 'not_checked',
-    limitations: ['Autenticação e sessão interativa dos provedores não são verificadas automaticamente.', 'Ferramentas de produto são verificadas após plano e decisão tecnológica aprovados, conforme a stack escolhida.']
+    limitations: ['Ready confirma apenas os pré-requisitos sondados; não confirma CUA, interface WPF, restore, rede ou isolamento.', 'Autenticação e sessão interativa dos provedores não são verificadas automaticamente.', 'Ferramentas de produto são verificadas após plano e decisão tecnológica aprovados, conforme a stack escolhida.']
   };
 }
 
@@ -193,17 +193,39 @@ export function inspectValidationHost({ repo, provider, runner = run, dependenci
     try { accessSync(path, platform === 'win32' ? constants.F_OK : constants.X_OK); return true; }
     catch { return false; }
   });
-  const dotnetProbe = dotnet && runner(dotnet, ['--version']);
+  const dotnetCommand=dotnet??dotnetFile;
+  const sdkResult=runner(dotnetCommand,['--version']);
+  const sdkVersion=sdkResult.available&&sdkResult.stdout.trim().match(/^\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/)?.[0];
+  const sdkStatus=sdkVersion?'probe_passed':sdkResult.available||sdkResult.error==='ENOENT'?'unverified':'blocked';
+  const runtimeResult=sdkResult.available?runner(dotnetCommand,['--list-runtimes']):null;
+  const runtimes=runtimeResult?.available?runtimeResult.stdout.split(/\r?\n/).flatMap(line=>{
+    const match=line.match(/^([\w.]+) (\d+\.\d+\.\d+(?:[-+][\w.+-]+)?) \[/);
+    return match?[{id:match[1],version:match[2]}]:[];
+  }):[];
+  const dotnetDiagnostics={status: sdkStatus,
+      reason_code: sdkStatus==='probe_passed'?null:sdkStatus==='unverified'?'dotnet_sdk_not_observed':'host_execution_unavailable',
+      sdk_probe: {status:sdkStatus,...(sdkVersion?{version:sdkVersion}:{})},
+      runtime_probe: {status:!runtimeResult?'not_checked':!runtimeResult.available?'blocked':runtimes.length?'probe_passed':'unverified',runtimes},
+      restore:'not_checked', network:'not_checked'
+  };
   const profiles = [
     { id: 'node-tests-v1', status: nodeStatus, reason_code: node.available ? null : 'host_execution_unavailable' },
-    { id: 'dotnet-offline-v1', status: !dotnet ? 'unverified' : dotnetProbe.available ? 'probe_passed' : 'blocked',
-      reason_code: !dotnet ? 'dotnet_sdk_not_observed' : dotnetProbe.available ? null : 'host_execution_unavailable' }
+    { id: 'dotnet-offline-v1', ...dotnetDiagnostics,
+      next_action:'No executor final, confirme o SDK exigido pelo projeto. Planeje o restore real com os feeds e o perfil aprovados; a sondagem local não confirma cache, credenciais nem acesso à rede.'
+    },
+    {id:'dotnet-mstest-offline-v1',...dotnetDiagnostics,package_source:{status:'not_checked'},
+      next_action:'Confira o feed autorizado com dotnet-source-check e vincule sua identificação ao plano. Valide restore e testes reais no executor final; a sondagem não confirma o feed nem o resultado dos testes.'
+    }
   ].map(profile => ({ ...profile, execution_mode: 'host_controlled', isolation: 'unverified' }));
   const reviewers = dependencies({ repo, provider }).providers.map(({ id, status, cli_probe }) => ({ id, cli_status: status, cli_probe, review_execution: 'unverified' }));
   return {
     schema_version: 1,
     host: { platform, os_release: release(), architecture: process.arch, node_version: process.versions.node },
     profiles,
+    native_session: {
+      status:'not_checked',cua:'not_checked',desktop_wpf:'not_checked',
+      next_action:'Confirme uma vez no canal nativo com uma ação visual inofensiva. Se a sessão não responder, registre a mensagem e o ambiente; só repita após reconectar ou mudar de executor. Sem alternativa compatível, peça validação humana com evidência e mantenha o gate até a confirmação exigida.'
+    },
     reviewers,
     psec: { status: 'unsupported', reason_code: 'psec_backend_unavailable',
       caller_token: 'not_probed', required_apis: 'not_probed', elevation: 'not_probed', disk_quota: 'not_enforced' },
