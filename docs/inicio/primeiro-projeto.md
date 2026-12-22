@@ -24,7 +24,7 @@ O agente esclarece o contexto, pesquisa fontes, recomenda a tecnologia e arquite
 
 > Implemente a próxima tarefa liberada do plano aprovado, execute as validações e as revisões aplicáveis e informe o que passou, o que ficou bloqueado e qual é o próximo passo.
 
-O agente trabalha na sessão nativa, registra o candidato, vincula evidências à versão avaliada e só fecha a tarefa se os gates aplicáveis passarem. Não confunda teste local com entrega aprovada, nem entrega técnica com liberação de produção.
+O agente trabalha na sessão nativa, consulta `product-status`, registra o candidato, vincula evidências à versão avaliada e só fecha a tarefa se os gates aplicáveis passarem. Não confunda teste local com entrega aprovada, nem entrega técnica com liberação de produção.
 
 Para continuar amanhã ou com outro provedor, peça:
 
@@ -33,6 +33,26 @@ Para continuar amanhã ou com outro provedor, peça:
 **Resultado:** fase e task identificadas, checkpoint quando realmente concluída, próximo passo definido, sem reiniciar o onboarding.
 
 [Loop e validação](loop-engenharia.md) · [Retomada](../../references/README.md) · [Publicação e prontidão](publicacao.md).
+
+## 4. Chegue à publicação e operação
+
+Quando houver contexto suficiente, antes de aprovar o plano, peça:
+
+> Além de desenvolver, quero entender como vou usar e distribuir o produto. Recomende o caminho mais simples, o que preciso ter, quanto pode custar e o que consigo testar antes de liberar para os usuários finais.
+
+O CTO e o agente de publicação analisam o formato do produto e a estratégia de entrega. Um desktop local não exige necessariamente servidor; uma aplicação web pode precisar de hospedagem, e um app mobile pode exigir requisitos da loja. O agente prepara uma proposta e explica as alternativas. Não contrate recursos nem forneça senhas no chat. [Planejamento de entrega](planejamento-entrega.md).
+
+Depois de as tarefas estarem concluídas e as evidências válidas, peça:
+
+> Prepare a versão de teste, mostre o que já foi comprovado e o que falta. Depois de validar comigo, prepare a publicação do mesmo artefato no destino escolhido e um plano de atualização e recuperação.
+
+Há três momentos distintos: **versão pronta para testar**, **versão homologada** (funcionou no ambiente de teste identificado) e **produção observada** (publicada e verificada no destino). Uma cópia do arquivo não prova que uma aplicação funcionou. O agente orienta e executa apenas ações autorizadas e suportadas, registra provas da versão e não reutiliza automaticamente o aceite de homologação para produção. Se o destino exigir uma ação sua, explica em passos curtos o que fazer e por quê.
+
+Para acompanhar a jornada toda em qualquer momento:
+
+> Onde paramos? Qual é o próximo passo, o que falta e o que depende de mim? Não repita trabalho já validado.
+
+[Da solução à distribuição](publicacao.md) · [Capacidades e limites](confiabilidade.md).
 
 ## Referência técnica para quem opera a CLI
 
@@ -46,6 +66,9 @@ O agente pode chamar os comandos abaixo em sua sessão. São referências, não 
 | Contexto em descoberta | `npm run toolkit -- precheck --phase discovery` |
 | Plano candidato, antes do aceite | `npm run toolkit -- sdd-plan-check --plan-file PATH` |
 | Após o aceite de negócio | `npm run toolkit -- sdd-plan --dry-run` |
+| Consultar próxima ação da jornada | `npm run toolkit -- product-status` |
 | Consultar próxima tarefa e checkpoints | `npm run toolkit -- sdd-status` |
+| Antecipar entrega (quando a estratégia estiver em preparação) | `npm run toolkit -- release-preflight` |
+| Consultar uma versão e seu ambiente | `npm run toolkit -- product-status --id ID --stage staging` |
 
 O preflight e os testes não autenticam aprovações nem validam automaticamente uma sessão de IA ou seu isolamento. Consulte [capacidades e confiabilidade](confiabilidade.md#matriz-de-capacidades). Use o [guia SDD](sdd.md) para materializar e executar o plano aprovado; planos v1 são legados e exigem migração explícita.

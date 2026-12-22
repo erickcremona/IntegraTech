@@ -14,14 +14,18 @@ import { completeSDDTask } from '../../../tools/IntegraTech.IA.Toolkit/scripts/l
 import { startTask, advanceTask } from '../../../tools/IntegraTech.IA.Toolkit/scripts/lib/task-loop.mjs';
 import { acceptCandidate, validateCandidate, reviewCandidate, engineeringStatus } from '../../../tools/IntegraTech.IA.Toolkit/scripts/lib/engineering-loop.mjs';
 
+import { demonstrateIntent, demonstrateEarlyPlanning, demonstrateRelease } from './jornada-release.mjs';
+
 const source = 'src/atendimento.mjs';
 const tests = 'src/atendimento.test.mjs';
 const validationCommand = `node --test ${tests}`;
 const readExample = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 
-test('Atendimento: plano, candidato real, testes, checkpoint sintético e retomada sem repetição', async t => {
-  const repo = mkdtempSync(join(tmpdir(), 'integratech-demo-atendimento-'));
-  t.after(() => rmSync(repo, { recursive: true, force: true }));
+test('Atendimento: plano, candidato real, testes, checkpoint sintético, retomada e distribuição local por estágio', async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'integratech-demo-atendimento-'));
+  t.after(() => rmSync(workspace, { recursive: true, force: true }));
+  const repo = join(workspace, 'projeto-fixture-pos-adocao');
+  mkdirSync(repo);
   const save = (path, value) => {
     const bytes = typeof value === 'string' ? value : JSON.stringify(value);
     mkdirSync(dirname(join(repo, path)), { recursive: true });
@@ -38,6 +42,8 @@ test('Atendimento: plano, candidato real, testes, checkpoint sintético e retoma
     constraints: ['Recorte didático sem interface, serviços ou persistência'],
     known_rules: ['Assunto e responsável obrigatórios; consulta não altera registros']
   });
+  await demonstrateIntent(workspace, context);
+  // Simula o estado materializado após uma adoção autorizada para o ensaio.
   const state = {
     execution_workflow: 'sdd-v2', scope_status: 'defined', plan_gate: 'approved',
     context_path: 'references/business-context.json',
@@ -47,6 +53,7 @@ test('Atendimento: plano, candidato real, testes, checkpoint sintético e retoma
   };
   const contextHash = save(state.context_path, context);
   save('project.json', { name: 'Atendimento', provider: 'both', presentation: 'worker', is_model: false });
+  demonstrateEarlyPlanning(repo, save);
   // Reutiliza a preparação sintética da suíte; não realiza consulta externa.
   const files = specialistFiles({ name: 'Atendimento', provider: 'both', context, preparation: preparationFor(context) });
   for (const [path, bytes] of files) save(path, bytes);
@@ -152,4 +159,5 @@ test('Atendimento: plano, candidato real, testes, checkpoint sintético e retoma
   assert.deepEqual(sddStatus({ repo }).ready, []);
   assert.equal(completeSDDTask({ repo, id: taskId, runId: id }).status, 'unchanged');
   assert.equal(readFileSync(join(repo, checkpoint.receipt), 'utf8'), before);
+  await demonstrateRelease({ repo, workspace, runId: id, sourcePath: source, save });
 });

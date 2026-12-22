@@ -4,7 +4,9 @@ import {assessArchitecture,inspectArchitectureDecision,architectureDigest} from 
 import {architectureSourceSnapshot,architectureRead} from './lib/architecture-inspection.mjs';
 import {reviewArchitecture,completeArchitecture} from './lib/architecture-workflow.mjs';
 import {routeRequest} from './lib/request-routing.mjs';
-import {initializeRelease,checkRelease,deployRelease} from './lib/release-workflow.mjs';
+import {initializeRelease,checkRelease,deployRelease,recordReleaseValidation} from './lib/release-workflow.mjs';
+import {productStatus} from './lib/product-status.mjs';
+import {releasePreflight} from './lib/release-preflight.mjs';
 import {attachProject,attachedProject,listAttachedProjects} from './lib/project-attachment.mjs';
 import { initializeDesign,inspectDesign,designHash } from './lib/interface-design.mjs';
 import {prepareActionPlan,sddDelegation,sddStatus} from './lib/sdd-workflow.mjs';
@@ -53,9 +55,12 @@ const help = `IntegraTech Toolkit — Node.js >=22
   architecture-status [--repo PATH] [--project ID]
   architecture-baseline [--repo PATH] [--project ID]
   architecture-complete [--repo PATH] [--project ID]
+  product-status [--id RELEASE_ID] [--stage staging|production] [--provider codex|claude|cursor|both|all] [--repo PATH] [--project ID]
+  release-preflight [--plan-file PATH] [--repo PATH] [--project ID]
   release-init --id ID [--repo PATH] [--project ID]
   release-check --id ID [--stage staging|production] [--repo PATH] [--project ID]
   release-deploy --id ID --approval-file PATH [--stage staging|production] [--dry-run] [--repo PATH] [--project ID]
+  release-validate --id ID --evidence-file PATH [--stage staging|production] [--repo PATH] [--project ID]
   attach-project --id ID [--source PATH] [--name NOME] [--context-file PATH] [--provider codex|claude|cursor|both|all] [--dry-run] [--repo TOOLKIT]
   attached-projects [--repo TOOLKIT]
   project-status --project ID [--repo TOOLKIT]
@@ -162,7 +167,8 @@ export async function main(argv, services = {}) {
     'graph-sync': ['repo', 'file', 'dry-run', 'accept-changes'],
     'graph-validate': ['repo', 'file'], 'graph-impact': ['repo', 'file', 'id'],
     'ui-recover': ['repo'], 'ui-design-hash':['repo'],'ui-design-init':['repo'],'ui-design-check':['repo'],'ui-capabilities': [], 'ui-prepare': ['repo','dry-run'], 'ui-status': ['repo'], 'ui-generate': ['repo','dry-run'], 'ui-validate': ['repo','local'],
-    'release-init':['repo','id'],'release-check':['repo','id','stage'],'release-deploy':['repo','id','stage','approval-file','dry-run'],
+    'product-status':['repo','id','stage','provider'],'release-preflight':['repo','plan-file'],
+    'release-init':['repo','id'],'release-check':['repo','id','stage'],'release-deploy':['repo','id','stage','approval-file','dry-run'],'release-validate':['repo','id','stage','evidence-file'],
     'sdd-plan-check':['repo','plan-file'],'sdd-plan':['repo','dry-run'],'sdd-task':['repo','id'],'sdd-status':['repo'],'sdd-complete':['repo','id','run-id'],
     'capability-status':['repo'],'capability-report':['repo','preparation-file'],
     'attach-project':['repo','id','source','name','provider','context-file','dry-run'], 'attached-projects':['repo'], 'project-status':['repo','project'],
@@ -183,7 +189,7 @@ export async function main(argv, services = {}) {
   };
   Object.assign(allowed,{'system-design-assess':['context-file','specification-file'],'architecture-assess':['repo','context-file','requirements-file'],'architecture-check':['repo','context-file','technology-file','decision-file'],'architecture-hash':['decision-file'],'architecture-status':['repo'],'architecture-baseline':['repo'],'architecture-complete':['repo']});
   allowed['create-project'].push('architecture-file');allowed['adopt-project'].push('architecture-file');
-  const projectCommands=['system-design-assess','architecture-status','architecture-baseline','architecture-complete','release-init','release-check','release-deploy','dispatch','precheck','policy-check','loop-start','loop-advance','loop-candidate','loop-validate','loop-review','loop-status','loop-handoff','loop-recover','run-state','close-interrupted-run','specialist-prepare','specialist-status','consultation-record','consultation-check','coherence-snapshot','coherence-run','coherence-check','coherence-status','sdd-plan-check','sdd-plan','sdd-task','sdd-complete','sdd-status','capability-status','capability-report','graph-sync','graph-validate','graph-impact','ui-design-hash','ui-design-init','ui-design-check','ui-prepare','ui-recover','ui-status','ui-generate','ui-validate','technology-check'];
+  const projectCommands=['system-design-assess','architecture-status','architecture-baseline','architecture-complete','product-status','release-preflight','release-init','release-check','release-deploy','release-validate','dispatch','precheck','policy-check','loop-start','loop-advance','loop-candidate','loop-validate','loop-review','loop-status','loop-handoff','loop-recover','run-state','close-interrupted-run','specialist-prepare','specialist-status','consultation-record','consultation-check','coherence-snapshot','coherence-run','coherence-check','coherence-status','sdd-plan-check','sdd-plan','sdd-task','sdd-complete','sdd-status','capability-status','capability-report','graph-sync','graph-validate','graph-impact','ui-design-hash','ui-design-init','ui-design-check','ui-prepare','ui-recover','ui-status','ui-generate','ui-validate','technology-check'];
   for(const name of projectCommands)allowed[name].push('project');
   if (!Object.hasOwn(allowed, command) || Object.keys(options).some(key => !allowed[command].includes(key))) throw new Error('comando/opção desconhecido');
   const read = path => JSON.parse(readFileSync(resolve(path), 'utf8'));
@@ -246,6 +252,9 @@ export async function main(argv, services = {}) {
     case 'capability-status': return capabilityRecommendationsStatus({repo:resolve(options.repo??repoRoot)});
     case 'capability-report': return await refreshCapabilityRecommendations({repo:resolve(options.repo??repoRoot),preparation:readDecision(options['preparation-file'])});
     case 'sdd-complete': return completeSDDTask({repo:resolve(options.repo??repoRoot),id:options.id,runId:options['run-id']});
+    case 'product-status': return {...await productStatus({repo:resolve(options.repo??repoRoot),releaseId:options.id,stage:options.stage,provider:options.provider}),...(selection?{project_id:selection.id}:{})};
+    case 'release-preflight': return {...releasePreflight({repo:resolve(options.repo??repoRoot),planFile:options['plan-file']}),...(selection?{project_id:selection.id}:{})};
+    case 'release-validate': return recordReleaseValidation({repo:resolve(options.repo??repoRoot),id:options.id,stage:options.stage,evidenceFile:options['evidence-file']});
     case 'release-init':return initializeRelease({repo:resolve(options.repo??repoRoot),id:options.id});
     case 'release-check':return checkRelease({repo:resolve(options.repo??repoRoot),id:options.id,stage:options.stage});
     case 'release-deploy':return deployRelease({repo:resolve(options.repo??repoRoot),id:options.id,stage:options.stage,approvalFile:options['approval-file'],dryRun:options['dry-run']??false});
