@@ -395,7 +395,7 @@ test('frozen oracle cannot persistently replace a later failing oracle in the st
  const files={'a.test.mjs':digest(attacker),'z.test.mjs':digest(bad)};
  await writeFile(join(repo,'a.test.mjs'),attacker);await writeFile(join(repo,'z.test.mjs'),bad);
  const result=await actualValidateIsolated({repo,profile:'node-tests-v1',files,oracles:{root:repo,files}});
- assert.equal(result.reason_code,'staged_inventory_changed');assert.equal(result.execution_started,true);assert.deepEqual(result.test_files,[]);
+ assert.equal(result.reason_code,'staged_inventory_changed');assert.equal(result.execution_started,true);assert.deepEqual(result.test_files,[]);assert.equal(result.staged_inventory_diagnostic.stage,'node-test');assert.equal(result.staged_inventory_diagnostic.when,'after');assert.ok(['file_size','file_bytes'].includes(result.staged_inventory_diagnostic.category));assert.equal(result.staged_inventory_diagnostic.entry_id,digest('z.test.mjs').slice(0,16));
 }));
 
 test('validation permits only declared output directories; unexpected staged files block evidence',()=>fixture(async repo=>{
@@ -404,6 +404,6 @@ test('validation permits only declared output directories; unexpected staged fil
   await writeFile(join(repo,'one.test.mjs'),source);const files={'one.test.mjs':digest(source)};
   const result=await actualValidateIsolated({repo,profile:'node-tests-v1',files,oracles:{root:repo,files}});
   assert.equal(result.status,expected);
-  if(expected==='blocked'){assert.equal(result.reason_code,'staged_inventory_changed');assert.deepEqual(result.test_files,[]);}
+  if(expected==='blocked'){assert.equal(result.reason_code,'staged_inventory_changed');assert.deepEqual(result.test_files,[]);assert.equal(result.staged_inventory_diagnostic.category,'unexpected_entry');assert.equal(result.staged_inventory_diagnostic.entry_id,digest('new-config.json').slice(0,16));assert.ok(!JSON.stringify(result).includes('new-config.json'));}
  }
 }));

@@ -314,15 +314,24 @@ async function inventoryBytes(root,entries,deadline) {
 // Recheck durable staging mutations before and after each fixed command. This
 // catches accidental/persistent cross-oracle writes, not hostile code that
 // changes and restores bytes between observations or escapes the host sandbox.
-async function verifyStagedFile(path,expected){
- const handle=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW);
+function stagedFailure(category,relativePath){
+ const error=Error('staged_inventory_changed');
+ error.staged_inventory_diagnostic={category,...(relativePath?{entry_id:createHash('sha256').update(relativePath).digest('hex').slice(0,16)}:{})};
+ return error;
+}
+async function verifyStagedFile(path,expected,relativePath){
+ let handle;
  try{
+  handle=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW);
   const st=await handle.stat();
-  if(!st.isFile()||st.nlink!==1||st.size!==expected.length)throw Error('staged_inventory_changed');
+  if(!st.isFile())throw stagedFailure('file_type',relativePath);
+  if(st.nlink!==1)throw stagedFailure('file_links',relativePath);
+  if(st.size!==expected.length)throw stagedFailure('file_size',relativePath);
   const bytes=Buffer.alloc(expected.length+1);
   const {bytesRead}=await handle.read(bytes,0,bytes.length,0);
-  if(bytesRead!==expected.length||!bytes.subarray(0,bytesRead).equals(expected))throw Error('staged_inventory_changed');
- }finally{await handle.close();}
+  if(bytesRead!==expected.length||!bytes.subarray(0,bytesRead).equals(expected))throw stagedFailure('file_bytes',relativePath);
+ }catch(error){throw error.staged_inventory_diagnostic?error:stagedFailure('file_access',relativePath);}
+ finally{if(handle)await handle.close();}
 }
 async function verifyStagedInputs(cwd,expected,outputPaths,deadline){
  const outputs=new Set(outputPaths.map(path=>path.replaceAll('\\','/'))),parents=new Set(['']);
@@ -331,31 +340,33 @@ async function verifyStagedInputs(cwd,expected,outputPaths,deadline){
   while(parts.length>1){parts.pop();parents.add(parts.join('/'));}
  }
  const observed=new Set(),pending=[''];
+ let activePath;
  try{
   for(const path of [dirname(cwd),cwd]){
-   const st=await lstat(path);if(st.isSymbolicLink()||!st.isDirectory())throw Error('staged_inventory_changed');
+   const st=await lstat(path);if(st.isSymbolicLink()||!st.isDirectory())throw stagedFailure('root_type');
   }
   while(pending.length){
    if(Date.now()>=deadline)throw Error('timeout');
-   const parent=pending.pop(),directory=await opendir(join(cwd,parent));
+   const parent=pending.pop();activePath=parent;const directory=await opendir(join(cwd,parent));
    for await(const entry of directory){
     if(Date.now()>=deadline)throw Error('timeout');
-    const rel=parent?parent+'/'+entry.name:entry.name,full=join(cwd,rel);
-    if(entry.isSymbolicLink())throw Error('staged_inventory_changed');
+    const rel=parent?parent+'/'+entry.name:entry.name,full=join(cwd,rel);activePath=rel;
+    if(entry.isSymbolicLink())throw stagedFailure('entry_link',rel);
     if(outputs.has(rel)){
-     if(!entry.isDirectory())throw Error('staged_inventory_changed');
-     continue; // only the declared output trees may grow/change
+     if(!entry.isDirectory())throw stagedFailure('output_type',rel);
+     continue;
     }
     if(parents.has(rel)){
-     if(!entry.isDirectory())throw Error('staged_inventory_changed');
+     if(!entry.isDirectory())throw stagedFailure('directory_type',rel);
      pending.push(rel);continue;
     }
-    if(!expected.has(rel)||!entry.isFile())throw Error('staged_inventory_changed');
-    await verifyStagedFile(full,expected.get(rel));observed.add(rel);
+    if(!expected.has(rel))throw stagedFailure('unexpected_entry',rel);
+    if(!entry.isFile())throw stagedFailure('file_type',rel);
+    await verifyStagedFile(full,expected.get(rel),rel);observed.add(rel);
    }
   }
-  if(observed.size!==expected.size)throw Error('staged_inventory_changed');
- }catch(error){throw Error(error.message==='timeout'?'timeout':'staged_inventory_changed');}
+  if(observed.size!==expected.size)throw stagedFailure('missing_entry',[...expected.keys()].find(path=>!observed.has(path)));
+ }catch(error){throw error.message==='timeout'||error.staged_inventory_diagnostic?error:stagedFailure('directory_access',activePath);}
 }
 // Constrain environment, not OS access. Windows NuGet computes machine-wide config
 // paths from these variables even with an explicit configfile. Supply fresh empty
@@ -450,21 +461,22 @@ export async function validateIsolated({repo,files,profile,timeoutMs=120000,orac
   if(Date.now()>=deadline) return blocked('timeout');
   const executeStaged=async(executable,args,deadline,oracleTests,options)=>{
    const expected=options.cwd===candidate?merged:originals;
-   const verify=async()=>{
-    await verifyStagedInputs(options.cwd,expected,outputPaths,deadline);
+   const verify=async(when)=>{
+    try{await verifyStagedInputs(options.cwd,expected,outputPaths,deadline);
     if(dotnet&&args[0]==='restore'){
-     try{const st=await lstat(config);if(st.isSymbolicLink())throw Error('staged_inventory_changed');
-      await verifyStagedFile(config,configBytes);
+     try{const st=await lstat(config);if(st.isSymbolicLink())throw stagedFailure('entry_link','nuget.config');
+      await verifyStagedFile(config,configBytes,'nuget.config');
       const feed=await inspectDotnetFeed(localFeed,deadline);
-      if(feed.sha256!==feedSha256)throw Error('staged_inventory_changed');
-     }catch(error){throw Error(error.message==='timeout'?'timeout':'staged_inventory_changed');}
+      if(feed.sha256!==feedSha256)throw stagedFailure('feed_digest','local-nuget-source');
+     }catch(error){throw error.message==='timeout'||error.staged_inventory_diagnostic?error:stagedFailure('feed_or_config_access','local-nuget-source');}
     }
+    }catch(error){if(error.staged_inventory_diagnostic)Object.assign(error.staged_inventory_diagnostic,{when,stage:dotnet?args[0]:'node-test'});throw error;}
    };
-   await verify();
+   await verify('before');
    const observation=await run(executable,args,deadline,oracleTests,options);
    executionStarted ||= observation.execution_started===true;
    // On timeout there is no successful attestation and no further command.
-   if(!observation.timed)await verify();
+   if(!observation.timed)await verify('after');
    return observation;
   };
   if(dotnet){
@@ -554,6 +566,6 @@ export async function validateIsolated({repo,files,profile,timeoutMs=120000,orac
   checks.push({id:profile,code:observed.timed?124:observed.overflow?125:observed.code===0&&observed.passedTests>0?0:observed.passedTests===0?2:1});
   const finalResult=result(observed.code===0&&observed.passedTests>0&&!observed.timed&&!observed.overflow?'passed':'failed','unverified',checks,observed.timed?'timeout':observed.overflow?'output_limit':observed.incomplete?'incomplete_oracles':undefined);
   return {...finalResult,execution_started:executionStarted,test_files:finalResult.status==='passed'?executed:[],...(observed.diagnostics?.length?{diagnostics:observed.diagnostics}: {})};
- } catch(error) {return {...blocked(['unsafe_inventory','invalid_inventory','inventory_limit','inventory_mismatch','secret_detected','timeout','staged_inventory_changed'].includes(error.message)?error.message:'host_execution_unavailable'),...(error.message==='staged_inventory_changed'?{test_files:[]}: {})};}
+ } catch(error) {return {...blocked(['unsafe_inventory','invalid_inventory','inventory_limit','inventory_mismatch','secret_detected','timeout','staged_inventory_changed'].includes(error.message)?error.message:'host_execution_unavailable'),...(error.message==='staged_inventory_changed'?{test_files:[],...(error.staged_inventory_diagnostic?{staged_inventory_diagnostic:error.staged_inventory_diagnostic}:{})}: {})};}
  finally {if(staging&&!await cleanupValidationStaging(staging))return {...blocked('cleanup_failed'),test_files:[]};}
 }
