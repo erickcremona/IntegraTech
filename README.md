@@ -29,8 +29,6 @@ Quer visualizar todas as etapas, decisões e possibilidades do toolkit em um só
 
 ![Mapa mental completo do IntegraTech: produto novo ou existente, contexto, tecnologia, plano, execução, validação, retomada e publicação.](docs/imagens/mapa-mental-integratech-v3.svg)
 
-[Abrir mapa mental em tamanho original](docs/imagens/mapa-mental-integratech-v3.svg) · [Versão anterior](docs/imagens/mapa-mental-integratech-v2.png).
-
 ## Comece em três passos
 
 ### 1. Separe sua própria cópia
@@ -39,7 +37,7 @@ No [GitHub do IntegraTech](https://github.com/erickcremona/IntegraTech), use **U
 
 ### 2. Abra a pasta no seu assistente de IA
 
-Escolha **Codex**, **Claude Code** ou **Cursor** e abra a pasta inteira. Informe ao agente qual ferramenta está utilizando, se ele não souber. O núcleo do toolkit precisa do Node.js (versão 24.14.0 ou superior) e de `curl` para pesquisa HTTPS. O agente ajuda a conferir os requisitos, sem instalar ferramentas nem cadastrar credenciais sem autorização. Não precisa instalar .NET, React ou outra tecnologia de produto só para começar.
+Escolha **Codex**, **Claude Code** ou **Cursor** e abra a pasta inteira. Informe ao agente qual ferramenta está utilizando, se ele não souber. O núcleo do toolkit precisa do Node.js (versão 24.14.0 ou superior) e de `curl` para pesquisa HTTPS. O agente ajuda a conferir os requisitos, sem instalar ferramentas nem cadastrar credenciais sem autorização. Não precisa instalar uma tecnologia específica do produto só para começar.
 
 ### 3. Envie uma mensagem simples
 
@@ -105,9 +103,8 @@ O IntegraTech ajuda a organizar esses passos, mas publicação externa, compras,
 ## Veja o que já foi comprovado
 
 [![CI geral Linux e Windows](https://github.com/erickcremona/IntegraTech/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/erickcremona/IntegraTech/actions/workflows/validate.yml?query=branch%3Amain)
-[![Validação de fixture .NET Linux e Windows](https://github.com/erickcremona/IntegraTech/actions/workflows/dotnet-offline-fixture.yml/badge.svg?branch=main)](https://github.com/erickcremona/IntegraTech/actions/workflows/dotnet-offline-fixture.yml?query=branch%3Amain)
 
-Os checks verificam o núcleo e casos de teste controlados. O workflow .NET é uma prova independente para projetos que escolherem essa tecnologia; não exige .NET para adoção. CI verde não comprova que sua sessão de IA, seu computador ou seu aplicativo funcionem sem verificações próprias.
+Os testes verificam o funcionamento do toolkit em situações controladas. Cada projeto ainda precisa das suas próprias verificações no ambiente e nas ferramentas escolhidas.
 
 - [Exemplo Atendimento](docs/exemplos/atendimento/README.md): jornada reproduzível com dados fictícios, sem modelos pagos; distingue simulação de teste observado.
 - [Experiências reais e métricas de adoção](docs/validacao/adocao-e-metricas.md): evidências e limitações, não garantias universais.
