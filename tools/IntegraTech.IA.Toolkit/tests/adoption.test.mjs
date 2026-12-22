@@ -107,6 +107,33 @@ test('adoção mínima: prepara e retoma sem pesquisa, sem identidade adotada e 
     repo: f.repo, name: 'ProdutoPiloto', context: 'Organizar atendimento.', presentation: 'worker'
   })), /npm run verify/);
 });
+test('retomada CLI usa provedor salvo sem exigir nova escolha e mantém intenção intacta', options, async t => {
+  const f = await fixture();
+  t.after(() => rmSync(f.repo, { recursive: true, force: true }));
+  const {main} = await import('../scripts/toolkit.mjs');
+  const args = ['adoption-start','--repo',f.repo,'--name','ProdutoRetomada','--problem','Organizar atendimento.'];
+  const intent = await main([...args,'--provider','codex']);
+  const file = join(f.repo,intent.intent_path);
+  const before = readFileSync(file);
+  const status = await main(['product-status','--repo',f.repo]);
+  assert.equal(status.provider,'codex');
+  const preflight = await main(['adoption-preflight','--repo',f.repo]);
+  assert.equal(preflight.provider,'codex');
+  assert.deepEqual(preflight.reviewers.map(item => item.id),['codex']);
+  assert.deepEqual(await main(args),intent);
+  const diagnostic = await main(['adoption-preflight','--repo',f.repo,'--provider','claude']);
+  assert.equal(diagnostic.provider,'claude');
+  assert.equal((await main(['product-status','--repo',f.repo])).provider,'codex');
+  assert.deepEqual(readFileSync(file),before);
+  assert.equal(JSON.parse(readFileSync(join(f.repo,'project.json'))).is_model,true);
+  await assert.rejects(main([...args,'--provider','claude']),/intenção|conflito/i);
+  assert.deepEqual(readFileSync(file),before);
+  // The approved adoption fixture must materialize the selected provider even
+  // without passing it a second time. This is not a real business approval.
+  const adopted = await f.adoptProject({repo:f.repo,name:'ProdutoRetomada',context:'Organizar atendimento.',presentation:'worker'});
+  assert.equal(adopted.status,'adopted');
+  assert.equal(JSON.parse(readFileSync(join(f.repo,'project.json'))).provider,'codex');
+});
 test('adoção mínima: protege origem, arquivos modificados e intenção existente', options, async t => {
   const {main} = await import('../scripts/toolkit.mjs');
   for (const kind of ['canonical','modified','collision','invalid-name']) {

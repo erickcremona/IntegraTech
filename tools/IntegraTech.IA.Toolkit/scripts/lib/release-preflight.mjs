@@ -78,8 +78,10 @@ function applicability(s,id) {
  const local=s.distribution==='local-file';
  const offline=(local||s.distribution==='app-store')&&s.network_required===false&&['desktop','cli','mobile','other'].includes(s.product_type);
  if(id==='store_account'&&local&&s.product_type!=='undecided')return 'O plano declara distribuição local, não uma loja.';
+ if(id==='store_account'&&['web','api'].includes(s.product_type)&&['hosted','self-hosted'].includes(s.distribution))return 'O plano declara entrega de web/API por hospedagem, não uma loja.';
  if(id==='hosting'&&offline)return 'O plano declara produto offline, sem serviço remoto.';
  if(id==='public_domain'&&offline&&s.public_domain===false)return 'O plano declara operação offline e nenhum domínio público.';
+ if(id==='public_domain'&&s.product_type==='mobile'&&s.distribution==='app-store'&&s.public_domain===false)return 'O plano declara entrega por loja sem domínio público próprio; verifique endereços de serviços externos e requisitos da loja nos itens aplicáveis.';
  if(id==='secrets'&&local&&offline&&s.external_credentials===false)return 'O plano declara ausência de credenciais externas e entrega local; confirmar se a assinatura ou distribuição mudar.';
  if(id==='backup_migration'&&s.persistent_data===false&&s.product_type!=='undecided')return 'O plano declara ausência de dados persistentes; a recuperação da versão continua obrigatória no planejamento.';
  return null;

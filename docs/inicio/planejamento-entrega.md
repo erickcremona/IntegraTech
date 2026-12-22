@@ -15,6 +15,8 @@ npm run toolkit -- release-preflight --plan-file references/proposta/release-str
 
 A estratégia usa `schema_version: 1`. Os tipos aceitos em `product_type` são `undecided`, `desktop`, `cli`, `web`, `api`, `mobile`, `other`. Em `distribution`: `undecided`, `local-file`, `app-store`, `hosted`, `self-hosted`. As declarações `network_required`, `persistent_data`, `external_credentials` e `public_domain` são booleanos ou `null` enquanto desconhecidas. Se houver dúvida, deixe-a aberta. Não suponha ausência de dados ou dependências.
 
+Para web/API com entrega por hospedagem (gerenciada ou própria), conta de loja não se aplica ao destino declarado. Para mobile distribuído por loja que declara não precisar de domínio público próprio, esse item não se aplica, mesmo se usar rede. A conta de loja, os requisitos da loja (inclusive endereços eventualmente exigidos), a segurança da comunicação e a hospedagem de serviços, quando pertinentes, continuam separados. Uma aplicação hospedada ainda precisa conferir endereço e TLS, mesmo sem comprar um domínio. Uma declaração desconhecida não dispensa verificações; itens explicitamente bloqueados ou planejados são preservados.
+
 O relatório enumera passos, responsáveis sugeridos e ações em português. Separe:
 
 - `pending`: falta entender ou verificar; não significa que existe uma falha.
