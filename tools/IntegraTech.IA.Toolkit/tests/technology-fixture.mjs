@@ -8,8 +8,8 @@ export function decisionFor(input = context, presentation = 'api') {
     context_sha256: createHash('sha256').update(JSON.stringify(normalizeInitialContext(input))).digest('hex'),
     drivers: ['Catálogo HTTP', 'Experiência da equipe em .NET', 'Custo de operação baixo'],
     options: [
-      { id: 'web', stack: 'dotnet', presentation, technologies: ['.NET 8', 'ASP.NET Core'], rationale: 'Atende HTTP com tecnologia conhecida pela equipe.', consequences: ['Requer operação de um servidor.'], source_urls: ['https://learn.microsoft.com/en-us/aspnet/core/'] },
-      { id: 'static', stack: 'static-web', presentation: 'none', technologies: ['HTML'], rationale: 'Alternativa de menor operação, limitada para consultas dinâmicas.', consequences: ['Atualizações exigem geração do catálogo.'], source_urls: ['https://learn.microsoft.com/en-us/aspnet/core/'] }
+      { id: 'web', required_tools: [], stack: 'dotnet', presentation, technologies: ['.NET 8', 'ASP.NET Core'], rationale: 'Atende HTTP com tecnologia conhecida pela equipe.', consequences: ['Requer operação de um servidor.'], source_urls: ['https://learn.microsoft.com/en-us/aspnet/core/'] },
+      { id: 'static', required_tools: [], stack: 'static-web', presentation: 'none', technologies: ['HTML'], rationale: 'Alternativa de menor operação, limitada para consultas dinâmicas.', consequences: ['Atualizações exigem geração do catálogo.'], source_urls: ['https://learn.microsoft.com/en-us/aspnet/core/'] }
     ],
     selected_option: 'web',
     research: [{ url: 'https://learn.microsoft.com/en-us/aspnet/core/', accessed_at: '2026-11-07', status: 'consulted', findings: 'Framework para aplicações web HTTP.' }],

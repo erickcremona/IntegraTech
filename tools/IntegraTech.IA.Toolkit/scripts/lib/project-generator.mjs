@@ -1,3 +1,4 @@
+import {requireProductTools} from './product-tools.mjs';
 import {inspectArchitectureDecision} from './architecture-decision.mjs';
 import {productDocuments} from './product-entry.mjs';
 import { designDraft,designPath } from './interface-design.mjs';
@@ -25,6 +26,7 @@ export function assertProjectName(name) {
 export async function prepareProject({ name, provider = 'both', source = sourceRoot, context, technologyDecision, architectureDecision, preparation, researchRequest, decisionRepo = source, hostDependencies, readinessReport: existingReadiness }) {
   if (!technologyDecision) throw new Error('Decisão tecnológica pesquisada e aprovada obrigatória.');
   const technology = inspectTechnologyDecision({ decision: technologyDecision, context, repo: decisionRepo, requireApproval: true });
+  requireProductTools(technology.selection,decisionRepo);
   verifyTechnologySources(technologyDecision, preparation);
   await verifyResearch({ context, preparation, request: researchRequest });
   inspectCapabilityRecommendations({ repo: source, preparation });
