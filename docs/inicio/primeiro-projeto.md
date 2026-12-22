@@ -1,75 +1,51 @@
-# Do problema à primeira fase
+# Do problema à primeira entrega
 
-Se você ainda está numa cópia do modelo (project.json com is_model=true), informe o nome do projeto e o problema para a fábrica. Ela entende o contexto e pesquisa [a decisão tecnológica](decisao-tecnologica.md) antes de seguir [a adoção guiada](adotar-projeto.md), sem exigir comandos ou edição manual de JSON. Se já é projeto real, leia o contexto existente e continue abaixo; não repita onboarding ou renomeação.
+Você não precisa conhecer os comandos do toolkit, editar JSON nem invocar cada especialista. Abra a pasta do projeto na sua ferramenta de IA e conduza o trabalho pela conversa.
 
-Na primeira interação, a fábrica executa `npm run toolkit -- doctor --quick` para identificar Node/curl e verificar se os agentes e skills selecionados estão presentes. Falta de adaptador gera um comando protegido para restaurá-lo. O CTO usa a skill canônica ou executa diretamente se o agente especializado não estiver disponível, sem interromper discovery ou tarefas independentes.
+## 1. Diga o nome e o problema
 
-## 1. Descreva o problema
+Para uma nova aplicação, comece em uma cópia própria do modelo. Abra a raiz no Codex, Claude Code ou Cursor, com Node.js 22+ e `curl` disponíveis. Envie, por exemplo:
 
-Abra o projeto no Codex, Claude Code ou Cursor e informe o problema em suas palavras. Exemplo de pedido:
+> Meu projeto se chamará AgendaFacil. Quero organizar agendamentos e evitar horários duplicados. Entenda o problema, os usuários e as restrições, pesquise alternativas e apresente um plano. Não implemente antes dos aceites necessários.
 
-> Quero iniciar a descoberta do negócio. Ainda não implemente funcionalidades. Ajude-me a descrever o problema, os usuários afetados, o funcionamento atual e o resultado esperado. Registre dúvidas sem inventar respostas.
+O agente registra a intenção com o nome, o problema e o provedor; verifica dependências e aproveita o que já foi informado. Se houver bloqueio de ambiente, ele deve explicar o limite e o que ainda pode fazer sem instalar nada por conta própria. **Resultado:** intenção e próximo passo, ainda sem alterar a identidade do modelo ou implementar funcionalidades.
 
-A fábrica deve ler a governança, escolher business-analyst e organizar `references/business-context.json`. O arquivo começa vazio; você pode preenchê-lo diretamente ou construí-lo em conversa. Não inclua credenciais ou dados pessoais reais.
+Já tem uma aplicação? Peça [vínculo com o sistema existente](sistemas-existentes.md), sem adotar o modelo sobre o código legado. Se esta pasta já é um produto adotado, pule o onboarding e peça a retomada.
 
-Problema é a situação que precisa mudar; tecnologia e funcionalidades são propostas posteriores. Identifique usuários/interessados, resultados, critérios de sucesso, escopo e exclusões. Regras, dados, restrições, integrações opcionais, dúvidas e hipóteses ficam explícitos. Dúvidas podem permanecer abertas se não impedirem a próxima fase.
+## 2. Revise as propostas antes de aprovar
 
-```powershell
-npm run toolkit -- precheck --phase discovery
-```
+O agente esclarece o contexto, pesquisa fontes, recomenda a tecnologia e arquitetura mais simples adequadas ao problema e propõe capacidades opcionais somente quando justificadas. Você revisa as decisões técnicas e autoriza a adoção da própria cópia; nenhuma stack é instalada como padrão. Depois da adoção, o agente prepara especificação, desenho e plano por fases com critérios de aceite e testes. Para produto com interface, há proposta visual e aceite correspondente.
 
-Essa fase permite descobrir o contexto ainda incompleto. Não libera implementação funcional.
+**Resultado:** documentos e decisões identificáveis, plano SDD v2 validado antes do aceite. A IA prepara os registros e os vínculos; não pode simular sua aprovação. O aceite técnico não substitui o de negócio.
 
-## 2. Valide o contexto e desenhe a solução
+[Escolha de tecnologia](decisao-tecnologica.md) · [Adoção guiada](adotar-projeto.md) · [Especialista de domínio](especialista-dominio.md) · [Arquitetura contextual](arquitetura-contextual.md) · [Interface e UX](interfaces.md) · [Plano SDD v2](sdd.md)
 
-Depois de revisar o contexto com o responsável pelo produto, registre `scope_status: "defined"` em `references/project-state.json`. O `context_path` deve apontar para o JSON preenchido. Campos obrigatórios estão no contrato business-context. Execute:
+## 3. Peça uma tarefa de cada vez e retome pelo estado
 
-```powershell
-npm run toolkit -- precheck --phase design
-```
+> Implemente a próxima tarefa liberada do plano aprovado, execute as validações e as revisões aplicáveis e informe o que passou, o que ficou bloqueado e qual é o próximo passo.
 
-Peça à fábrica alternativas de solução e um plano faseado. Tecnologia e arquitetura seguem as decisões pesquisadas e aprovadas; o modelo não fornece uma aplicação de exemplo como padrão. Alterar arquitetura materialmente requer decisão documentada e nova validação do contexto. Banco, autenticação, integrações e mensageria não são obrigatórios.
+O agente trabalha na sessão nativa, registra o candidato, vincula evidências à versão avaliada e só fecha a tarefa se os gates aplicáveis passarem. Não confunda teste local com entrega aprovada, nem entrega técnica com liberação de produção.
 
-## 3. Registre o plano e o aceite humano
+Para continuar amanhã ou com outro provedor, peça:
 
-Copie os modelos business-plan.json e approval.json de `tools/IntegraTech.IA.Toolkit/fabrica/templates/` para `references/`. Preencha objetivo, escopo, entregáveis, critérios de aceite, validações e riscos. Calcule o hash do contexto e coloque em `context_sha256` do plano:
+> Retome este projeto pelos registros existentes. Confira a tarefa atual, as evidências e os bloqueios, sem repetir validações ainda válidas ou solicitar novamente decisões já registradas.
 
-```powershell
-npm run toolkit -- hash --file references/business-context.json
-npm run toolkit -- hash --file references/business-plan.json
-```
+**Resultado:** fase e task identificadas, checkpoint quando realmente concluída, próximo passo definido, sem reiniciar o onboarding.
 
-Após o responsável aprovar efetivamente o plano, registre o aceite em um arquivo local sanitizado, por exemplo `references/aceite-plano.md`. O JSON approval contém o responsável, data UTC, referência desse registro e hashes exatos do contexto e do plano. A fábrica não pode fabricar esse aceite.
+[Loop e validação](loop-engenharia.md) · [Retomada](../../references/README.md) · [Publicação e prontidão](publicacao.md).
 
-No project-state.json, preencha `plan_path`, `approval_path` e `plan_gate: "approved"`. Execute:
+## Referência técnica para quem opera a CLI
 
-```powershell
-npm run toolkit -- precheck --phase business
-```
+O agente pode chamar os comandos abaixo em sua sessão. São referências, não passos manuais obrigatórios para o usuário. A raiz deve ser a cópia/gestão correta; siga os guias correspondentes para preparar os arquivos e aceites.
 
-O precheck verifica estrutura, documentos locais, preenchimento e hashes. Não autentica a identidade do aprovador nem substitui revisão humana. Qualquer mudança de bytes no contexto/plano invalida o vínculo; reveja o plano e o aceite antes de atualizar os hashes.
+| Quando | Comando |
+| --- | --- |
+| Diagnóstico de entrada | `npm run toolkit -- doctor --quick` |
+| Intenção em cópia nova | `npm run toolkit -- adoption-start --name AgendaFacil --problem "Evitar horários duplicados" --provider codex` |
+| Pré-checagem da adoção | `npm run toolkit -- adoption-preflight` |
+| Contexto em descoberta | `npm run toolkit -- precheck --phase discovery` |
+| Plano candidato, antes do aceite | `npm run toolkit -- sdd-plan-check --plan-file PATH` |
+| Após o aceite de negócio | `npm run toolkit -- sdd-plan --dry-run` |
+| Consultar próxima tarefa e checkpoints | `npm run toolkit -- sdd-status` |
 
-## 4. Implemente uma fase e valide
-
-Delegue a fase aprovada com ownership, aceite e validações. A implementação usa os recursos nativos do provedor escolhido. Execute os testes necessários e obtenha revisão independente aplicável. Não apresente definição de agente ou resposta simulada como execução real.
-
-## 5. Continue ou troque de provedor
-
-Use o contrato handoff para registrar objetivo, fase, arquivos, testes, evidências, dúvidas e próximo passo. Valide o handoff com `resume`. Codex, Claude Code e Cursor consultam o mesmo núcleo; suas permissões e autenticação são próprias. Handoff não transfere autorização de merge, push, banco ou deploy.
-
-Antes de materializar, complete o fluxo de [contexto pesquisado, especialista e otimização](especialista-dominio.md). Contexto incompleto ou consulta indisponível bloqueia. Em projeto existente, prepare o especialista sem readotar; toda funcionalidade deve registrar sua consulta antes de implementação.
-
-
-Execução SDD: em produtos novos, use especificação funcional e desenho técnico vinculados ao contexto, plano business v2 com tarefas/dependências antes do aceite e os comandos sdd-plan, sdd-task, sdd-complete e sdd-status após aprovação. Consulte [SDD](sdd.md). Planos v1 são legados e não equivalem a esse fluxo; não migrar ou aprovar automaticamente.
-
-
-Sistema legado externo: quando o usuário informar que o produto já existe, siga [sistemas existentes](sistemas-existentes.md). Solicite o local acessível se faltar, registre o vínculo externo e mantenha o fonte na origem e os registros na gestão separada. Não use adoção do modelo sobre esse sistema.
-
-
-Publicação: após criar a solução, planeje distribuição com release-engineer e acompanhe os critérios de prontidão por ambiente. Entrega técnica não aprova produção. Consulte [publicação e prontidão](publicacao.md); somente o destino local de artefato tem automação neste incremento, com aceite específico.
-
-
-Consulte [arquitetura contextual](arquitetura-contextual.md) para escolher o menor perfil adequado, registrar decisão/aceite e reavaliar evolução. Criação/adoção exigem `--architecture-file PATH`; planos SDD de produtos com arquitetura gerenciada exigem `architecture_sha256`. Migrações dependem de aprovação, fases, compatibilidade, recuperação e entrega validada antes de distribuição.
-
-
-O system design é avaliado pelos riscos registrados na especificação; quando necessário, seu registro integrado cobre componentes, dados, integrações, falhas, segurança, observabilidade, validação e pontos de UX e fica coberto pelo aceite do plano. Consulte [system design](system-design.md).
+O preflight e os testes não autenticam aprovações nem validam automaticamente uma sessão de IA ou seu isolamento. Consulte [capacidades e confiabilidade](confiabilidade.md#matriz-de-capacidades). Use o [guia SDD](sdd.md) para materializar e executar o plano aprovado; planos v1 são legados e exigem migração explícita.

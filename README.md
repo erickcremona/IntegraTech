@@ -4,6 +4,22 @@ O IntegraTech ajuda a transformar um problema em um projeto com contexto pesquis
 
 Você conversa com o agente sobre o projeto; ele organiza o trabalho e prepara os registros. Você esclarece o contexto, revisa as propostas e aprova as decisões necessárias. A tecnologia do produto é escolhida pelo contexto, pela pesquisa e pela decisão aprovada; o toolkit não instala nem gera uma stack de produto padrão.
 
+## Comece agora: seu primeiro projeto
+
+1. **Crie sua cópia.** Use [Use this template](https://github.com/erickcremona/IntegraTech/generate) ou baixe o ZIP. Não trabalhe sobre o repositório-modelo oficial.
+2. **Abra a pasta no Codex, Claude Code ou Cursor.** O toolkit usa Node.js 22+ e `curl` para pesquisa; o agente verifica o ambiente e explica o que falta antes de instalar algo.
+3. **Descreva a ideia.** Cole um único pedido como este na conversa com o agente:
+
+> Quero criar o AgendaFacil para organizar agendamentos e evitar horários duplicados. Entenda o problema e os usuários, pesquise alternativas, proponha a solução mais simples e apresente as decisões e um plano antes de implementar. Use o provedor em que estou trabalhando.
+
+**Resultado esperado:** contexto e intenção registrados, dúvidas relevantes e próximo passo indicado. Nenhum componente é imposto; você aprova a tecnologia, o plano e as decisões aplicáveis antes da implementação. Se estiver retomando um projeto existente, peça a continuação em vez de criar outra cópia.
+
+[Guia do primeiro projeto](docs/inicio/primeiro-projeto.md) · [Exemplo reproduzível (sem IA paga)](docs/exemplos/README.md) · [Capacidades e compatibilidade](docs/inicio/confiabilidade.md#matriz-de-capacidades) · [Experiências de adoção e medições](docs/validacao/adocao-e-metricas.md)
+
+[![CI da main: Linux e Windows](https://github.com/erickcremona/IntegraTech/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/erickcremona/IntegraTech/actions/workflows/validate.yml?query=branch%3Amain)
+
+O CI verifica o núcleo, os adaptadores e os testes locais/sintéticos, inclusive symlink real no runner Windows. Não confirma autenticação, execução de modelos reais, isolamento do reviewer ou funcionamento na sua máquina. Veja [o que a CI prova](docs/inicio/confiabilidade.md#verificação-reproduzível-e-ci) e [pendências conhecidas](docs/validacao/adocao-e-metricas.md#pendências-e-próximos-passos).
+
 ## Entenda o fluxo
 
 ![Mapa mental do IntegraTech: entrada para produto novo ou sistema existente, contexto, decisões, plano SDD, execução assistida, validação e publicação orientada.](docs/imagens/mapa-mental-integratech-v2.png)
@@ -94,6 +110,9 @@ Uma instalação pode manter vários vínculos, selecionados explicitamente por 
 
 ## Comece em sua própria cópia
 
+<details>
+<summary>Consulte os comandos, dependências e cuidados de adoção</summary>
+
 No [repositório oficial](https://github.com/erickcremona/IntegraTech), use **Use this template → Create a new repository** ou **Code → Download ZIP**. Abra sua cópia no Codex, Claude Code ou Cursor. O repositório oficial permanece como modelo reutilizável; o GitHub não renomeia namespaces automaticamente.
 
 Requisitos centrais do toolkit: **Node.js >=22** e `curl` para pesquisa HTTPS; npm fornece atalhos e é opcional para os comandos iniciados diretamente no Node. Git também é verificado quando a cópia tem `.git`. Use `npm run toolkit -- dependencies --provider <codex|claude|cursor|both|all>` para consultar o ambiente. O diagnóstico mostra fontes oficiais e comandos sugeridos sem instalar automaticamente. CLIs Codex/Claude são necessárias ao dispatcher de revisão independente; sua ausência limita essa capacidade, mas não a sessão nativa do provedor. Uma inspeção inconclusiva de requisito central bloqueia a adoção até nova verificação. Autenticação não é verificada automaticamente; Cursor usa a sessão nativa. Runtimes e SDKs de produto dependem da tecnologia aprovada e são definidos no plano do produto. Plugins externos/MCPs só são necessários quando o plano aprovado os exigir.
@@ -115,6 +134,8 @@ Depois que a cópia for adotada como projeto real (`is_model=false`), avalie se 
 Na criação/adoção, `all` inclui as três ferramentas; `both`, padrão existente, inclui somente Codex+Claude. Consulte [uso no Cursor](docs/inicio/cursor.md). O nome do projeto deve ser PascalCase alfanumérico, sem espaços ou nomes reservados.
 
 Após a criação ou adoção, os documentos de entrada passam a apresentar seu produto: problema, público, resultados, decisões e próximo passo. Os agentes continuam o projeto existente; os manuais de criação do toolkit ficam como referência secundária. Os resumos devem acompanhar a evolução e o estado atual é conferido em references/project-state.json.
+
+</details>
 
 ## Conduza o trabalho pela conversa
 
