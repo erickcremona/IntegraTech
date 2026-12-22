@@ -35,8 +35,8 @@ async function diagnosePublicFixtureRestore(){
     const env=await validationEnvironment({staging,dotnetRoot});
     const executable=join(dotnetRoot,'dotnet.exe');
     const commands=[
-      ['msbuild',project,'-getProperty:TargetFramework,TargetFrameworks'],
-      ['restore',project,'--source',localFeed,'--configfile',config,'-p:NuGetAudit=false','-p:RestoreAdditionalProjectSources=','-p:RestoreFallbackFolders=']
+      ['msbuild',project,'-getProperty:TargetFramework,TargetFrameworks','-p:UseSharedCompilation=false'],
+      ['restore',project,'--source',localFeed,'--configfile',config,'--disable-build-servers','-p:UseSharedCompilation=false','-p:NuGetAudit=false','-p:RestoreAdditionalProjectSources=','-p:RestoreFallbackFolders=']
     ];
     for(const args of commands){
       const observation=spawnSync(executable,args,{cwd:candidate,env,encoding:'utf8',stdio:['ignore','pipe','pipe'],shell:false,windowsHide:true,timeout:120000,maxBuffer:65536});

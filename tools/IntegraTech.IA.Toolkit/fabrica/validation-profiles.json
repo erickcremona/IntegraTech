@@ -15,7 +15,8 @@
         "nonzero-test-files",
         "all-tests-pass",
         "host-controls-pass",
-        "frozen-original-regression-oracles"
+        "frozen-original-regression-oracles",
+        "temporary-staging-cleanup"
       ],
       "network": "available-to-the-current-user"
     },
@@ -32,6 +33,8 @@
           "<temporary-local-package-source>",
           "--configfile",
           "<temporary-config>",
+          "--disable-build-servers",
+          "-p:UseSharedCompilation=false",
           "-p:NuGetAudit=false",
           "-p:RestoreAdditionalProjectSources=",
           "-p:RestoreFallbackFolders="
@@ -40,7 +43,9 @@
           "dotnet",
           "build",
           "<architecture-project>",
-          "--no-restore"
+          "--no-restore",
+          "--disable-build-servers",
+          "-p:UseSharedCompilation=false"
         ],
         [
           "dotnet",
@@ -48,7 +53,10 @@
           "--project",
           "<architecture-project>",
           "--no-build",
-          "--no-restore"
+          "--no-restore",
+          "--disable-build-servers",
+          "--property",
+          "UseSharedCompilation=false"
         ]
       ],
       "criteria": [
@@ -56,7 +64,8 @@
         "build-pass",
         "tests-pass",
         "host-controls-pass",
-        "frozen-original-regression-oracles"
+        "frozen-original-regression-oracles",
+        "temporary-staging-cleanup"
       ],
       "network": "available-to-the-current-user",
       "availability": "requires-host-sdk-and-framework-local-dependencies",
@@ -72,7 +81,8 @@
           "dotnet",
           "msbuild",
           "<approved-mstest-project>",
-          "-getProperty:TargetFramework,TargetFrameworks"
+          "-getProperty:TargetFramework,TargetFrameworks",
+          "-p:UseSharedCompilation=false"
         ],
         [
           "dotnet",
@@ -82,6 +92,8 @@
           "<temporary-local-package-source>",
           "--configfile",
           "<temporary-config>",
+          "--disable-build-servers",
+          "-p:UseSharedCompilation=false",
           "-p:NuGetAudit=false",
           "-p:RestoreAdditionalProjectSources=",
           "-p:RestoreFallbackFolders="
@@ -90,7 +102,9 @@
           "dotnet",
           "build",
           "<approved-mstest-project>",
-          "--no-restore"
+          "--no-restore",
+          "--disable-build-servers",
+          "-p:UseSharedCompilation=false"
         ],
         [
           "dotnet",
@@ -100,6 +114,8 @@
           "--no-restore",
           "--framework",
           "<evaluated-single-target-framework>",
+          "--disable-build-servers",
+          "-p:UseSharedCompilation=false",
           "--logger",
           "trx;LogFileName=result.trx",
           "--results-directory",
@@ -112,7 +128,8 @@
         "candidate-requested-projects-executed-separately",
         "host-controls-pass",
         "frozen-original-regression-oracles",
-        "single-evaluated-target-framework"
+        "single-evaluated-target-framework",
+        "temporary-staging-cleanup"
       ],
       "network": "available-to-the-current-user",
       "availability": "requires-host-sdk-and-approved-local-nupkg-feed-containing-dependencies; conventional MSTest PackageReference only; no MSTest.Sdk",

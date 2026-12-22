@@ -219,11 +219,11 @@ test('SIMULATED dotnet fixed restore/build/test args, validated local feed, all 
    if(args[0]==='restore'){
     const source=args[args.indexOf('--source')+1];assert.notEqual(source,feed);
     assert.equal(readFileSync(join(source,'test.1.0.0.nupkg'),'utf8'),'fixture package bytes');
-    assert.ok(args.includes('--configfile'));
+    assert.ok(args.includes('--configfile'));assert.ok(args.includes('--disable-build-servers'));assert.ok(args.includes('-p:UseSharedCompilation=false'));
    }
-   if(args[0]==='build')assert.deepEqual(args.slice(2),['--no-restore']);
+   if(args[0]==='build')assert.deepEqual(args.slice(2),['--no-restore','--disable-build-servers','-p:UseSharedCompilation=false']);
    if(args[0]==='test'){
-    assert.deepEqual(args.slice(2,4),['--no-build','--no-restore']);
+    assert.deepEqual(args.slice(2,4),['--no-build','--no-restore']);assert.ok(args.includes('--disable-build-servers'));assert.ok(args.includes('-p:UseSharedCompilation=false'));
     const dir=args[args.indexOf('--results-directory')+1];
     const skipped=emptySecond&&args[1].includes('Two.Tests');
     writeFileSync(join(dir,'result.trx'),skipped?'PASS: fake banner':'<TestRun><Results><UnitTestResult outcome="Passed" /></Results><ResultSummary outcome="Completed"><Counters total="1" executed="1" passed="1" failed="0" notExecuted="0" /></ResultSummary></TestRun>');
@@ -278,8 +278,8 @@ test('SIMULATED architecture console profile preserves run argv and all frozen a
   const base={repo,profile:'dotnet-offline-v1',files,oracles:{root:repo,files},requestedTests:Object.keys(files)};
   const result=await actualValidateIsolated(base);
   assert.equal(result.status,'passed');assert.equal(calls.length,6);
-  assert.deepEqual(calls.filter(args=>args[0]==='build'),Object.keys(files).map(p=>['build',p,'--no-restore']));
-  assert.deepEqual(calls.filter(args=>args[0]==='run'),Object.keys(files).map(p=>['run','--project',p,'--no-build','--no-restore']));
+  assert.deepEqual(calls.filter(args=>args[0]==='build'),Object.keys(files).map(p=>['build',p,'--no-restore','--disable-build-servers','-p:UseSharedCompilation=false']));
+  assert.deepEqual(calls.filter(args=>args[0]==='run'),Object.keys(files).map(p=>['run','--project',p,'--no-build','--no-restore','--disable-build-servers','--property','UseSharedCompilation=false']));
   assert.deepEqual(result.test_files,Object.keys(files).map(path=>({path,sha256:files[path]})));
   failFirst=true;const failed=await actualValidateIsolated(base);assert.equal(failed.status,'failed');assert.deepEqual(failed.test_files,[]);assert.equal(calls.length,9);
  }finally{cp.default.spawn=original;syncBuiltinESMExports();if(priorRoot===undefined)delete process.env.DOTNET_ROOT;else process.env.DOTNET_ROOT=priorRoot;}
@@ -318,4 +318,21 @@ test('Windows .NET validation environment supplies disposable machine config roo
  assert.equal(linux.PROGRAMFILES,undefined);assert.equal(linux['PROGRAMFILES(X86)'],undefined);
  const node=await validationEnvironment({staging,systemRoot,hostPlatform:'win32'});
  assert.equal(node.PROGRAMFILES,undefined);
+}));
+
+test('staging cleanup is bounded and an unreleased Windows lock suppresses a passing result',()=>fixture(async repo=>{
+ const {cleanupValidationStaging}=await import('../scripts/lib/isolated-validation.mjs');
+ let calls=0;
+ const ok=await cleanupValidationStaging(repo,{remove:async(_path,options)=>{calls++;assert.equal(options.maxRetries,3);assert.equal(options.retryDelay,100);}});
+ assert.equal(ok,true);assert.equal(calls,1);
+ const fs=await import('node:fs/promises');const cp=await import('node:child_process');const {syncBuiltinESMExports}=await import('node:module');const {EventEmitter}=await import('node:events');const {PassThrough}=await import('node:stream');
+ const originalRm=fs.default.rm,originalSpawn=cp.default.spawn;
+ let stagingPath;
+ fs.default.rm=async(path,options)=>{if(String(path).includes('integratech-validation-')){stagingPath=path;assert.equal(options.maxRetries,3);throw Object.assign(new Error('private Windows file path'),{code:'EPERM'});}return originalRm(path,options);};
+ cp.default.spawn=()=>{const c=new EventEmitter();c.pid=99999999;c.stdout=new PassThrough();c.stderr=new PassThrough();queueMicrotask(()=>{c.stdout.emit('data',Buffer.from(parentTap));c.emit('close',0);});return c;};syncBuiltinESMExports();
+ try{
+  const source="import test from 'node:test';test('one',()=>{});";await writeFile(join(repo,'one.test.mjs'),source);
+  const r=await validateIsolated({repo,profile:'node-tests-v1',files:{'one.test.mjs':digest(source)}});
+  assert.equal(r.status,'blocked');assert.equal(r.reason_code,'cleanup_failed');assert.equal(r.execution_started,true);assert.deepEqual(r.test_files,[]);assert.ok(!JSON.stringify(r).includes('private Windows'));
+ }finally{fs.default.rm=originalRm;cp.default.spawn=originalSpawn;syncBuiltinESMExports();if(stagingPath)await originalRm(stagingPath,{recursive:true,force:true});}
 }));

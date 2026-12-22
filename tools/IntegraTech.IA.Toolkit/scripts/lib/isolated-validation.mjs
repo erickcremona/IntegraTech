@@ -269,6 +269,11 @@ export async function validationEnvironment({staging,dotnetRoot,hostPlatform=pro
   }
   return safeEnv;
 }
+// Node retries EPERM/EBUSY/ENOTEMPTY etc. with bounded linear backoff.
+export async function cleanupValidationStaging(staging,{remove=rm}={}){
+ try{await remove(staging,{recursive:true,force:true,maxRetries:3,retryDelay:100});return true;}
+ catch{return false;}
+}
 export async function validateIsolated({repo,files,profile,timeoutMs=120000,oracles,requestedTests=[],symlinkProbe=symlinkCapability,dotnetPackageSource}={}) {
  const checks=[]; let staging, executionStarted=false;
  const blocked=(code,diagnostics=[])=>({...result('blocked','unverified',checks,code),execution_started:executionStarted,...(diagnostics.length?{diagnostics}: {})});
@@ -351,7 +356,7 @@ export async function validateIsolated({repo,files,profile,timeoutMs=120000,orac
      let framework;
      if(mstest){
       await mkdir(results,{recursive:true});
-      const evaluation=await run(executable,['msbuild',project,'-getProperty:TargetFramework,TargetFrameworks'],deadline,undefined,{cwd,env:safeEnv});
+      const evaluation=await run(executable,['msbuild',project,'-getProperty:TargetFramework,TargetFrameworks','-p:UseSharedCompilation=false'],deadline,undefined,{cwd,env:safeEnv});
       executionStarted ||= evaluation.execution_started===true;
       if(evaluation.startError)return 'host_execution_unavailable';
       if(evaluation.timed)return 'timeout';
@@ -361,9 +366,9 @@ export async function validateIsolated({repo,files,profile,timeoutMs=120000,orac
       framework=properties.TargetFramework;
      }
      const argsList=[
-      ['restore',project,'--source',localFeed,'--configfile',config,'-p:NuGetAudit=false','-p:RestoreAdditionalProjectSources=','-p:RestoreFallbackFolders='],
-      ['build',project,'--no-restore'],
-      mstest?['test',project,'--no-build','--no-restore','--framework',framework,'--logger','trx;LogFileName=result.trx','--results-directory',results]:['run','--project',project,'--no-build','--no-restore']
+      ['restore',project,'--source',localFeed,'--configfile',config,'--disable-build-servers','-p:UseSharedCompilation=false','-p:NuGetAudit=false','-p:RestoreAdditionalProjectSources=','-p:RestoreFallbackFolders='],
+      ['build',project,'--no-restore','--disable-build-servers','-p:UseSharedCompilation=false'],
+      mstest?['test',project,'--no-build','--no-restore','--framework',framework,'--disable-build-servers','-p:UseSharedCompilation=false','--logger','trx;LogFileName=result.trx','--results-directory',results]:['run','--project',project,'--no-build','--no-restore','--disable-build-servers','--property','UseSharedCompilation=false']
      ];
      let count=0;
      for(const args of argsList){
@@ -430,5 +435,5 @@ export async function validateIsolated({repo,files,profile,timeoutMs=120000,orac
   const finalResult=result(observed.code===0&&observed.passedTests>0&&!observed.timed&&!observed.overflow?'passed':'failed','unverified',checks,observed.timed?'timeout':observed.overflow?'output_limit':observed.incomplete?'incomplete_oracles':undefined);
   return {...finalResult,execution_started:executionStarted,test_files:finalResult.status==='passed'?executed:[],...(observed.diagnostics?.length?{diagnostics:observed.diagnostics}: {})};
  } catch(error) {return blocked(['unsafe_inventory','invalid_inventory','inventory_limit','inventory_mismatch','secret_detected','timeout'].includes(error.message)?error.message:'host_execution_unavailable');}
- finally {if(staging) await rm(staging,{recursive:true,force:true});}
+ finally {if(staging&&!await cleanupValidationStaging(staging))return {...blocked('cleanup_failed'),test_files:[]};}
 }
