@@ -36,15 +36,26 @@ function nextAction(state) {
       ? 'Reavalie os gates com loop-advance --id <run_id> --revision <revision> --event gate_checked.'
       : 'Atenda ao gate humano registrado e reavalie os gates antes de avançar.';
     case 'implementation_pending': return 'Implemente somente os arquivos em ownership.write.';
-    case 'validation_pending':
-    case 'validation_blocked': return 'Investigue o bloqueio e execute loop-validate --id <run_id> --revision <revision>.';
+    case 'validation_pending': return 'Execute a validação do candidato aprovado; não altere os oráculos originais.';
+    case 'validation_blocked': {
+      const reason=state.engineering?.validation?.reason_code??'';
+      if(reason.startsWith('dotnet_sdk_'))return 'Confira a instalação, versão e inventário seguro do SDK .NET no executor; não altere o produto. Repita a validação somente após uma mudança comprovada.';
+      if(reason.startsWith('dotnet_feed_')||reason==='dotnet_restore_package_unavailable')return 'Confira a fonte local de pacotes e o hash aprovado no plano. Não use rede ou cache global automaticamente, nem repita sem reconciliar a causa.';
+      if(reason==='no_tests'||reason==='requested_tests_invalid'||reason==='requested_tests_not_observed')return 'Confira o perfil e os projetos de teste declarados no plano, incluindo os oráculos congelados. Não marque testes ausentes como aprovados.';
+      if(reason==='host_execution_unavailable'||reason==='symlink_unavailable')return 'O ambiente não comprovou a capacidade de executar o teste. Verifique o executor e suas permissões; não corrija código sem reproduzir uma falha de produto.';
+      return 'Investigue o bloqueio e execute loop-validate --id <run_id> --revision <revision> somente após resolver a causa.';
+    }
     case 'review_pending':
     case 'review_blocked': {
       const completed=new Set((state.engineering?.reviews??[]).map(item=>item.type));
       const pending=(state.engineering?.required_reviews??[]).filter(type=>!completed.has(type));
       return pending.length?`Resolva os pareceres pendentes (${pending.join(', ')}) e reavalie o gate.`:'Reconcilie os pareceres e gates antes de avançar.';
     }
-    case 'correction_pending': return 'Corrija os achados e registre um novo candidato autorizado.';
+    case 'correction_pending': {
+      const reason=state.engineering?.validation?.reason_code;
+      if(reason==='dotnet_restore_failed'||reason==='dotnet_restore_package_unavailable')return 'Separe falha de restauração/dependência de falha no código. Confira a fonte aprovada e o estágio de restore antes de alterar o candidato.';
+      return 'Corrija os achados e registre um novo candidato autorizado.';
+    }
     case 'ready_for_delivery': return 'Apresente a entrega e conclua a tarefa pelo fluxo SDD aplicável.';
     case 'stale': return 'Reconcilie o candidato e as evidências atuais antes de concluir a tarefa.';
     default: return 'Consulte o estado completo para determinar a próxima ação.';
@@ -72,6 +83,7 @@ export function taskRunSummary({ repo, state }) {
     provider: state.provider,
     revision: state.revision,
     status: state.status,
+    candidate_sha256: state.engineering?.candidate_sha256??null,
     effective_status: status,
     snapshot: snapshotSummary(repo, state),
     gates: {
@@ -82,10 +94,14 @@ export function taskRunSummary({ repo, state }) {
     },
     validation: validation ? {
       status: validation.status,
+      profile: state.engineering?.profile??null,
+      package_source_sha256: state.delegation?.sdd?.dotnet_package_source_sha256??null,
+      execution_started: validation.execution_started??null,
       reason_code: validation.reason_code ?? null,
       execution_mode: validation.execution_mode ?? null,
       isolation: validation.isolation ?? null,
       diagnostics: validation.diagnostics ?? [],
+      restore_dependencies: validation.restore_dependencies ?? [],
       checks: {
         passed: checks.filter(item => item.code === 0).length,
         failed: checks.filter(item => item.code !== 0 && item.code !== null).length,

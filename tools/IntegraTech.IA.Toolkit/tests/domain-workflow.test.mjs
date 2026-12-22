@@ -94,3 +94,18 @@ test('especialista: interrupção abrupta permite recuperação explícita por j
   assert.equal(readFileSync(join(f.repo, meta.skill_path), 'utf8'), original);
   assert.doesNotThrow(() => workflow.inspectSpecialist(f.repo));
 });
+
+test('consulta distingue contrato, vínculo, especialista alterado e duplicata por códigos fixos; aceita BOM UTF-8', t => {
+  const f=fixture(); t.after(()=>fs.rmSync(f.repo,{recursive:true,force:true}));
+  const path=join(f.repo,'references/project-state.json');
+  writeFileSync(path,'\uFEFF'+readFileSync(path,'utf8'));
+  const meta=workflow.inspectSpecialist(f.repo);
+  const record={schema_version:1, feature_id:'registro',context_sha256:meta.context_sha256,preparation_sha256:meta.preparation_sha256,skill_sha256:meta.skill_sha256,findings:['Rótulos claros nos campos'],domain_impacts:['Toda solicitação tem responsável']};
+  const check=(input,code)=>assert.throws(()=>workflow.inspectConsultation(f.repo,input),error=>error.reason_code===code);
+  check({...record,findings:[]},'consultation_contract_invalid');
+  check({...record,context_sha256:'0'.repeat(64)},'consultation_binding_mismatch');
+  workflow.recordConsultation({repo:f.repo,record});
+  assert.throws(()=>workflow.recordConsultation({repo:f.repo,record}), error=>error.reason_code==='consultation_already_exists');
+  f.save(meta.skill_path,'skill alterada');
+  check(record,'specialist_skill_mismatch');
+});

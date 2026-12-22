@@ -37,3 +37,12 @@ test('architecture receipt rejects frozen-oracle entries without valid SHA-256 v
  const runText=JSON.stringify(f.run);writeFileSync(join(f.repo,'qa-artifacts/loops',f.receipt.run_id,'state.json'),runText);f.receipt.run_sha256=fingerprint(runText);
  assert.equal(architectureReceiptEvidence(f.repo,f.decision,f.receipt),false);
 });
+
+test('generic MSTest profile cannot substitute for architecture migration evidence',t=>{
+ const f=fixture(t,'dotnet-mstest-offline-v1');
+ // Even if an ordinary test project wears an architecture name, the new
+ // profile records generic tests rather than the dedicated architectural proof.
+ f.run.engineering.validation.test_files[0].test_count=1;
+ const bytes=JSON.stringify(f.run);writeFileSync(join(f.repo,'qa-artifacts/loops',f.receipt.run_id,'state.json'),bytes);f.receipt.run_sha256=fingerprint(bytes);
+ assert.equal(architectureReceiptEvidence(f.repo,f.decision,f.receipt),false);
+});

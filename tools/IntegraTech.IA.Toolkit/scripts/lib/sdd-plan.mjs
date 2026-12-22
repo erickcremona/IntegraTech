@@ -137,6 +137,7 @@ export function inspectSDDPlan({ repo, plan, contextHash }) {
         if (!lstatSync(sourceFile(repo, path)).isFile()) throw new Error('SDD: caminho de teste deve nomear arquivo');
       } catch (error) { if (error.code !== 'ENOENT') throw error; }
     }
+    if (task.dotnet_package_source_sha256!==undefined && !/^[a-f0-9]{64}$/.test(task.dotnet_package_source_sha256)) throw new Error('SDD: hash da fonte de pacotes .NET inválido');
     if (architecture) {
       const impact = assessArchitectureImpact({ impact: task.architecture_impact, requirementIds: task.requirement_ids, writeFiles: task.write_files });
       if (impact.status !== 'ready') throw new Error(`SDD: impacto arquitetural bloqueado (${impact.reason})`);

@@ -194,6 +194,7 @@
                     "affected_journeys": { "type": "array", "items": { "type": "string" } }
                   }
                 },
+                "dotnet_package_source_sha256": { "type": "string", "minLength": 64 },
                 "architecture_impact": {
                   "type": "object",
                   "additionalProperties": false,

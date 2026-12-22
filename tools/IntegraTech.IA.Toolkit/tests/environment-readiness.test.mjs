@@ -116,3 +116,49 @@ test('doctor quick CLI accepts repo and skips provider CLI diagnostics', async (
     assert.equal(Object.hasOwn(report, 'provider_clis'), false);
   } finally { rmSync(repo, { recursive: true, force: true }); }
 });
+
+test('validation-host separates local SDK/runtime probes from restore, CUA, desktop and isolation', async () => {
+  const { inspectValidationHost } = await import('../scripts/lib/host-dependencies.mjs');
+  const {repo}=fixture('codex');
+  try {
+    const calls=[];
+    const report=inspectValidationHost({repo,dependencies:()=>({providers:[]}),runner:(command,args)=>{
+      calls.push(args.join(' '));
+      if(command===process.execPath)return {available:true,stdout:'v22.1.0'};
+      return {available:true,stdout:args[0]==='--list-runtimes'?'Microsoft.NETCore.App 8.0.0 [redacted]\nMicrosoft.WindowsDesktop.App 8.0.0 [redacted]':'8.0.100'};
+    }});
+    const dotnet=report.profiles.find(p=>p.id==='dotnet-offline-v1');
+    assert.equal(dotnet.sdk_probe.status,'probe_passed');
+    assert.equal(dotnet.sdk_probe.version,'8.0.100');
+    assert.deepEqual(dotnet.runtime_probe.runtimes,[{id:'Microsoft.NETCore.App',version:'8.0.0'},{id:'Microsoft.WindowsDesktop.App',version:'8.0.0'}]);
+    assert.equal(dotnet.restore,'not_checked');
+    assert.equal(dotnet.network,'not_checked');
+    assert.equal(dotnet.isolation,'unverified');
+    assert.equal(report.native_session.cua,'not_checked');
+    assert.equal(report.native_session.desktop_wpf,'not_checked');
+    const mstest=report.profiles.find(p=>p.id==='dotnet-mstest-offline-v1');
+    assert.equal(mstest.sdk_probe.status,'probe_passed');
+    assert.equal(mstest.package_source.status,'not_checked');
+    assert.equal(mstest.restore,'not_checked');
+    assert.match(mstest.next_action,/dotnet-source-check/);
+    assert.deepEqual(calls,['--version','--version','--list-runtimes']);
+  } finally { rmSync(repo,{recursive:true,force:true}); }
+});
+
+test('validation-host avoids a misleading SDK pass when version is absent or execution is blocked', async () => {
+  const {inspectValidationHost}=await import('../scripts/lib/host-dependencies.mjs');
+  const {repo}=fixture();
+  try {
+    for (const [result,reason] of [
+      [{available:true,stdout:'help banner'},'dotnet_sdk_not_observed'],
+      [{available:false,error:'ENOENT'},'dotnet_sdk_not_observed'],
+      [{available:false,error:'EPERM'},'host_execution_unavailable']
+    ]){
+      const report=inspectValidationHost({repo,dependencies:()=>({providers:[]}),runner:()=>result});
+      const dotnet=report.profiles.find(p=>p.id==='dotnet-offline-v1');
+      assert.notEqual(dotnet.status,'probe_passed');
+      assert.equal(dotnet.reason_code,reason);
+      assert.equal(dotnet.restore,'not_checked');
+    }
+  } finally { rmSync(repo,{recursive:true,force:true}); }
+});

@@ -151,3 +151,9 @@ Após aprovação, explore alternativas em rascunhos/protótipos separados e pre
 
 
 O system design é avaliado pelos riscos registrados na especificação; quando necessário, seu registro integrado cobre componentes, dados, integrações, falhas, segurança, observabilidade, validação e pontos de UX e fica coberto pelo aceite do plano. Consulte [system design](system-design.md).
+
+### Limites do diagnóstico do executor
+
+`doctor` avalia apenas os pré-requisitos testados. `validation-host` distingue as sondagens locais de SDK e runtime das validações ainda não executadas: rede e restore aparecem como `not_checked` e isolamento como `unverified`. A sessão nativa, o controle visual (CUA) e a abertura WPF também não são testados pelo comando. Consulte [Confiabilidade](confiabilidade.md) para recuperar o canal sem repetir tentativas inalteradas nem declarar um gate aprovado sem evidência.
+
+Para `dotnet-mstest-offline-v1`, o feed local também aparece como `not_checked` no `validation-host`. Use `dotnet-source-check` para conferir o feed antes de vincular seus bytes ao plano. A conferência do feed não substitui restore e execução dos testes.

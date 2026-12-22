@@ -93,3 +93,12 @@ Execução no host e isolamento Windows são evidências diferentes. Quando um p
 ### Integridade da validação do modelo
 
 Cada execução usa um TAP exclusivo para evitar colisão entre verificações concorrentes. A evidência de aprovação é gravada atomicamente apenas quando o hash do toolkit não mudou durante a suíte. Um hash divergente bloqueia a emissão da nova evidência; a evidência antiga não libera criação nem adoção.
+
+### Quando o ambiente está pronto, mas a tarefa não abre
+
+`doctor: ready` só confirma os pré-requisitos que ele conseguiu sondar. Não confirma controle da interface gráfica (CUA), abertura de aplicativo Windows/WPF, rede, restauração de pacotes ou isolamento. O `validation-host` informa a versão do SDK e os runtimes que conseguiu listar, sem fazer restore nem testar feeds. A confirmação de WPF depende da execução visual no Windows final, mesmo que o runtime apareça na lista.
+
+1. Confirme a sessão nativa no executor escolhido com uma ação visual inofensiva. Confira se a janela esperada apareceu e respondeu.
+2. Se não funcionar, registre uma vez o executor, o comando ou a ação, a mensagem exata e o que ficou sem validar. Não repita a mesma tentativa sem mudar algo: reconecte a sessão, abra a janela no Windows correto ou troque de executor.
+3. Se a automação não estiver disponível, indique o próximo passo humano e a evidência mínima esperada (por exemplo, captura da janela visível com dados fictícios e resultado do cenário). Não marque o teste como executado apenas porque recebeu uma captura de uma janela diferente. Mantenha o gate até obter o tipo de validação exigido.
+4. Para .NET, confira no executor final a versão esperada pelo projeto e rode o restore real somente nas fontes e no perfil aprovados. Registre resultado e código de saída sem colar credenciais nem logs brutos; um SDK detectado não prova que o restore, a rede ou o isolamento funcionam.

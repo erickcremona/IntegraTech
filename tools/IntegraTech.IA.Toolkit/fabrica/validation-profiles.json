@@ -29,8 +29,12 @@
           "restore",
           "<architecture-project>",
           "--source",
-          "<empty-temporary-package-source>",
-          "-p:NuGetAudit=false"
+          "<temporary-local-package-source>",
+          "--configfile",
+          "<temporary-config>",
+          "-p:NuGetAudit=false",
+          "-p:RestoreAdditionalProjectSources=",
+          "-p:RestoreFallbackFolders="
         ],
         [
           "dotnet",
@@ -55,7 +59,65 @@
         "frozen-original-regression-oracles"
       ],
       "network": "available-to-the-current-user",
-      "availability": "requires-current-host-sdk-and-local-dependencies"
+      "availability": "requires-host-sdk-and-framework-local-dependencies",
+      "package_source": "empty-by-default-or-explicit-digest-approved-local-nupkg-feed",
+      "sdk_declarations": "Microsoft.NET.Sdk, Microsoft.NET.Sdk.WindowsDesktop or Microsoft.NET.Sdk.Web without explicit version; SDK imports, SDK child elements and global.json msbuild-sdks unsupported; declaration screening is not confinement of arbitrary MSBuild code"
+    },
+    "dotnet-mstest-offline-v1": {
+      "execution_mode": "host_controlled",
+      "isolation": "unverified",
+      "runtime": "current-host-dotnet-sdk-required",
+      "commands": [
+        [
+          "dotnet",
+          "msbuild",
+          "<approved-mstest-project>",
+          "-getProperty:TargetFramework,TargetFrameworks"
+        ],
+        [
+          "dotnet",
+          "restore",
+          "<approved-mstest-project>",
+          "--source",
+          "<temporary-local-package-source>",
+          "--configfile",
+          "<temporary-config>",
+          "-p:NuGetAudit=false",
+          "-p:RestoreAdditionalProjectSources=",
+          "-p:RestoreFallbackFolders="
+        ],
+        [
+          "dotnet",
+          "build",
+          "<approved-mstest-project>",
+          "--no-restore"
+        ],
+        [
+          "dotnet",
+          "test",
+          "<approved-mstest-project>",
+          "--no-build",
+          "--no-restore",
+          "--framework",
+          "<evaluated-single-target-framework>",
+          "--logger",
+          "trx;LogFileName=result.trx",
+          "--results-directory",
+          "<fresh-per-project-directory>"
+        ]
+      ],
+      "criteria": [
+        "each-project-nonzero-real-TRX-results",
+        "all-results-passed-none-skipped",
+        "candidate-requested-projects-executed-separately",
+        "host-controls-pass",
+        "frozen-original-regression-oracles",
+        "single-evaluated-target-framework"
+      ],
+      "network": "available-to-the-current-user",
+      "availability": "requires-host-sdk-and-approved-local-nupkg-feed-containing-dependencies; conventional MSTest PackageReference only; no MSTest.Sdk",
+      "package_source": "empty-by-default-or-explicit-digest-approved-local-nupkg-feed",
+      "sdk_declarations": "Microsoft.NET.Sdk, Microsoft.NET.Sdk.WindowsDesktop or Microsoft.NET.Sdk.Web without explicit version; SDK imports, SDK child elements and global.json msbuild-sdks unsupported; declaration screening is not confinement of arbitrary MSBuild code"
     }
   }
 }

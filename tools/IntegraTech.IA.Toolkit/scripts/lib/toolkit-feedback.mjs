@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, readFileSync, appendFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, appendFileSync, openSync, closeSync, unlinkSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { assertSanitized, contained } from './paths.mjs';
@@ -55,7 +55,7 @@ const append = (repo, event) => {
   return event;
 };
 
-export function captureFeedback({ repo, record }) {
+function captureFeedbackUnlocked({ repo, record }) {
   if (!record || typeof record.stage !== 'string' || !record.stage.trim() || typeof record.description !== 'string' || !record.description.trim()) throw new Error('etapa e descrição observada são obrigatórias');
   if (!classifications.includes(record.classification)) throw new Error('classificação inválida');
   const id = record.id ?? `TF-${randomUUID()}`;
@@ -68,7 +68,7 @@ export function captureFeedback({ repo, record }) {
     history: [{ at: now, action: 'capturado' }] });
 }
 
-export function updateFeedback({ repo, id, status, reason, model_change, evidence }) {
+function updateFeedbackUnlocked({ repo, id, status, reason, model_change, evidence }) {
   if (!states.slice(1).includes(status)) throw new Error('estado de triagem inválido');
   const current = readEvents(repo).filter(event => event.id === id).at(-1);
   if (!current) throw new Error('feedback não encontrado');
@@ -144,14 +144,73 @@ export function closeAdoptionFeedback({ repo }) {
       + (counts.pending_review ? ' Há achados fora do pacote que ainda precisam de revisão local.' : '')};
 }
 
-export function importFeedback({ repo, package: input }) {
-  if (input?.schema_version !== 1 || !Array.isArray(input.records)) throw new Error('pacote sanitizado inválido');
-  const imported = [];
+const canonical = value => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item)
+  ? Object.fromEntries(Object.keys(item).sort().map(key => [key,item[key]])) : item);
+const safePackageText = value => {
+  const text = JSON.stringify(value);
+  assertSanitized(text);
+  if (/[\w.+-]+@[\w.-]+\.[a-z]{2,}|https?:\/\/|[a-z]:\\\\|\/(?:home|Users)\//i.test(text)) throw new Error('pacote sanitizado inválido');
+  return text;
+};
+const core = item => ({id:item.id, stage:item.stage?.trim(), technical_description:item.technical_description?.trim(),
+  classification:item.classification, sanitized_evidence:item.sanitized_evidence ?? null,
+  suggested_improvement:item.suggested_improvement ?? '', project_impact:item.project_impact ?? ''});
+
+function importFeedbackUnlocked({ repo, package: input }) {
+  // Validate the complete batch before creating or changing the local registry.
+  if (input?.schema_version !== 1 || !Array.isArray(input.records) || input.records.length > 2048
+    || Buffer.byteLength(safePackageText(input)) > 2 * 1024 * 1024) throw new Error('pacote sanitizado inválido');
+  const events = adoptionFeedbackEvents(repo) ?? [];
+  const seen = new Map(events.filter(item => item.type === 'captured').map(item => [item.id, canonical(core({
+    id:item.id,stage:item.stage,technical_description:item.sanitized_description,classification:item.classification,
+    sanitized_evidence:item.sanitized_evidence,suggested_improvement:item.sanitized_improvement,project_impact:item.sanitized_impact
+  }))]));
+  const pending = [];
+  const skippedIds = new Set();
   for (const item of input.records) {
-    if (typeof item.technical_description !== 'string' || !item.technical_description.trim()) throw new Error('cada item precisa de descrição técnica sanitizada');
-    imported.push(captureFeedback({ repo, record: { id: item.id, stage: item.stage, description: item.technical_description,
-      classification: item.classification, sanitized_description: item.technical_description, sanitized_evidence: item.sanitized_evidence,
-      sanitized_improvement: item.suggested_improvement, sanitized_impact: item.project_impact, project_impact: item.project_impact } }));
+    if (!validId(item?.id) || typeof item.stage !== 'string' || !item.stage.trim()
+      || typeof item.technical_description !== 'string' || !item.technical_description.trim()
+      || !classifications.includes(item.classification)
+      || ![item.suggested_improvement,item.project_impact].every(value => value == null || typeof value === 'string')
+      || Buffer.byteLength(safePackageText(item)) > 4096) throw new Error('pacote sanitizado inválido');
+    const source = core(item);
+    const identity = canonical(source);
+    if (seen.has(item.id)) {
+      if (seen.get(item.id) !== identity) throw new Error('feedback divergente para ID já registrado; nenhum item importado');
+      skippedIds.add(item.id);
+      continue;
+    }
+    seen.set(item.id, identity);
+    const at = new Date().toISOString();
+    pending.push({id:source.id,type:'captured',at,stage:source.stage,description:source.technical_description,evidence:null,
+      project_impact:source.project_impact,classification:source.classification,suggested_improvement:'',
+      sanitized_description:source.technical_description,sanitized_evidence:source.sanitized_evidence,
+      sanitized_improvement:source.suggested_improvement,sanitized_impact:source.project_impact,status:'capturado',
+      model_change:null,history:[{at,action:'capturado'}]});
   }
-  return { status: 'imported', count: imported.length, ids: imported.map(item => item.id) };
+  if (pending.length) {
+    const path = pathFor(repo);
+    const existing = existsSync(path) ? readFileSync(path,'utf8') : null;
+    // Preserve all previous registry bytes and decisions, including existing line endings.
+    const addition = pending.map(event => JSON.stringify(event)+'\n').join('');
+    const payload = (existing ?? '') + (existing && !existing.endsWith('\n') ? '\n' : '') + addition;
+    if (Buffer.byteLength(payload) > 1024 * 1024) throw new Error('registro de feedback acima do limite');
+    mkdirSync(dirname(path), {recursive:true});
+    atomicFileWrite(path,payload,{exclusive:existing===null});
+  }
+  return {status:'imported',count:pending.length,ids:pending.map(item=>item.id),skipped:input.records.length-pending.length,skipped_ids:[...skippedIds]};
 }
+
+// Serialize toolkit writers so an import cannot discard a simultaneous triage or capture.
+function withFeedbackLock(repo, operation) {
+  const lock = contained(resolve(repo), 'references/toolkit-feedback.lock');
+  mkdirSync(dirname(lock), {recursive:true});
+  let descriptor;
+  try { descriptor=openSync(lock,'wx'); }
+  catch(error) { if(error.code==='EEXIST') throw new Error('registro de feedback ocupado; preserve os dados e confira outra operação antes de repetir'); throw error; }
+  try { return operation(); }
+  finally { closeSync(descriptor); unlinkSync(lock); }
+}
+export function captureFeedback(options) { return withFeedbackLock(options.repo,()=>captureFeedbackUnlocked(options)); }
+export function updateFeedback(options) { return withFeedbackLock(options.repo,()=>updateFeedbackUnlocked(options)); }
+export function importFeedback(options) { return withFeedbackLock(options.repo,()=>importFeedbackUnlocked(options)); }

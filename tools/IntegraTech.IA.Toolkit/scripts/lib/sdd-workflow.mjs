@@ -7,7 +7,7 @@ import {precheck} from './governance.mjs';
 import {contained,assertSanitized} from './paths.mjs';
 import {atomicFileWrite} from './adoption-recovery.mjs';
 import {capabilityRecommendationsStatus} from './capability-recommendations.mjs';
-import {fingerprint,inventory,changes,owns} from './candidate.mjs';
+import {fingerprint,inventory,changes,owns,inventoryChangeSummary} from './candidate.mjs';
 export function sddRead(repo,path){const full=contained(repo,path);const stat=lstatSync(full);if(!stat.isFile()||stat.size>1024*1024)throw new Error('documento SDD inválido');const text=readFileSync(full,'utf8');assertSanitized(text);return {text,value:JSON.parse(text)};}
 export function sddRequired(repo){const state=sddRead(repo,'references/project-state.json').value;return state.execution_workflow==='sdd-v2'||state.plan_path&&sddRead(repo,state.plan_path).value.schema_version===2;}
 export function approvedSDD(repo){
@@ -28,7 +28,7 @@ export function prepareActionPlan({repo,dryRun=false}){
 export function actionPlan(repo){const current=approvedSDD(repo);const stored=sddRead(repo,current.path).value;if(JSON.stringify(stored)!==JSON.stringify(current.action))throw new Error('plano de ação alterado ou obsoleto');return current;}
 export function sddDelegation({repo,id}){
  const {action,plan,state}=actionPlan(repo);const task=action.tasks.find(task=>task.id===id);if(!task)throw new Error('tarefa SDD ausente');
- return {schema_version:1,task_id:`sdd-${action.epoch.slice(0,12)}-${fingerprint(id).slice(0,20)}`,objective:task.deliverables.join('; '),business_context:plan.specification_path,technical_context:plan.design_path,scope:task.write_files,out_of_scope:plan.out_of_scope,assigned_agent:task.owner,supporting_agents:[],required_inputs:[plan.specification_path,plan.design_path,...(state.architecture_path?[state.architecture_path]:[])],expected_deliverables:task.deliverables,constraints:[],file_ownership:{read:task.read_files,write:task.write_files},risks:plan.risks,acceptance_criteria:plan.phases.find(phase=>phase.id===task.phase_id).acceptance_criteria,validation_commands:task.validation_commands,evidence_required:task.test_paths,deadline_or_priority:'normal',human_gate:'none',experience_impact:task.experience_impact??{classification:'unknown',rationale:'Impacto de experiência deve ser classificado no plano aprovado.'},sdd:{plan_sha256:action.plan_sha256,task_id:id,...(task.architecture_impact?{architecture_impact:task.architecture_impact}:{})}};
+ return {schema_version:1,task_id:`sdd-${action.epoch.slice(0,12)}-${fingerprint(id).slice(0,20)}`,objective:task.deliverables.join('; '),business_context:plan.specification_path,technical_context:plan.design_path,scope:task.write_files,out_of_scope:plan.out_of_scope,assigned_agent:task.owner,supporting_agents:[],required_inputs:[plan.specification_path,plan.design_path,...(state.architecture_path?[state.architecture_path]:[])],expected_deliverables:task.deliverables,constraints:[],file_ownership:{read:task.read_files,write:task.write_files},risks:plan.risks,acceptance_criteria:plan.phases.find(phase=>phase.id===task.phase_id).acceptance_criteria,validation_commands:task.validation_commands,evidence_required:task.test_paths,deadline_or_priority:'normal',human_gate:'none',experience_impact:task.experience_impact??{classification:'unknown',rationale:'Impacto de experiência deve ser classificado no plano aprovado.'},sdd:{plan_sha256:action.plan_sha256,task_id:id,...(task.architecture_impact?{architecture_impact:task.architecture_impact}:{}),...(task.dotnet_package_source_sha256?{dotnet_package_source_sha256:task.dotnet_package_source_sha256}:{})}};
 }
 export function receiptPath(action,id){return `qa-artifacts/sdd/${action.epoch}/${fingerprint(id)}.json`;}
 export function verifyReceipt(repo,action,id,seen=new Set()){
@@ -101,4 +101,55 @@ export function checkpointFrontier(edges){
  const tips=[...nodes].filter(node=>!outgoing.get(node).size);
  if(connected.size!==nodes.size||tips.length!==1)throw new Error('checkpoints SDD divergentes exigem reconciliação e nova validação');
  return tips[0];
+}
+
+
+// Advisory comparison, not migration or acceptance. The authoritative frontier
+// and receipt verification still run unchanged before implementation/delivery.
+export function sddResumeDiagnosis({repo}){
+ const result={schema_version:1,status:'records_unverified',checkpoints_verified:0,scope:'local_records_only'};
+ try{
+  const {action}=actionPlan(repo);
+  result.plan_sha256=action.plan_sha256;
+  result.approval_sha256=action.approval_sha256;
+  const receipts=[];
+  for(const task of action.tasks)if(existsSync(contained(repo,receiptPath(action,task.id))))receipts.push(verifyReceipt(repo,action,task.id));
+  result.checkpoints_verified=receipts.length;
+  let reference;
+  if(receipts.length){
+   const runs=receipts.map(item=>sddRead(repo,`qa-artifacts/loops/${item.run_id}/state.json`).value);
+   const tip=checkpointFrontier(runs.map(run=>[fingerprint(run.baseline_files),run.engineering.candidate_sha256]));
+   reference=runs.find(run=>run.engineering.candidate_sha256===tip).engineering.files;
+   result.reference_kind='verified_checkpoint';
+  }else{
+   const localRuns=[];
+   for(const task of action.tasks){
+    const delegation=sddDelegation({repo,id:task.id});
+    const path=`qa-artifacts/loops/${delegation.task_id}/state.json`;
+    if(!existsSync(contained(repo,path)))continue;
+    const run=sddRead(repo,path).value;
+    if(run.phase!=='business'||!isDeepStrictEqual(run.delegation,delegation)||!Array.isArray(run.baseline_files))throw new Error();
+    localRuns.push(run);
+   }
+   if(localRuns.length===0){result.current_sha256=fingerprint(inventory(repo));result.status='no_local_history';return result;}
+   const baseline=localRuns[0].baseline_files;
+   if(!localRuns.every(run=>isDeepStrictEqual(run.baseline_files,baseline))) {result.status='reconciliation_required';return result;}
+   reference=baseline;
+   result.reference_kind='recorded_run_baseline';
+  }
+  const current=inventory(repo);
+  result.current_sha256=fingerprint(current);
+  result.reference_sha256=fingerprint(reference);
+  result.areas=inventoryChangeSummary(reference,current);
+  if(result.current_sha256===result.reference_sha256){
+   result.status=receipts.length?'matches_checkpoint':'matches_baseline';return result;
+  }
+  // The existing gate determines whether an authorized task may evolve a
+  // checkpoint; with no checkpoint a recorded baseline alone cannot prove delivery.
+  if(receipts.length){
+   try{verifySDDFrontier(repo,action);result.status='authorized_task_changes';}
+   catch{result.status='reconciliation_required';}
+  }else result.status='baseline_changes_unverified';
+ }catch{}
+ return result;
 }

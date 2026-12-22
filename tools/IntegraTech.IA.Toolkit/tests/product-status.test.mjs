@@ -67,6 +67,7 @@ test('plano aprovado sem registro de ação não é confundido com execução',a
 test('plano materializado mostra contagens de SDD e não cria release automaticamente',async t=>{
  const {repo}=planned(t);prepareActionPlan({repo});const r=await productStatus({repo});safe(r,repo);
  assert.equal(r.current_phase,'implementation');assert.equal(r.stages.find(x=>x.id==='implementation').status,'in_progress');
+ assert.equal(r.resume.status,'no_local_history');assert.match(r.resume.current_sha256,/^[a-f0-9]{64}$/);assert.match(r.resume.guidance,/outra pasta/);
  assert.deepEqual(r.progress,{completed:0,ready:1,phases_completed:0,phases_total:1});
  assert.equal(existsSync(join(repo,'qa-artifacts/releases')),false);
 });

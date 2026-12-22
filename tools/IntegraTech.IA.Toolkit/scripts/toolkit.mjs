@@ -14,7 +14,9 @@ import {completeSDDTask} from './lib/sdd-completion.mjs';
 import { interfaceRegistry } from './lib/interface-selection.mjs';
 import { prepareInterface, interfaceStatus, recoverInterface } from './lib/interface-profile.mjs';
 import { generateInterface, validateInterface } from './lib/interface-generator.mjs';
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, lstatSync } from 'node:fs';
+import { contained } from './lib/paths.mjs';
+import { dotnetSourceDigest } from './lib/isolated-validation.mjs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { catalog, precheck, checkProposedSDDPlan, route, factoryRoot, sha256 } from './lib/governance.mjs';
@@ -90,7 +92,8 @@ const help = `IntegraTech Toolkit — Node.js >=22
   eval --mode local|protocol [--provider codex|claude] [--trials 1..3] [--live]
   run-state --id RUN_ID [--repo PATH]
   loop-start --task PATH --phase FASE --provider codex|claude|cursor [--repo PATH]
-  loop-candidate --id RUN_ID --revision N --profile node-tests-v1|dotnet-offline-v1 [--repo PATH]
+  loop-candidate --id RUN_ID --revision N --profile node-tests-v1|dotnet-offline-v1|dotnet-mstest-offline-v1 [--repo PATH]
+  dotnet-source-check [--digest SHA256] [--repo PATH]
   loop-validate --id RUN_ID --revision N [--repo PATH]
   loop-handoff --id RUN_ID --revision N --provider codex|claude|cursor [--repo PATH]
   loop-review --id RUN_ID --revision N [--files a,b] [--repo PATH]
@@ -182,17 +185,39 @@ export async function main(argv, services = {}) {
     'loop-start': ['task', 'phase', 'provider', 'repo', 'full'], 'loop-status': ['id', 'repo', 'full'],
     'feedback-add':['repo','file'],'feedback-list':['repo'],'feedback-close':['repo'],'feedback-export':['repo'],'feedback-import':['repo','file'], 'feedback-triage':['repo','id','status','file'],
     'windows-diagnose':['message'],
-    'validation-host': ['repo', 'provider'],
+    'validation-host': ['repo', 'provider'], 'dotnet-source-check':['repo','digest'],
     'adoption-preflight': ['repo', 'provider', 'context-file', 'progress'],
     'adoption-start': ['repo', 'name', 'problem', 'provider', 'dry-run', 'progress'],
     'loop-advance': ['id', 'revision', 'event', 'repo', 'full'], 'loop-recover': ['id', 'repo', 'full']
   };
   Object.assign(allowed,{'system-design-assess':['context-file','specification-file'],'architecture-assess':['repo','context-file','requirements-file'],'architecture-check':['repo','context-file','technology-file','decision-file'],'architecture-hash':['decision-file'],'architecture-status':['repo'],'architecture-baseline':['repo'],'architecture-complete':['repo']});
   allowed['create-project'].push('architecture-file');allowed['adopt-project'].push('architecture-file');
-  const projectCommands=['system-design-assess','architecture-status','architecture-baseline','architecture-complete','product-status','release-preflight','release-init','release-check','release-deploy','release-validate','dispatch','precheck','policy-check','loop-start','loop-advance','loop-candidate','loop-validate','loop-review','loop-status','loop-handoff','loop-recover','run-state','close-interrupted-run','specialist-prepare','specialist-status','consultation-record','consultation-check','coherence-snapshot','coherence-run','coherence-check','coherence-status','sdd-plan-check','sdd-plan','sdd-task','sdd-complete','sdd-status','capability-status','capability-report','graph-sync','graph-validate','graph-impact','ui-design-hash','ui-design-init','ui-design-check','ui-prepare','ui-recover','ui-status','ui-generate','ui-validate','technology-check'];
+  const projectCommands=['dotnet-source-check','system-design-assess','architecture-status','architecture-baseline','architecture-complete','product-status','release-preflight','release-init','release-check','release-deploy','release-validate','dispatch','precheck','policy-check','loop-start','loop-advance','loop-candidate','loop-validate','loop-review','loop-status','loop-handoff','loop-recover','run-state','close-interrupted-run','specialist-prepare','specialist-status','consultation-record','consultation-check','coherence-snapshot','coherence-run','coherence-check','coherence-status','sdd-plan-check','sdd-plan','sdd-task','sdd-complete','sdd-status','capability-status','capability-report','graph-sync','graph-validate','graph-impact','ui-design-hash','ui-design-init','ui-design-check','ui-prepare','ui-recover','ui-status','ui-generate','ui-validate','technology-check'];
   for(const name of projectCommands)allowed[name].push('project');
   if (!Object.hasOwn(allowed, command) || Object.keys(options).some(key => !allowed[command].includes(key))) throw new Error('comando/opção desconhecido');
   const read = path => JSON.parse(readFileSync(resolve(path), 'utf8'));
+  const readBoundedJson = path => {
+    try {
+      const full=resolve(path), info=lstatSync(full);
+      if(!info.isFile()||info.size>2*1024*1024)throw new Error();
+      const bytes=readFileSync(full);
+      if(bytes.length>2*1024*1024)throw new Error();
+      return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+    }catch(error){throw Object.assign(new Error('Documento JSON inválido ou acima do limite.'),{reason_code:error.code==='ENOENT'?'document_missing':'document_invalid'});}
+  };
+  const consultationReasons={
+    document_invalid:'Confira se o arquivo é JSON UTF-8 válido e está dentro do limite.',
+    document_missing:'Confira o arquivo de consulta ou os registros locais do especialista.',
+    specialist_missing:'Conclua a preparação do especialista antes da consulta.',
+    specialist_preparation_invalid:'Confira a pesquisa e o contexto vinculados ao especialista.',
+    specialist_binding_mismatch:'Reconcilie o contexto e a preparação com o especialista atual.',
+    specialist_skill_mismatch:'Confira a skill e os adaptadores vinculados ao especialista.',
+    consultation_contract_invalid:'Confira os campos do contrato domain-consultation e retire dados sensíveis.',
+    consultation_id_invalid:'Use um identificador de funcionalidade válido.',
+    consultation_binding_mismatch:'Vincule a consulta ao contexto, à preparação e à skill atuais.',
+    consultation_already_exists:'Preserve a consulta anterior e use uma nova versão do identificador.'
+  };
+
   const readContext = path => {
     if (!path) return undefined;
     try {
@@ -263,7 +288,7 @@ export async function main(argv, services = {}) {
     case 'feedback-close': return closeAdoptionFeedback({repo:resolve(options.repo??repoRoot)});
     case 'feedback-list': return listFeedback({repo:resolve(options.repo??repoRoot)});
     case 'feedback-export': return exportFeedback({repo:resolve(options.repo??repoRoot)});
-    case 'feedback-import': return importFeedback({repo:resolve(options.repo??repoRoot),package:read(options.file)});
+    case 'feedback-import': return importFeedback({repo:resolve(options.repo??repoRoot),package:readBoundedJson(options.file)});
     case 'windows-diagnose': return diagnoseWindowsLaunchFailure(options.message);
     case 'feedback-triage': return updateFeedback({repo:resolve(options.repo??repoRoot),id:options.id,status:options.status,...read(options.file)});
     case 'doctor': {
@@ -272,6 +297,19 @@ export async function main(argv, services = {}) {
     }
     case 'dependencies': return inspectHostDependencies({ repo: resolve(options.repo ?? repoRoot), provider: options.provider });
     case 'validation-host': return inspectValidationHost({ repo: resolve(options.repo ?? repoRoot), provider: options.provider });
+    case 'dotnet-source-check': {
+      const digest=options.digest;
+      if(digest!==undefined&&!/^[a-f0-9]{64}$/.test(digest))throw new Error('hash da fonte .NET inválido');
+      try{
+        const measured=await dotnetSourceDigest(contained(resolve(options.repo??repoRoot),'qa-artifacts/dotnet-packages/'+(digest??'incoming')));
+        if(digest&&measured.sha256!==digest)return {status:'blocked',reason_code:'dotnet_feed_digest_mismatch',next_step:'Conferir os pacotes aprovados; não substituir o conteúdo da fonte.'};
+        return {status:'measured',...measured,assurance:'local_packages_only_not_restore_or_approval'};
+      }catch(error){
+        const code=['dotnet_feed_invalid','dotnet_feed_limit','timeout'].includes(error.message)?error.message:'dotnet_feed_access_denied';
+        return {status:'blocked',reason_code:code,next_step:'Prepare uma fonte local com pacotes verificáveis; nenhuma restauração ou rede foi executada.'};
+      }
+    }
+
     case 'policy-check': return checkPolicy({ repo: resolve(options.repo ?? repoRoot), action: options.action, agent: options.agent, phase: options.phase });
     case 'eval': if (options.mode === 'local') return evaluateLocal(); if (options.mode === 'protocol') return evaluateProtocol({ provider: options.provider, live: options.live ?? false, trials: options.trials ? Number(options.trials) : 1 }); throw new Error('modo de avaliação inválido');
     case 'run-state': return inspectRun(resolve(options.repo ?? repoRoot), options.id);
@@ -312,8 +350,16 @@ export async function main(argv, services = {}) {
     }
     case 'specialist-prepare': return await prepareSpecialist({ repo: resolve(options.repo ?? repoRoot), preparation: readDecision(options['preparation-file']) });
     case 'specialist-status': return withTraceability(inspectSpecialist(resolve(options.repo ?? repoRoot)));
-    case 'consultation-record': return recordConsultation({ repo: resolve(options.repo ?? repoRoot), record: read(options.file) });
-    case 'consultation-check': return inspectConsultation(resolve(options.repo ?? repoRoot), read(options.file));
+    case 'consultation-record':
+    case 'consultation-check': {
+      try{
+        const repo=resolve(options.repo??repoRoot),record=readBoundedJson(options.file);
+        return command==='consultation-record'?recordConsultation({repo,record}):inspectConsultation(repo,record);
+      }catch(error){
+        const reason_code=Object.hasOwn(consultationReasons,error.reason_code)?error.reason_code:'consultation_unavailable';
+        return {status:'blocked',reason_code,next_step:consultationReasons[reason_code]??'Confira os registros, as permissões locais e o contexto antes de repetir.'};
+      }
+    }
     case 'coherence-snapshot': return { snapshot_sha256: repositorySnapshot(resolve(options.repo ?? repoRoot)) };
     case 'coherence-run': return withTraceability(runCoherenceChecks({ repo: resolve(options.repo ?? repoRoot) }));
     case 'coherence-check': return completeCoherence({ repo: resolve(options.repo ?? repoRoot), report: read(options['report-file']) });

@@ -81,7 +81,7 @@ export function startTask({ repo, delegation, phase, provider }) {
       return inspectTask({ repo, id });
     }
     const baselineFiles = inventory(repo);
-    const oracleFiles = baselineFiles.map(item=>({...item})).filter(item => /(^|\/)tests?\//.test(item.path) || /\.(?:test|spec)\.(?:mjs|cjs|js)$/.test(item.path));
+    const oracleFiles = baselineFiles.map(item=>({...item})).filter(item => /(^|\/)tests?\//i.test(item.path) || /\.(?:test|spec)\.(?:mjs|cjs|js)$/.test(item.path));
     taskArchitectureTransition(repo,delegation,baselineFiles);
     mkdirSync(paths.dir);
     for (const file of oracleFiles) {

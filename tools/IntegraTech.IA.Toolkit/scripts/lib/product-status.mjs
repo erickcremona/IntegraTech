@@ -5,7 +5,7 @@ import { contained, assertSanitized } from './paths.mjs';
 import { localDocument, linkedProject } from './project-locations.mjs';
 import { onboarding } from './project-adoption.mjs';
 import { precheck, checkProposedSDDPlan } from './governance.mjs';
-import { prepareActionPlan, sddStatus } from './sdd-workflow.mjs';
+import { prepareActionPlan, sddStatus, sddResumeDiagnosis } from './sdd-workflow.mjs';
 import { checkRelease } from './release-workflow.mjs';
 import { releasePreflight } from './release-preflight.mjs';
 
@@ -133,6 +133,10 @@ export async function productStatus({repo,releaseId,stage,provider}={}) {
    else next('planning','pending','cto','Prepare ou reconcilie uma proposta com escopo, cenários, arquitetura e critérios; peça aprovação antes de implementar.','npm run toolkit -- sdd-plan-check --plan-file CAMINHO_DO_PLANO');
   }else{
    set('planning','completed','Plano e referência de aceite conferidos; não autoriza efeitos externos.',[evidence('precheck business','ready')]);
+   result.resume=sddResumeDiagnosis({repo});
+   if(result.resume.status==='no_local_history')result.resume.guidance='Nenhuma execução desta aprovação foi encontrada nesta cópia. Se já houve trabalho em outra pasta, confira os identificadores e preserve os registros daquela execução antes de repetir.';
+   if(result.resume.status==='baseline_changes_unverified')result.resume.guidance='Há mudanças desde a base local registrada. Confira a tarefa e suas permissões; não use o histórico como aprovação dos arquivos atuais.';
+   if(result.resume.status==='records_unverified')result.resume.guidance='Não foi possível conferir os registros locais desta aprovação. Compare a cópia correta antes de recuperar ou substituir qualquer registro.';
    let progress;
    try{progress=sddStatus({repo});}catch{
     try{
@@ -145,6 +149,10 @@ export async function productStatus({repo,releaseId,stage,provider}={}) {
      set('implementation','blocked','Registros SDD não conferidos ou versão alterada.');
      block('sdd_records','Conferir o plano, a versão e os checkpoints antes de retomar.');
      next('implementation','blocked','cto','Reconcilie os registros da execução, não repita tarefas já aprovadas.','npm run toolkit -- sdd-status');
+     if(result.resume.status==='reconciliation_required'){
+      block('candidate_divergence','O conteúdo local difere do histórico conferido ou há históricos incompatíveis.');
+      next('implementation','blocked','cto','Compare os identificadores da versão e as áreas alteradas em uma cópia separada. Preserve os comprovantes anteriores; se for necessário mudar escopo ou base aprovada, prepare nova proposta para aceite e valide a nova versão.','npm run toolkit -- product-status');
+     }
     }
    }
    if(progress?.status==='migration_required'){

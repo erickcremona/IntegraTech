@@ -71,3 +71,34 @@ test('encerramento sem achados não gera pacote; com achados exporta apenas camp
   const maintainer = mkdtempSync(join(tmpdir(), 'feedback-maintainer-')); t.after(() => rmSync(maintainer,{recursive:true,force:true}));
   assert.equal(importFeedback({repo:maintainer,package:JSON.parse(data)}).count,1);
 });
+
+test('importação é idempotente inclusive após triagem; conflito ou item inválido não grava parte do lote', t => {
+  const repo = mkdtempSync(join(tmpdir(), 'feedback-import-idempotent-')); t.after(() => rmSync(repo, {recursive:true,force:true}));
+  const record = {id:'TF-repeat-0001',stage:'retomada',technical_description:'Resumo divergiu.',classification:'modelo',sanitized_evidence:{result:'divergente',code:'resume'}};
+  const pkg = (...records) => ({schema_version:1, records});
+  const log = join(repo,'references/toolkit-feedback.jsonl');
+  assert.equal(importFeedback({repo,package:pkg(record,record)}).count,1);
+  updateFeedback({repo,id:record.id,status:'adiado',reason:'Aguardar evidência'});
+  const prior=readFileSync(log,'utf8');
+  const same = {...record,sanitized_evidence:{code:'resume',result:'divergente'}};
+  const result=importFeedback({repo,package:pkg(same)});
+  assert.equal(result.count,0); assert.equal(result.skipped,1);
+  assert.equal(readFileSync(log,'utf8'),prior);
+  const fresh={...record,id:'TF-repeat-0002'};
+  assert.throws(()=>importFeedback({repo,package:pkg(fresh,{...record,technical_description:'Diferente'})}),/divergente/);
+  assert.throws(()=>importFeedback({repo,package:pkg(fresh,{...fresh,sanitized_evidence:{value:'privado@example.com'}})}),/sanitizado/);
+  assert.throws(()=>importFeedback({repo,package:pkg(fresh,{...fresh,id:'bad'})}),/sanitizado/);
+  assert.equal(readFileSync(log,'utf8'),prior);
+  assert.equal(listFeedback({repo}).records[0].status,'adiado');
+});
+
+test('importação não sobrescreve registro ocupado por outra operação', t => {
+  const repo=mkdtempSync(join(tmpdir(),'feedback-lock-'));t.after(()=>rmSync(repo,{recursive:true,force:true}));
+  captureFeedback({repo,record:{id:'TF-lock-0001',stage:'adoção',description:'Teste.',classification:'modelo'}});
+  const log=join(repo,'references/toolkit-feedback.jsonl'), prior=readFileSync(log,'utf8');
+  const lock=join(repo,'references/toolkit-feedback.lock');writeFileSync(lock,'');
+  assert.throws(()=>importFeedback({repo,package:{schema_version:1,records:[]}}),/ocupado/);
+  assert.throws(()=>updateFeedback({repo,id:'TF-lock-0001',status:'triado'}),/ocupado/);
+  assert.equal(readFileSync(log,'utf8'),prior);
+  assert.equal(readFileSync(lock,'utf8'),'');
+});

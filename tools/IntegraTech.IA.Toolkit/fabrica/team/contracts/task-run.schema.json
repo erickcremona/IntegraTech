@@ -376,6 +376,7 @@
               "type": "string",
               "minLength": 1
             },
+            "dotnet_package_source_sha256": { "type": "string", "minLength": 64 },
             "architecture_impact": {
               "type": "object",
               "additionalProperties": false,
@@ -465,7 +466,8 @@
           "type": "string",
           "enum": [
             "node-tests-v1",
-            "dotnet-offline-v1"
+            "dotnet-offline-v1",
+            "dotnet-mstest-offline-v1"
           ]
         },
         "profile_sha256": {
@@ -625,6 +627,14 @@
               "type": "string",
               "minLength": 1
             },
+            "execution_started": { "type": "boolean" },
+            "restore_dependencies": {
+              "type": "array", "maxItems": 5,
+              "items": { "type": "object", "additionalProperties": false, "required": ["code"],
+                "properties": { "code": {"type": "string", "enum": ["NU1101", "NU1102"]},
+                  "package_id":{"type":"string","minLength":1}, "requested_version":{"type":"string","minLength":1} }
+              }
+            },
             "isolation": {
               "type": "string",
               "enum": [
@@ -710,7 +720,8 @@
                   "sha256": {
                     "type": "string",
                     "minLength": 64
-                  }
+                  },
+                  "test_count": { "type": "integer", "minimum": 1 }
                 }
               }
             },

@@ -1,5 +1,5 @@
 import {sourceRoot,sourceFile,linkedProject,interfaceSourcePath} from './project-locations.mjs';
-import {assertSDDTask} from './sdd-workflow.mjs';
+import {assertSDDTask,sddRequired} from './sdd-workflow.mjs';
 import { inspectDesign } from './interface-design.mjs';
 import { existsSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import { resolve, relative, isAbsolute } from 'node:path';
@@ -16,7 +16,16 @@ import { validateIsolated } from './isolated-validation.mjs';
 import { evaluateUxGate } from './ux-gate.mjs';
 
 const limits = Object.freeze({ attempts: 3, corrections: 2, active_ms: 600000 });
-const profiles = ['node-tests-v1', 'dotnet-offline-v1'];
+const profiles = ['node-tests-v1', 'dotnet-offline-v1','dotnet-mstest-offline-v1'];
+const dotnetProfile = profile => profile === 'dotnet-offline-v1' || profile === 'dotnet-mstest-offline-v1';
+function approvedDotnetSource(repo,state,profile) {
+  if(!dotnetProfile(profile))return undefined;
+  const sha=state.delegation.sdd?.dotnet_package_source_sha256;
+  const approved=state.phase==='business' && sddRequired(repo) && state.delegation.sdd;
+  if(sha!==undefined&&(!approved||!/^[a-f0-9]{64}$/.test(sha)))throw new Error('Fonte .NET exige hash vinculado ao plano SDD aprovado');
+  if(profile==='dotnet-mstest-offline-v1'&&(!approved||!sha||!state.delegation.evidence_required?.length||state.delegation.evidence_required.some(p=>!/(?:^|\/)tests?\/.+\.csproj$/i.test(p))))throw new Error('MSTest exige projetos de teste explícitos e fonte .NET no plano SDD aprovado');
+  return sha?{path:contained(repo,'qa-artifacts/dotnet-packages/'+sha),sha256:sha}:undefined;
+}
 const executableChange = changed => changed.some(path => /\.(?:[cm]?[jt]sx?|[cm]?[jt]s|cs|py|go|rs|java|kt|kts|swift|rb|php|sh|ps1|sql|yml|yaml|toml|xml|json)$/i.test(path));
 const documentationOnly = changed => changed.length > 0 && changed.every(path => /\.(?:md|mdx|txt|rst|adoc)$/i.test(path));
 function requiredReviewTypes(repo,state,changed){
@@ -101,6 +110,7 @@ export function acceptCandidate({ repo, id, expectedRevision, profile }) {
   try {
     if (!profiles.includes(profile)) throw new Error('perfil não suportado');
     const state = load(repo, id, expectedRevision);
+    approvedDotnetSource(repo,state,profile);
     if (!['implementation_pending', 'correction_pending', 'validation_blocked', 'review_blocked', 'ready_for_delivery'].includes(state.status)) throw new Error('estado não permite candidato');
     const files = inventory(repo);
     const transition=state.architecture_oracle_transition;if(transition&&files.find(f=>f.path===transition.path)?.sha256!==transition.target_sha256)throw new Error('Candidato deve atualizar o oráculo arquitetural para o alvo aprovado');
@@ -133,6 +143,7 @@ function validValidation(value, profile, extraChecks=[]) {
   return value?.status === 'passed' && value.execution_mode === 'host_controlled' && value.isolation === 'unverified'
     && Array.isArray(value.checks) && value.checks.length > 0 && value.checks.every(check => check.code === 0)
     && ['inventory', 'frozen_oracles', 'host_controls', profile,...extraChecks].every(id => value.checks.some(check => check.id === id && check.code === 0))
+    && (profile!=='dotnet-mstest-offline-v1'||Array.isArray(value.test_files)&&value.test_files.length>0&&value.test_files.every(item=>Number.isSafeInteger(item.test_count)&&item.test_count>0))
     && value.environment && typeof value.environment.platform === 'string' && typeof value.environment.runtime === 'string';
 }
 function sanitizeValidation(result, profile, extraChecks=[]) {
@@ -147,8 +158,13 @@ function sanitizeValidation(result, profile, extraChecks=[]) {
     return [{kind:item.kind,case_id:item.case_id,file,file_id:typeof item.file_id==='string'&&/^file-[a-f0-9]{16}$/.test(item.file_id)?item.file_id:null,
       error_name:names.has(item.error_name)?item.error_name:'unknown',error_code:codes.has(item.error_code)?item.error_code:null}];
   }):[];
+  const restoreDependencies=result?.reason_code==='dotnet_restore_package_unavailable'&&Array.isArray(result?.restore_dependencies)?result.restore_dependencies.slice(0,5).flatMap(item=>{
+    if(!item||!['NU1101','NU1102'].includes(item.code))return [];
+    return [{code:item.code,...(typeof item.package_id==='string'&&/^[a-zA-Z0-9](?:[a-zA-Z0-9._-]{0,78}[a-zA-Z0-9])?$/.test(item.package_id)?{package_id:item.package_id}:{}),
+      ...(typeof item.requested_version==='string'&&item.requested_version.length<=64&&/^(?:[<>=\[\( ]*)\d+(?:\.\d+){0,3}(?:[-+][a-zA-Z0-9.-]+)?(?: *, *\d+(?:\.\d+){0,3}(?:[-+][a-zA-Z0-9.-]+)?)?[\]\)]?$/.test(item.requested_version)?{requested_version:item.requested_version}:{})}];
+  }):[];
   if (result?.validation_kind === 'documentation_snapshot' && status === 'passed') return { status, validation_kind: result.validation_kind, test_files: [], reason_code: 'documentation_snapshot_current', isolation: 'not_applicable', execution_mode: 'not_applicable', checks, environment: { platform: process.platform, runtime: process.version } };
-  return { status, test_files:Array.isArray(result?.test_files)?result.test_files.filter(item=>typeof item.path==='string'&&typeof item.sha256==='string').slice(0,2048):[], ...(diagnostics.length?{diagnostics}:{}), reason_code: typeof result?.reason_code === 'string' && /^[a-z0-9_]{1,100}$/.test(result.reason_code) ? result.reason_code : status === 'blocked' ? 'validation_unavailable_or_candidate_changed' : 'criteria_observed', isolation: 'unverified', execution_mode: result?.execution_mode === 'host_controlled' ? 'host_controlled' : 'unknown', checks,
+  return { status, test_files:Array.isArray(result?.test_files)?result.test_files.filter(item=>typeof item.path==='string'&&typeof item.sha256==='string').slice(0,2048).map(item=>({path:item.path,sha256:item.sha256,...(Number.isSafeInteger(item.test_count)&&item.test_count>0?{test_count:item.test_count}:{})})):[], ...(typeof result?.execution_started==='boolean'?{execution_started:result.execution_started}:{}), ...(diagnostics.length?{diagnostics}:{}), ...(restoreDependencies.length?{restore_dependencies:restoreDependencies}:{}), reason_code: typeof result?.reason_code === 'string' && /^[a-z0-9_]{1,100}$/.test(result.reason_code) ? result.reason_code : status === 'blocked' ? 'validation_unavailable_or_candidate_changed' : 'criteria_observed', isolation: 'unverified', execution_mode: result?.execution_mode === 'host_controlled' ? 'host_controlled' : 'unknown', checks,
     environment: { platform: typeof result?.environment?.platform === 'string' && /^[a-zA-Z0-9._-]{1,100}$/.test(result.environment.platform) ? result.environment.platform : 'unknown', runtime: typeof result?.environment?.runtime === 'string' && /^[a-zA-Z0-9._-]{1,100}$/.test(result.environment.runtime) ? result.environment.runtime : 'unknown' } };
 }
 export async function validateCandidate({ repo, id, expectedRevision, validator = validateIsolated }) {
@@ -160,6 +176,7 @@ export async function validateCandidate({ repo, id, expectedRevision, validator 
     if (state.attempts >= limits.attempts) throw new Error('orçamento de tentativas esgotado');
     if (fingerprint(readFileSync(new URL('../../fabrica/validation-profiles.json', import.meta.url))) !== state.engineering.profile_sha256) throw new Error('perfil alterado');
     const timeoutMs = remaining(state);
+    const dotnetPackageSource=approvedDotnetSource(repo,state,state.engineering.profile);
     const extraChecks=uiValidationChecks(repo,state);
     state.status = 'validating'; state.attempts++;
     state.engineering.operation = { kind: 'validation', started_at: new Date().toISOString(), pid: process.pid };
@@ -171,14 +188,15 @@ export async function validateCandidate({ repo, id, expectedRevision, validator 
         observed = { status: 'passed', validation_kind: 'documentation_snapshot', execution_mode: 'not_applicable', isolation: 'not_applicable', checks: [{ id: 'inventory', code: 0 }], environment: { platform: process.platform, runtime: process.version } };
       } else {
       const files = Object.fromEntries(state.engineering.files.filter(item => owns([...state.ownership.read, ...state.ownership.write], item.path)).map(item => [item.path, item.sha256]));
-      observed = await validator({ repo:sourceRoot(repo), files, profile: state.engineering.profile, timeoutMs, requestedTests:state.delegation.sdd?state.delegation.evidence_required:[], oracles: { root: contained(taskPaths(repo, id).dir, 'oracles'), files: Object.fromEntries((state.oracle_files ?? []).map(item => [item.path, item.sha256])) } });
+      observed = await validator({ repo:sourceRoot(repo), files, profile: state.engineering.profile, timeoutMs, dotnetPackageSource, requestedTests:state.delegation.sdd?state.delegation.evidence_required:[], oracles: { root: contained(taskPaths(repo, id).dir, 'oracles'), files: Object.fromEntries((state.oracle_files ?? []).map(item => [item.path, item.sha256])) } });
       }
+      if (observed?.status==='passed' && state.engineering.profile==='dotnet-mstest-offline-v1' && !state.delegation.evidence_required.every(path=>observed.test_files?.some(row=>row.path===path&&row.sha256===state.engineering.files.find(f=>f.path===path)?.sha256&&Number.isSafeInteger(row.test_count)&&row.test_count>0))) observed={...observed,status:'blocked',reason_code:'requested_tests_not_observed'};
       gate(repo, state);
       if (!current(repo, state) || !inspectTask({ repo, id }).snapshot_matches) observed = { status: 'blocked' };
     } catch { observed = { status: 'blocked' }; }
     state.engineering.spent_ms += Math.ceil(performance.now() - started);
-    const hostUnavailableBeforeExecution = observed?.status === 'blocked' && observed?.reason_code === 'host_execution_unavailable';
-    if (hostUnavailableBeforeExecution) state.attempts = Math.max(0, state.attempts - 1);
+    const blockedBeforeExecution = observed?.status === 'blocked' && observed?.execution_started === false;
+    if (blockedBeforeExecution) state.attempts = Math.max(0, state.attempts - 1);
     delete state.engineering.operation;
     const evidence = sanitizeValidation(observed, state.engineering.profile, extraChecks);
     state.engineering.validation = { ...evidence, candidate_sha256: state.engineering.candidate_sha256, oracle_sha256: fingerprint(state.oracle_files ?? []), profile_sha256: state.engineering.profile_sha256 };
