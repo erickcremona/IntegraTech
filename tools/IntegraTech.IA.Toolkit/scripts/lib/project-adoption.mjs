@@ -146,23 +146,34 @@ async function runAdoption({ progress, repo, name, context, dryRun = false, insp
     catch { progress?.('feedback', 'unavailable', 'Não foi possível registrar um achado local; preserve o diagnóstico original.'); }
   };
   progress?.('verification', 'started', 'Cópia conferida. Verificando pré-requisitos e evidências.');
+  const sourceFingerprint=()=>fingerprintToolkitFiles(baselineSource,path=>before.get(path));
   const readinessReport = auditToolkit(root, {
     provider: selectedProvider, hostDependencies,
     report: inspectOnly ? 'none' : details ? 'full' : 'summary',
     // Reuse only this operation's checked bytes. Fresh checks before and
     // during the transaction below still detect changes after the snapshot.
-    sourceFingerprint: () => fingerprintToolkitFiles(baselineSource, path => before.get(path))
+    sourceFingerprint
   });
   if (readinessReport.structural_status === 'blocked') {
     observe('structural_audit_blocked');
     throw new Error(`auditoria estrutural do toolkit bloqueou a adoção: ${readinessReport.issues.join('; ')}`);
   }
   if (inspectOnly) {
+    let scanBlocked=false;
+    if(!readinessReport.verification)try{
+      const verificationPath=contained(root,'.scratch/toolkit-verification.json');
+      const stat=lstatSync(verificationPath);
+      if(stat.isFile()&&stat.nlink===1&&stat.size<=64*1024){
+        const report=JSON.parse(readFileSync(verificationPath,'utf8'));
+        scanBlocked=report.status==='blocked'&&report.source_sha256===sourceFingerprint()
+          &&Array.isArray(report.checks)&&report.checks.some(check=>check?.check==='secret_patterns'&&check.status==='blocked');
+      }
+    }catch{/* An unreadable diagnostic does not grant permission. */}
     const blockers = [
       ...(gitBlocker ? [gitBlocker] : []),
       ...readinessReport.dependencies.checks.filter(item => item.required && item.status !== 'available')
         .map(({ id, status, reason }) => ({ id, status, reason: reason ?? null })),
-      ...(!readinessReport.verification ? [{ id: 'model_verification', status: 'verification_required', reason: 'Execute npm run verify em um ambiente que permita os subprocessos e mantenha a evidência junto deste conteúdo.' }] : [])
+      ...(!readinessReport.verification ? [{ id: 'model_verification', status: 'verification_required', reason: scanBlocked?'Execute secret-scan nesta mesma cópia e corrija o problema apontado antes de repetir npm run verify.':'Execute npm run verify em um ambiente que permita os subprocessos e mantenha a evidência junto deste conteúdo.' }] : [])
     ];
     progress?.('finish', blockers.length ? 'blocked' : 'completed', blockers.length
       ? 'Pré-checagem bloqueada. A descoberta pode continuar; veja as pendências no resultado.'
@@ -171,6 +182,7 @@ async function runAdoption({ progress, repo, name, context, dryRun = false, insp
       provider: selectedProvider, reviewers: readinessReport.dependencies.providers.map(({ id, status }) => ({ id, status })),
       model_verification: {
         status: readinessReport.verification ? 'current' : 'verification_required',
+        ...(scanBlocked?{reason_code:'secret_scan_blocked'}:{}),
         path: '.scratch/toolkit-verification.json'
       },
       next_step: blockers.length

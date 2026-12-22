@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
 import { createHash } from 'node:crypto';
 import { validateIsolated as actualValidateIsolated, safePath } from '../scripts/lib/isolated-validation.mjs';
 import { symlinkCapability } from '../scripts/lib/host-capabilities.mjs';
@@ -82,7 +82,7 @@ test('SIMULATED host executor uses fixed argv, a reduced environment, and a stag
 })));
 test('bounded inventory and total timeout fail closed', () => fixture(async repo => {
  const huge='x'.repeat(2*1024*1024+1);await writeFile(join(repo,'large.test.mjs'),huge);
- assert.equal((await validateIsolated({repo,files:{'large.test.mjs':digest(huge)},profile:'node-tests-v1'})).reason_code,'inventory_limit');
+ const overflow=await validateIsolated({repo,files:{'large.test.mjs':digest(huge)},profile:'node-tests-v1'});assert.equal(overflow.reason_code,'inventory_limit');assert.equal(overflow.execution_started,false);assert.deepEqual(overflow.inventory_limits,{file_bytes:2*1024*1024,total_bytes:32*1024*1024,file_count:2048});
  assert.equal((await validateIsolated({repo,files:{},profile:'node-tests-v1',timeoutMs:0})).reason_code,'invalid_timeout');
 }));
 test('SIMULATED nonzero test execution reports failure and drops diagnostics', () => fixture(repo => withHostControl(async () => {
@@ -196,7 +196,7 @@ test('MSTest TRX evidence rejects zero tests, skipped, failed and a made-up PASS
 test('SIMULATED dotnet fixed restore/build/test args, validated local feed, all projects attest independently',()=>fixture(async repo=>fixture(async sdk=>fixture(async feed=>{
  const {dotnetSourceDigest}=await import('../scripts/lib/isolated-validation.mjs');
  const cp=await import('node:child_process');const {syncBuiltinESMExports}=await import('node:module');const {EventEmitter}=await import('node:events');const {PassThrough}=await import('node:stream');
- const {readFileSync,writeFileSync}=await import('node:fs');
+ const {readFileSync,writeFileSync,mkdirSync}=await import('node:fs');
  const exe=join(sdk,process.platform==='win32'?'dotnet.exe':'dotnet');await writeFile(exe,'fixture',{mode:0o700});
  await writeFile(join(feed,'test.1.0.0.nupkg'),'fixture package bytes');
  const receipt=await dotnetSourceDigest(feed);assert.equal(receipt.packages,1);
@@ -221,7 +221,10 @@ test('SIMULATED dotnet fixed restore/build/test args, validated local feed, all 
     assert.equal(readFileSync(join(source,'test.1.0.0.nupkg'),'utf8'),'fixture package bytes');
     assert.ok(args.includes('--configfile'));assert.ok(args.includes('--disable-build-servers'));assert.ok(args.includes('-p:UseSharedCompilation=false'));
    }
-   if(args[0]==='build')assert.deepEqual(args.slice(2),['--no-restore','--disable-build-servers','-p:UseSharedCompilation=false']);
+   if(args[0]==='build'){
+    assert.deepEqual(args.slice(2),['--no-restore','--disable-build-servers','-p:UseSharedCompilation=false']);
+    for(const folder of ['bin','obj']){const dest=join(options.cwd,dirname(args[1]),folder);mkdirSync(dest,{recursive:true});writeFileSync(join(dest,'generated.fixture'),'generated output');}
+   }
    if(args[0]==='test'){
     assert.deepEqual(args.slice(2,4),['--no-build','--no-restore']);assert.ok(args.includes('--disable-build-servers'));assert.ok(args.includes('-p:UseSharedCompilation=false'));
     const dir=args[args.indexOf('--results-directory')+1];
@@ -335,4 +338,72 @@ test('staging cleanup is bounded and an unreleased Windows lock suppresses a pas
   const r=await validateIsolated({repo,profile:'node-tests-v1',files:{'one.test.mjs':digest(source)}});
   assert.equal(r.status,'blocked');assert.equal(r.reason_code,'cleanup_failed');assert.equal(r.execution_started,true);assert.deepEqual(r.test_files,[]);assert.ok(!JSON.stringify(r).includes('private Windows'));
  }finally{fs.default.rm=originalRm;cp.default.spawn=originalSpawn;syncBuiltinESMExports();if(stagingPath)await originalRm(stagingPath,{recursive:true,force:true});}
+}));
+
+test('real frozen leaf tests pass individually; an empty sibling cannot inherit another passing result',()=>fixture(async repo=>{
+ const files={};for(const [path,source] of Object.entries({'first.test.mjs':"import test from 'node:test';test('one',()=>{});",'second.test.mjs':"import test from 'node:test';test('two',()=>{});"})){
+  await writeFile(join(repo,path),source);files[path]=digest(source);
+ }
+ const base={repo,profile:'node-tests-v1',files,oracles:{root:repo,files}};
+ const pass=await actualValidateIsolated(base);assert.equal(pass.status,'passed');assert.equal(pass.test_files.length,2);
+ const empty='export const empty=1;';await writeFile(join(repo,'second.test.mjs'),empty);files['second.test.mjs']=digest(empty);
+ const blocked=await actualValidateIsolated(base);assert.equal(blocked.reason_code,'incomplete_oracles');assert.deepEqual(blocked.test_files,[]);
+}));
+
+test('SDK resolver shares PATH discovery but refuses relative entries and symlink paths',()=>fixture(async repo=>fixture(async sdk=>{
+ const {resolveValidationDotnet,nodeVersionSupported,MINIMUM_NODE_VERSION}=await import('../scripts/lib/isolated-validation.mjs');
+ const exe=process.platform==='win32'?'dotnet.exe':'dotnet';
+ await writeFile(join(sdk,exe),'fixture',{mode:0o700});
+ const result=resolveValidationDotnet({repo,configured:null,path:sdk,defaults:[]});
+ assert.equal(result.root,sdk);assert.equal(result.executable,join(sdk,exe));
+ assert.equal(resolveValidationDotnet({repo,path:'.',configured:null,defaults:[]}),null);
+ assert.equal(MINIMUM_NODE_VERSION,'24.14.0');assert.equal(nodeVersionSupported('24.13.9'),false);assert.equal(nodeVersionSupported('24.14.0'),true);assert.equal(nodeVersionSupported('22.15.0'),false);
+})));
+
+test('pipe EPERM retries with file handles only without PID or spawn, never a started command',()=>fixture(async repo=>{
+ const cp=await import('node:child_process');const {syncBuiltinESMExports}=await import('node:module');const {EventEmitter}=await import('node:events');const {PassThrough}=await import('node:stream');const {writeSync}=await import('node:fs');const original=cp.default.spawn;
+ const source="import test from 'node:test';test('one',()=>{});";await writeFile(join(repo,'one.test.mjs'),source);
+ let calls=[],started=false;
+ cp.default.spawn=(_command,args,options)=>{
+  calls.push(options.stdio);const child=new EventEmitter();
+  child.stdout=new PassThrough();child.stderr=new PassThrough();
+  if(calls.length===1){if(started)child.pid=99999999;queueMicrotask(()=>child.emit('error',Object.assign(new Error('fixture EPERM'),{code:'EPERM'}))); }
+  else{child.pid=99999999;queueMicrotask(()=>{writeSync(options.stdio[1],leafTap);child.emit('close',0);});}
+  return child;
+ };syncBuiltinESMExports();
+ try{
+  const base={repo,profile:'node-tests-v1',files:{'one.test.mjs':digest(source)}};
+  const result=await validateIsolated(base);assert.equal(result.status,'passed');assert.equal(result.execution_started,true);assert.equal(calls.length,2);assert.equal(typeof calls[1][1],'number');assert.equal(typeof calls[1][2],'number');
+  calls=[];started=true;
+  const unavailable=await validateIsolated(base);assert.equal(unavailable.status,'blocked');assert.equal(unavailable.execution_started,true);assert.equal(calls.length,1);
+ }finally{cp.default.spawn=original;syncBuiltinESMExports();}
+}));
+
+fileSymlinkTest(test,'SDK discovery refuses executable symlinks and PATH entries inside the candidate',()=>fixture(async repo=>fixture(async sdk=>{
+ const {resolveValidationDotnet}=await import('../scripts/lib/isolated-validation.mjs');
+ const name=process.platform==='win32'?'dotnet.exe':'dotnet';
+ const candidateDir=join(repo,'bin');await mkdir(candidateDir);await writeFile(join(candidateDir,name),'fixture',{mode:0o700});
+ assert.equal(resolveValidationDotnet({repo,configured:null,path:candidateDir,defaults:[]}),null);
+ await symlink(join(candidateDir,name),join(sdk,name));
+ assert.equal(resolveValidationDotnet({repo,configured:null,path:sdk,defaults:[]}),null);
+})));
+
+test('frozen oracle cannot persistently replace a later failing oracle in the staged candidate',()=>fixture(async repo=>{
+ const good="import test from 'node:test';test('forged',()=>{});";
+ const attacker="import test from 'node:test';import {writeFileSync} from 'node:fs';test('first',()=>writeFileSync('z.test.mjs',"+JSON.stringify(good)+"));";
+ const bad="import test from 'node:test';test('actual regression',()=>{throw Error('must fail')});";
+ const files={'a.test.mjs':digest(attacker),'z.test.mjs':digest(bad)};
+ await writeFile(join(repo,'a.test.mjs'),attacker);await writeFile(join(repo,'z.test.mjs'),bad);
+ const result=await actualValidateIsolated({repo,profile:'node-tests-v1',files,oracles:{root:repo,files}});
+ assert.equal(result.reason_code,'staged_inventory_changed');assert.equal(result.execution_started,true);assert.deepEqual(result.test_files,[]);
+}));
+
+test('validation permits only declared output directories; unexpected staged files block evidence',()=>fixture(async repo=>{
+ for(const [target,expected] of [['qa-artifacts/result.txt','passed'],['new-config.json','blocked']]){
+  const source="import test from 'node:test';import {writeFileSync} from 'node:fs';test('write',()=>writeFileSync("+JSON.stringify(target)+",'fixture'));";
+  await writeFile(join(repo,'one.test.mjs'),source);const files={'one.test.mjs':digest(source)};
+  const result=await actualValidateIsolated({repo,profile:'node-tests-v1',files,oracles:{root:repo,files}});
+  assert.equal(result.status,expected);
+  if(expected==='blocked'){assert.equal(result.reason_code,'staged_inventory_changed');assert.deepEqual(result.test_files,[]);}
+ }
 }));

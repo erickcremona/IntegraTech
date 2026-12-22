@@ -1,3 +1,5 @@
+import {MINIMUM_NODE_VERSION,nodeVersionSupported} from './host-dependencies.mjs';
+import {onboarding} from './project-adoption.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { runProcess } from './providers.mjs';
@@ -18,13 +20,12 @@ const agentPaths = {
   cursor: name => `.cursor/agents/${name}.md`
 };
 
-export async function diagnoseLocalSetup({ repo, nodeVersion = process.version, runner = runProcess } = {}) {
+export async function diagnoseLocalSetup({ repo, provider, nodeVersion = process.version, runner = runProcess } = {}) {
   const root = resolve(repo ?? process.cwd());
-  const numericVersion = String(nodeVersion).replace(/^v/, '').split('.').map(Number);
-  const major = numericVersion[0];
+  const validVersion=/^v?\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/.test(String(nodeVersion));
   const runtime = {
-    status: Number.isInteger(major) ? major >= 22 ? 'ready' : 'unsupported' : 'unknown',
-    version: String(nodeVersion), minimum: '22'
+    status: validVersion ? nodeVersionSupported(nodeVersion) ? 'ready' : 'unsupported' : 'unknown',
+    version: String(nodeVersion), minimum: MINIMUM_NODE_VERSION
   };
   const curlResult = await runner({ command: 'curl', args: ['--version'], timeoutMs: 5000 });
   const curlOutput = curlResult.code === 0 && !curlResult.timedOut && !curlResult.overflow ? curlResult.stdout : '';
@@ -36,7 +37,14 @@ export async function diagnoseLocalSetup({ repo, nodeVersion = process.version, 
   const identity = readJson(join(root, 'project.json'));
   const projectName = typeof identity?.name === 'string' && /^[A-Za-z][A-Za-z0-9]{0,49}$/.test(identity.name) ? identity.name : null;
   const projectSlug = typeof identity?.slug === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(identity.slug) ? identity.slug : projectName?.toLowerCase();
-  const providerSelection = identity?.provider;
+  let providerSelection=provider??identity?.provider;
+  let providerSource=provider!==undefined?'explicit':'manifest', intentInvalid=false;
+  if(provider===undefined&&identity?.is_model===true){
+    try{
+      const intent=onboarding({repo:root});
+      if(intent.status==='prepared_for_discovery'){providerSelection=intent.provider;providerSource='adoption_intent';}
+    }catch{intentInvalid=true;providerSelection=null;providerSource='adoption_intent';}
+  }
   const toolkit = projectName ? join(root, 'tools', `${projectName}.IA.Toolkit`) : null;
   const factory = toolkit && join(toolkit, 'fabrica');
   const catalog = factory && readJson(join(factory, 'team/catalog.yaml'));
@@ -67,17 +75,18 @@ export async function diagnoseLocalSetup({ repo, nodeVersion = process.version, 
 
   const configurationErrors = [];
   if (!projectName) configurationErrors.push('project.json ausente ou nome de fábrica inválido.');
-  if (!selected.length) configurationErrors.push('Provedor ausente ou inválido em project.json.');
+  if(intentInvalid)configurationErrors.push('A intenção de adoção existente não pôde ser conferida. Preserve o registro e reconcilie antes de continuar.');
+  else if (!selected.length) configurationErrors.push('Provedor ausente ou inválido na configuração selecionada.');
   if (!roles.length) configurationErrors.push('Catálogo de agentes ausente ou inválido.');
   if (roles.length !== catalogEntries.length) configurationErrors.push('Catálogo contém identificador inválido de agente ou skill.');
   const adapterStatus = configurationErrors.length || missingCoreSkills.length ? 'unknown'
     : missingSkills.length || missingAgents.length || missingEntrypoints.length ? 'degraded' : 'ready';
-  const adapters = { status: adapterStatus, provider_selection: providerSelection ?? null,
+  const adapters = { status: adapterStatus, provider_selection: providerSelection ?? null, provider_selection_source:providerSource,
     providers: selected, missing_core_skills: missingCoreSkills,
     missing_skills: missingSkills, missing_agents: missingAgents,
     missing_entrypoints: missingEntrypoints, errors: configurationErrors };
   const instructions = [];
-  if (runtime.status === 'unsupported' || runtime.status === 'unknown') instructions.push('Instale Node.js 22 ou superior e reabra o terminal: https://nodejs.org/');
+  if (runtime.status === 'unsupported' || runtime.status === 'unknown') instructions.push(`Instale Node.js ${MINIMUM_NODE_VERSION} ou superior e reabra o terminal: https://nodejs.org/`);
   if (tools.curl.status === 'missing') instructions.push('Instale curl pelo gerenciador de pacotes do seu sistema operacional ou use https://curl.se/download.html; pesquisa externa ficará bloqueada até então.');
   if (tools.curl.status === 'unverified') instructions.push('A inspeção do curl não pôde ser concluída; não presuma que está ausente. Repita o diagnóstico em um ambiente que permita executar o comando.');
   if (missingCoreSkills.length) instructions.push(`Skill(s) do núcleo ausente(s): ${missingCoreSkills.join(', ')}. Restaure os arquivos ausentes do toolkit local antes das tarefas que dependam dessa especialização.`);
@@ -88,6 +97,7 @@ export async function diagnoseLocalSetup({ repo, nodeVersion = process.version, 
     status,
     runtime,
     tools,
+    network:'not_checked',
     adapters,
     recovery: {
       preview_command: missingSkills.length || missingAgents.length || missingEntrypoints.length
@@ -101,7 +111,7 @@ export async function diagnoseLocalSetup({ repo, nodeVersion = process.version, 
       missing_adapter_skill: 'Leia a skill correspondente em tools/<Nome>.IA.Toolkit/fabrica/skills e prossiga na sessão nativa.',
       missing_core_skill: 'Use a skill de governança disponível no toolkit local e os registros/contexto do projeto; continue trabalho independente e sinalize a limitação da especialização.',
       independent_work: ['discovery', 'manutenção que não dependa de pesquisa externa', 'tarefas não relacionadas à especialização ausente'],
-      research_external: tools.curl.status === 'available' && runtime.status === 'ready' ? 'available' : 'blocked_until_prerequisite'
+      research_external: tools.curl.status === 'available' && runtime.status === 'ready' ? 'not_checked' : 'blocked_until_prerequisite'
     },
     blocking_capabilities: [
       ...(runtime.status === 'ready' ? [] : ['execução do toolkit neste runtime']),

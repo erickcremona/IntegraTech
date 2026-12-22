@@ -117,3 +117,57 @@ test('dispatcher binds the exact package to expected hashes and rejects mutation
   assert.equal(mismatched.status, 'blocked');
   assert.equal(called, false);
 });
+
+test('dispatcher: known secret patterns block package or task before provider invocation', async () => {
+  const { dispatch } = await import(new URL('scripts/lib/dispatcher.mjs', toolkit));
+  const syntheticToken = ['ghp', 'X'.repeat(36)].join('_');
+  for (const location of ['file', 'task']) {
+    const { repo, task } = fixture();
+    if (location === 'file') writeFileSync(join(repo, 'README.md'), 'Neutral example ' + syntheticToken);
+    else task.objective = 'Neutral example ' + syntheticToken;
+    let calls = 0;
+    const result = await dispatch({ repo, task, provider: 'codex', phase: 'toolkit', files: ['README.md'],
+      probe: async () => { calls++; return { status: 'available' }; },
+      runner: async () => { calls++; return { code: 0, stdout: '' }; } });
+    assert.equal(result.status, 'blocked');
+    assert.equal(calls, 0);
+    assert.equal(JSON.stringify(result).includes(syntheticToken), false);
+  }
+});
+test('dispatcher: known secret patterns in provider response do not persist a review', async () => {
+  const { dispatch } = await import(new URL('scripts/lib/dispatcher.mjs', toolkit));
+  const { repo, task, review } = fixture();
+  const syntheticToken = ['ghp', 'X'.repeat(36)].join('_');
+  review.residual_risk = 'Neutral example ' + syntheticToken;
+  const result = await dispatch({ repo, task, provider: 'codex', phase: 'toolkit', files: ['README.md'],
+    probe: async () => ({ status: 'available' }), runner: async () => ({ code: 0, stdout: JSON.stringify(review) }) });
+  assert.equal(result.status, 'blocked');
+  assert.equal(result.output, undefined);
+  assert.equal(JSON.stringify(result).includes(syntheticToken), false);
+});
+
+test('shared secret scanner has bounded practical scan time on a large neutral identifier', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const scanModule = new URL('scripts/lib/secret-patterns.mjs', toolkit).href;
+  const script = `import { scanText } from ${JSON.stringify(scanModule)}; console.log(JSON.stringify(scanText('a'.repeat(160000))));`;
+  const output = execFileSync(process.execPath, ['--input-type=module', '-e', script], { encoding:'utf8', timeout:5000 });
+  assert.deepEqual(JSON.parse(output), []);
+  const { scanText } = await import(scanModule);
+  const syntheticUrl = ['https://demo', ':fictitious', '@public.example.org'].join('');
+  assert.deepEqual(scanText(syntheticUrl), ['credential_url']);
+});
+
+test('dispatcher: known secret patterns in canonical governance or skill block the entire prompt before provider probe', async () => {
+  const { dispatch } = await import(new URL('scripts/lib/dispatcher.mjs', toolkit));
+  const syntheticToken = ['ghp','X'.repeat(36)].join('_');
+  for(const origin of ['governance.md','SKILL.md']){
+    const {repo,task}=fixture();
+    let calls=0;
+    const result=await dispatch({repo,task,provider:'codex',phase:'toolkit',files:['README.md'],
+      readCanonical:(path,encoding)=>readFileSync(path,encoding)+(String(path).endsWith(origin)?'\n'+syntheticToken:''),
+      probe:async()=>{calls++;return{status:'available'};},runner:async()=>{calls++;return{code:0,stdout:''};}});
+    assert.equal(result.status,'blocked');
+    assert.equal(calls,0);
+    assert.equal(JSON.stringify(result).includes(syntheticToken),false);
+  }
+});

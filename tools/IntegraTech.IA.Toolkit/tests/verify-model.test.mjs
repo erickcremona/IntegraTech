@@ -28,3 +28,10 @@ test('timeout global de verify cobre a suíte serial medida', () => {
   assert.match(source, /status,completed_at:new Date\(\)\.toISOString\(\)/);
   assert.match(source, /--test-reporter=tap/);
 });
+
+test('verification reports sanitized archive/tracked scan scope and blocked findings before emitting evidence',()=>{
+  assert.match(source,/check:\s*'secret_patterns',\s*status:\s*secrets\.status,\s*scope:\s*secrets\.scope/);
+  assert.match(source,/findings_count:\s*secrets\.findings\.length/);
+  assert.doesNotMatch(source,/findings:\s*secrets\.findings/);
+  assert.match(source,/nodeVersionSupported\(process\.version\)/);
+});

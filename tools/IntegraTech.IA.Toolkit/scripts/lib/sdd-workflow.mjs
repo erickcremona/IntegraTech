@@ -1,7 +1,8 @@
 import {architectureCurrent,architectureSourceSnapshot,architectureEstablished} from './architecture-inspection.mjs';
 import {isDeepStrictEqual} from 'node:util';
-import {readFileSync,lstatSync,existsSync,mkdirSync} from 'node:fs';
+import {readFileSync,lstatSync,existsSync,mkdirSync,unlinkSync,realpathSync} from 'node:fs';
 import {dirname} from 'node:path';
+import {sourceRoot,sourceBinding} from './project-locations.mjs';
 import {inspectSDDPlan} from './sdd-plan.mjs';
 import {precheck} from './governance.mjs';
 import {contained,assertSanitized} from './paths.mjs';
@@ -45,6 +46,13 @@ export function verifyReceipt(repo,action,id,seen=new Set()){
  if(receipt.candidate_sha256!==run.value.engineering?.candidate_sha256||receipt.candidate_sha256!==fingerprint(run.value.engineering?.files)||!Array.isArray(run.value.baseline_files))throw new Error('candidato de checkpoint SDD divergente');
  const expectedEvidence=run.value.engineering?.reviews?.map(item=>({path:item.path,sha256:item.sha256}));
  if(!isDeepStrictEqual(receipt.evidence,expectedEvidence)||!expectedEvidence?.length||run.value.engineering.validation?.status!=='passed'||run.value.engineering.validation?.execution_mode!=='host_controlled'||run.value.engineering.validation?.isolation!=='unverified')throw new Error('checkpoint sem evidências consistentes');
+ const engineering=run.value.engineering,validation=engineering.validation;
+ if(validation.candidate_sha256!==receipt.candidate_sha256||!Array.isArray(run.value.oracle_files)||validation.oracle_sha256!==fingerprint(run.value.oracle_files))throw new Error('checkpoint sem vínculo de oráculos');
+ for(const item of run.value.oracle_files){
+  try{if(fingerprint(readFileSync(contained(contained(repo,`qa-artifacts/loops/${receipt.run_id}/oracles`),item.path)))!==item.sha256)throw new Error();}
+  catch{throw new Error('oráculo histórico ausente ou alterado');}
+ }
+ if(!task.test_paths.every(path=>validation.test_files?.some(item=>item.path===path&&item.sha256===engineering.files.find(file=>file.path===path)?.sha256)))throw new Error('checkpoint sem atestação de testes previstos');
  for(const item of receipt.evidence??[])if(fingerprint(readFileSync(contained(repo,item.path)))!==item.sha256)throw new Error('evidência de checkpoint alterada');
  return receipt;
 }
@@ -65,7 +73,8 @@ export function sddStatus({repo}){
  for(const task of action.tasks)if(existsSync(contained(repo,receiptPath(action,task.id)))){verifyReceipt(repo,action,task.id);completed.push(task.id);}
  verifySDDFrontier(repo,action);
  const phases=plan.phases.map(phase=>({id:phase.id,completed:action.tasks.filter(task=>task.phase_id===phase.id).every(task=>completed.includes(task.id))}));
- const ready=action.tasks.filter(task=>!completed.includes(task.id)&&task.depends_on.every(id=>completed.includes(id))).map(task=>task.id);
+ const writer=readWriter(repo);
+ const ready=action.tasks.filter(task=>!completed.includes(task.id)&&task.depends_on.every(id=>completed.includes(id))&&(!writer||isDeepStrictEqual(writer,writerIdentity(repo,sddDelegation({repo,id:task.id}).task_id)))).map(task=>task.id);
  const projectState=sddRead(repo,'references/project-state.json').value;
  const status=completed.length===action.tasks.length?'completed':'in_progress';
  const activePhase=phases.find(phase=>!phase.completed)?.id??'completed';
@@ -152,4 +161,51 @@ export function sddResumeDiagnosis({repo}){
   }else result.status='baseline_changes_unverified';
  }catch{}
  return result;
+}
+
+
+// A durable lease covers the entire SDD implementation increment, not just the
+// duration of one CLI call. Its path is anchored in the actual source so two
+// management workspaces attached to that source cannot acquire it independently.
+function writerPath(repo){return contained(sourceRoot(repo),'.integratech/sdd-writer.json');}
+function writerIdentity(repo,id){
+ const canonical=realpathSync.native(repo);
+ // Only store a digest: identical copied plans/link manifests do not make
+ // separate management roots the same writer. A moved root requires reconciliation.
+ const manager=fingerprint(process.platform==='win32'?canonical.replace(/\\/g,'/').toLowerCase():canonical);
+ return {schema_version:2,run_id:id,source_binding_sha256:sourceBinding(repo)??null,manager_sha256:manager};
+}
+function readWriter(repo){
+ const path=writerPath(repo);if(!existsSync(path))return null;
+ const stat=lstatSync(path);if(!stat.isFile()||stat.size>4096)throw new Error('registro de escritor inválido');
+ const writer=JSON.parse(readFileSync(path,'utf8'));
+ if(writer.schema_version!==2||!(/^[a-f0-9]{64}$/.test(writer.manager_sha256??''))||typeof writer.run_id!=='string'||!/^sdd-[a-f0-9]{12}-[a-f0-9]{20}$/.test(writer.run_id))throw new Error('registro de escritor inválido');
+ return writer;
+}
+export function claimSDDWriter({repo,delegation,phase}){
+ if(phase!=='business'||!sddRequired(repo))return;
+ const {action}=actionPlan(repo);
+ const task=action.tasks.find(item=>item.id===delegation.sdd?.task_id);
+ if(!task)throw new Error('escritor sem tarefa SDD');
+ const id=delegation.task_id;
+ // A completed task may be inspected idempotently, but must never start another write.
+ if(existsSync(contained(repo,receiptPath(action,task.id))))throw new Error('tarefa SDD já concluída; escritor não pode ser reaberto');
+ const active=readWriter(repo),expected=writerIdentity(repo,id);
+ if(active){
+  if(!isDeepStrictEqual(active,expected))throw new Error('outro escritor SDD ativo; conclua ou reconcilie a execução antes de iniciar');
+  return;
+ }
+ // Pre-lease historical runs cannot silently be abandoned in the same plan.
+ for(const other of action.tasks){
+  if(other.id===task.id||existsSync(contained(repo,receiptPath(action,other.id))))continue;
+  const run=sddDelegation({repo,id:other.id});
+  if(existsSync(contained(repo,`qa-artifacts/loops/${run.task_id}/state.json`)))throw new Error('outro escritor SDD registrado; reconcilie a execução antes de iniciar');
+ }
+ const path=writerPath(repo);mkdirSync(dirname(path),{recursive:true});
+ try{atomicFileWrite(path,JSON.stringify(expected)+'\n',{exclusive:true});}
+ catch(error){if(error.code!=='EEXIST'||!isDeepStrictEqual(readWriter(repo),expected))throw new Error('outro escritor SDD ativo ou registro indisponível');}
+}
+export function releaseSDDWriter(repo,id){
+ const active=readWriter(repo);
+ if(isDeepStrictEqual(active,writerIdentity(repo,id)))unlinkSync(writerPath(repo));
 }

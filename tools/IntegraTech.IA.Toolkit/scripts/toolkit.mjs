@@ -4,7 +4,7 @@ import {assessArchitecture,inspectArchitectureDecision,architectureDigest} from 
 import {architectureSourceSnapshot,architectureRead} from './lib/architecture-inspection.mjs';
 import {reviewArchitecture,completeArchitecture} from './lib/architecture-workflow.mjs';
 import {routeRequest} from './lib/request-routing.mjs';
-import {initializeRelease,checkRelease,deployRelease,recordReleaseValidation} from './lib/release-workflow.mjs';
+import {initializeRelease,checkRelease,deployRelease,recordReleaseValidation,reconcileRelease} from './lib/release-workflow.mjs';
 import {productStatus} from './lib/product-status.mjs';
 import {releasePreflight} from './lib/release-preflight.mjs';
 import {attachProject,attachedProject,listAttachedProjects} from './lib/project-attachment.mjs';
@@ -18,7 +18,7 @@ import { readFileSync, writeFileSync, existsSync, lstatSync } from 'node:fs';
 import { contained } from './lib/paths.mjs';
 import { dotnetSourceDigest } from './lib/isolated-validation.mjs';
 import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { pathToFileURL, fileURLToPath } from 'node:url';
 import { catalog, precheck, checkProposedSDDPlan, route, factoryRoot, sha256 } from './lib/governance.mjs';
 import { validateContract, loadSchema, assertSupported, contractKinds } from './lib/contracts.mjs';
 import { install, validateInstalled, repoRoot } from './lib/installer.mjs';
@@ -48,7 +48,7 @@ import { captureFeedback, listFeedback, exportFeedback, updateFeedback, importFe
 import { diagnoseWindowsLaunchFailure } from './lib/windows-diagnostics.mjs';
 import { taskRunSummary, traceabilitySummary } from './lib/task-run-summary.mjs';
 
-const help = `IntegraTech Toolkit — Node.js >=22
+const help = `IntegraTech Toolkit — Node.js >=24.14.0
   help
   system-design-assess --context-file PATH --specification-file PATH
   architecture-assess --context-file PATH [--requirements-file PATH] [--repo PATH]
@@ -63,6 +63,7 @@ const help = `IntegraTech Toolkit — Node.js >=22
   release-check --id ID [--stage staging|production] [--repo PATH] [--project ID]
   release-deploy --id ID --approval-file PATH [--stage staging|production] [--dry-run] [--repo PATH] [--project ID]
   release-validate --id ID --evidence-file PATH [--stage staging|production] [--repo PATH] [--project ID]
+  release-reconcile --id ID --receipt-file PATH [--evidence-file PATH] [--dry-run] [--repo PATH] [--project ID]
   attach-project --id ID [--source PATH] [--name NOME] [--context-file PATH] [--provider codex|claude|cursor|both|all] [--dry-run] [--repo TOOLKIT]
   attached-projects [--repo TOOLKIT]
   project-status --project ID [--repo TOOLKIT]
@@ -82,7 +83,7 @@ const help = `IntegraTech Toolkit — Node.js >=22
   ui-status [--repo PATH]
   ui-generate [--repo PATH] [--dry-run]
   ui-validate [--repo PATH] [--local]
-  doctor [--quick] [--repo PATH]
+  doctor [--quick] [--provider codex|claude|cursor|both|all] [--repo PATH]
   dependencies [--provider codex|claude|cursor|both|all] [--repo PATH]
   validation-host [--provider codex|claude|cursor|both|all] [--repo PATH]
   graph sync [--repo PATH] [--file RELATIVE] [--dry-run] [--accept-changes]
@@ -171,14 +172,14 @@ export async function main(argv, services = {}) {
     'graph-validate': ['repo', 'file'], 'graph-impact': ['repo', 'file', 'id'],
     'ui-recover': ['repo'], 'ui-design-hash':['repo'],'ui-design-init':['repo'],'ui-design-check':['repo'],'ui-capabilities': [], 'ui-prepare': ['repo','dry-run'], 'ui-status': ['repo'], 'ui-generate': ['repo','dry-run'], 'ui-validate': ['repo','local'],
     'product-status':['repo','id','stage','provider'],'release-preflight':['repo','plan-file'],
-    'release-init':['repo','id'],'release-check':['repo','id','stage'],'release-deploy':['repo','id','stage','approval-file','dry-run'],'release-validate':['repo','id','stage','evidence-file'],
+    'release-init':['repo','id'],'release-check':['repo','id','stage'],'release-deploy':['repo','id','stage','approval-file','dry-run'],'release-validate':['repo','id','stage','evidence-file'],'release-reconcile':['repo','id','receipt-file','evidence-file','dry-run'],
     'sdd-plan-check':['repo','plan-file'],'sdd-plan':['repo','dry-run'],'sdd-task':['repo','id'],'sdd-status':['repo'],'sdd-complete':['repo','id','run-id'],
     'capability-status':['repo'],'capability-report':['repo','preparation-file'],
     'attach-project':['repo','id','source','name','provider','context-file','dry-run'], 'attached-projects':['repo'], 'project-status':['repo','project'],
     help: [], 'create-project': ['repo', 'name', 'target', 'provider', 'dry-run', 'context-file', 'technology-file', 'preparation-file'], precheck: ['repo', 'phase'], route: ['category','request','last-asset'], providers: [], hash: ['file'],
     onboarding: ['repo', 'name', 'context-file'], 'adopt-project': ['repo', 'name', 'context-file', 'dry-run', 'technology-file', 'provider', 'preparation-file', 'details', 'progress'], 'technology-check': ['repo', 'context-file', 'decision-file'], 'restore-adoption': ['journal', 'dry-run'],
     'research-collect': ['context-file', 'preparation-file', 'output'], 'specialist-check': ['context-file', 'preparation-file'], 'specialist-prepare': ['repo', 'preparation-file'], 'specialist-status': ['repo', 'full'], 'consultation-record': ['repo', 'file'], 'consultation-check': ['repo', 'file'], 'coherence-snapshot': ['repo'], 'coherence-run': ['repo', 'full'], 'coherence-check': ['repo', 'report-file'], 'coherence-status': ['repo'],
-    doctor: ['quick', 'repo'], dependencies: ['repo', 'provider'], 'policy-check': ['action', 'agent', 'phase', 'repo'], eval: ['mode', 'provider', 'trials', 'live'], 'run-state': ['id', 'repo'], 'close-interrupted-run': ['id', 'repo'], 'secret-scan': ['repo'],
+    doctor: ['quick', 'repo', 'provider'], dependencies: ['repo', 'provider'], 'policy-check': ['action', 'agent', 'phase', 'repo'], eval: ['mode', 'provider', 'trials', 'live'], 'run-state': ['id', 'repo'], 'close-interrupted-run': ['id', 'repo'], 'secret-scan': ['repo'],
     install: ['provider', 'target', 'dry-run'], validate: ['provider', 'repo'],
     contract: ['kind', 'file'], dispatch: ['provider', 'task', 'files', 'phase', 'repo', 'timeout'], resume: ['file'],
     'loop-handoff': ['id', 'revision', 'provider', 'repo', 'full'], 'loop-candidate': ['id', 'revision', 'profile', 'repo', 'full'], 'loop-validate': ['id', 'revision', 'repo', 'full'], 'loop-review': ['id', 'revision', 'files', 'repo', 'full'],
@@ -192,7 +193,7 @@ export async function main(argv, services = {}) {
   };
   Object.assign(allowed,{'system-design-assess':['context-file','specification-file'],'architecture-assess':['repo','context-file','requirements-file'],'architecture-check':['repo','context-file','technology-file','decision-file'],'architecture-hash':['decision-file'],'architecture-status':['repo'],'architecture-baseline':['repo'],'architecture-complete':['repo']});
   allowed['create-project'].push('architecture-file');allowed['adopt-project'].push('architecture-file');
-  const projectCommands=['dotnet-source-check','system-design-assess','architecture-status','architecture-baseline','architecture-complete','product-status','release-preflight','release-init','release-check','release-deploy','release-validate','dispatch','precheck','policy-check','loop-start','loop-advance','loop-candidate','loop-validate','loop-review','loop-status','loop-handoff','loop-recover','run-state','close-interrupted-run','specialist-prepare','specialist-status','consultation-record','consultation-check','coherence-snapshot','coherence-run','coherence-check','coherence-status','sdd-plan-check','sdd-plan','sdd-task','sdd-complete','sdd-status','capability-status','capability-report','graph-sync','graph-validate','graph-impact','ui-design-hash','ui-design-init','ui-design-check','ui-prepare','ui-recover','ui-status','ui-generate','ui-validate','technology-check'];
+  const projectCommands=['dotnet-source-check','system-design-assess','architecture-status','architecture-baseline','architecture-complete','product-status','release-preflight','release-init','release-check','release-deploy','release-validate','release-reconcile','dispatch','precheck','policy-check','loop-start','loop-advance','loop-candidate','loop-validate','loop-review','loop-status','loop-handoff','loop-recover','run-state','close-interrupted-run','specialist-prepare','specialist-status','consultation-record','consultation-check','coherence-snapshot','coherence-run','coherence-check','coherence-status','sdd-plan-check','sdd-plan','sdd-task','sdd-complete','sdd-status','capability-status','capability-report','graph-sync','graph-validate','graph-impact','ui-design-hash','ui-design-init','ui-design-check','ui-prepare','ui-recover','ui-status','ui-generate','ui-validate','technology-check'];
   for(const name of projectCommands)allowed[name].push('project');
   if (!Object.hasOwn(allowed, command) || Object.keys(options).some(key => !allowed[command].includes(key))) throw new Error('comando/opção desconhecido');
   const read = path => JSON.parse(readFileSync(resolve(path), 'utf8'));
@@ -237,6 +238,7 @@ export async function main(argv, services = {}) {
   if(command==='attached-projects')return listAttachedProjects({repo:resolve(options.repo??repoRoot)});
   if(command==='project-status'){const item=attachedProject({repo:resolve(options.repo??repoRoot),id:options.project});return {status:'attached',...item};}
   let selection;
+  const requestedRoot=command==='product-status'?resolve(options.repo??repoRoot):undefined;
   if(options.project){selection=attachedProject({repo:resolve(options.repo??repoRoot),id:options.project});options.repo=selection.repo;}
   const automatic = ['precheck', 'loop-start', 'loop-advance', 'specialist-status', 'coherence-run'].includes(command)
     ? syncGraph({ repo: resolve(options.repo ?? repoRoot) }) : undefined;
@@ -277,9 +279,10 @@ export async function main(argv, services = {}) {
     case 'capability-status': return capabilityRecommendationsStatus({repo:resolve(options.repo??repoRoot)});
     case 'capability-report': return await refreshCapabilityRecommendations({repo:resolve(options.repo??repoRoot),preparation:readDecision(options['preparation-file'])});
     case 'sdd-complete': return completeSDDTask({repo:resolve(options.repo??repoRoot),id:options.id,runId:options['run-id']});
-    case 'product-status': return {...await productStatus({repo:resolve(options.repo??repoRoot),releaseId:options.id,stage:options.stage,provider:options.provider}),...(selection?{project_id:selection.id}:{})};
+    case 'product-status': return {...await productStatus({repo:resolve(options.repo??repoRoot),releaseId:options.id,stage:options.stage,provider:options.provider,commandScope:{root:requestedRoot,project:selection?.id,launcher:fileURLToPath(import.meta.url)}}),...(selection?{project_id:selection.id}:{})};
     case 'release-preflight': return {...releasePreflight({repo:resolve(options.repo??repoRoot),planFile:options['plan-file']}),...(selection?{project_id:selection.id}:{})};
     case 'release-validate': return recordReleaseValidation({repo:resolve(options.repo??repoRoot),id:options.id,stage:options.stage,evidenceFile:options['evidence-file']});
+    case 'release-reconcile': return reconcileRelease({repo:resolve(options.repo??repoRoot),id:options.id,receiptFile:options['receipt-file'],evidenceFile:options['evidence-file'],dryRun:options['dry-run']??false});
     case 'release-init':return initializeRelease({repo:resolve(options.repo??repoRoot),id:options.id});
     case 'release-check':return checkRelease({repo:resolve(options.repo??repoRoot),id:options.id,stage:options.stage});
     case 'release-deploy':return deployRelease({repo:resolve(options.repo??repoRoot),id:options.id,stage:options.stage,approvalFile:options['approval-file'],dryRun:options['dry-run']??false});
@@ -292,7 +295,8 @@ export async function main(argv, services = {}) {
     case 'windows-diagnose': return diagnoseWindowsLaunchFailure(options.message);
     case 'feedback-triage': return updateFeedback({repo:resolve(options.repo??repoRoot),id:options.id,status:options.status,...read(options.file)});
     case 'doctor': {
-      const local = await diagnoseLocalSetup({ repo: resolve(options.repo ?? repoRoot), runner: services.environmentRunner });
+      if(options.provider!==undefined&&!['codex','claude','cursor','both','all'].includes(options.provider))return {status:'blocked',reason_code:'invalid_provider',next_step:'Escolha codex, claude, cursor, both (Codex e Claude) ou all (os três).'};
+      const local = await diagnoseLocalSetup({ repo: resolve(options.repo ?? repoRoot), provider:options.provider, runner: services.environmentRunner });
       return options.quick ? local : { ...local, provider_clis: await diagnoseProviders() };
     }
     case 'dependencies': return inspectHostDependencies({ repo: resolve(options.repo ?? repoRoot), provider: options.provider });

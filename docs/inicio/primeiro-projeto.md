@@ -4,7 +4,7 @@ Você não precisa conhecer os comandos do toolkit, editar JSON nem invocar cada
 
 ## 1. Diga o nome e o problema
 
-Para uma nova aplicação, comece em uma cópia própria do modelo. Abra a raiz no Codex, Claude Code ou Cursor, com Node.js 22+ e `curl` disponíveis. Envie, por exemplo:
+Para uma nova aplicação, comece em uma cópia própria do modelo. Abra a raiz no Codex, Claude Code ou Cursor, com Node.js 24.14.0 ou superior e `curl` disponíveis. Envie, por exemplo:
 
 > Meu projeto se chamará AgendaFacil. Quero organizar agendamentos e evitar horários duplicados. Entenda o problema, os usuários e as restrições, pesquise alternativas e apresente um plano. Não implemente antes dos aceites necessários.
 
@@ -70,5 +70,7 @@ O agente pode chamar os comandos abaixo em sua sessão. São referências, não 
 | Consultar próxima tarefa e checkpoints | `npm run toolkit -- sdd-status` |
 | Antecipar entrega (quando a estratégia estiver em preparação) | `npm run toolkit -- release-preflight` |
 | Consultar uma versão e seu ambiente | `npm run toolkit -- product-status --id ID --stage staging` |
+
+O `doctor --quick --provider cursor` (troque `cursor` pela ferramenta em uso) confere os arquivos do provedor escolhido. Sem a opção, usa a intenção já registrada ou a configuração da pasta; não verifica acesso à rede, autenticação nem janela gráfica. Em projetos existentes, preserve a seleção `--project ID` e a raiz de gestão indicada pelo painel, mesmo quando mudar de pasta.
 
 O preflight e os testes não autenticam aprovações nem validam automaticamente uma sessão de IA ou seu isolamento. Consulte [capacidades e confiabilidade](confiabilidade.md#matriz-de-capacidades). Use o [guia SDD](sdd.md) para materializar e executar o plano aprovado; planos v1 são legados e exigem migração explícita.

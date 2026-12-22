@@ -18,7 +18,7 @@ Consulte `product-status` na entrada, retomada ou pedido de andamento. É uma vi
 
 ## 1. Abra sua cópia e apresente a ideia
 
-Crie seu próprio repositório a partir do template ou baixe uma cópia. Configure Node.js >=22 para o toolkit e a ferramenta de IA escolhida com sua autenticação. Runtimes/SDKs do produto dependem da tecnologia que vier a ser aprovada. Abra a pasta do projeto. Para incluir os três conjuntos de adaptadores ao criar/adotar, peça `--provider all`; `both` inclui Codex e Claude, sem Cursor.
+Crie seu próprio repositório a partir do template ou baixe uma cópia. Configure Node.js >=24.14.0 para o toolkit e a ferramenta de IA escolhida com sua autenticação. Runtimes/SDKs do produto dependem da tecnologia que vier a ser aprovada. Abra a pasta do projeto. Para incluir os três conjuntos de adaptadores ao criar/adotar, peça `--provider all`; `both` inclui Codex e Claude, sem Cursor.
 
 No primeiro uso, o agente executa `npm run toolkit -- doctor --quick`. O comando verifica runtime, ferramenta de pesquisa e presença das skills/agentes selecionados. O relatório separa pré-requisitos efetivamente bloqueadores, adaptadores selecionados, capacidades opcionais e recomendações contextuais; uma recomendação não é requisito de adoção nem prova de instalação/uso. Se faltar um arquivo de adaptador, fornece preview e comando `install` protegido contra sobrescrita de personalizações. O CTO pode usar a skill canônica diretamente ou trabalhar sem delegar enquanto o adaptador é recuperado; a ausência de um especialista não interrompe discovery ou tarefas independentes. `curl` ausente bloqueia apenas pesquisa externa até instalação; o agente deve seguir a regra de pesquisa indisponível e não inventar fontes.
 
@@ -169,3 +169,5 @@ O system design é avaliado pelos riscos registrados na especificação; quando 
 A pesquisa externa é assíncrona de ponta a ponta: a CLI aguarda DNS, HTTPS e redirecionamentos antes de validar status, corpo e hash. `create-project`, `adopt-project`, `specialist-prepare` e `capability-report` aguardam a reconsulta antes de gravar; falhas não geram comprovantes parciais.
 
 `verify-model.mjs` usa relatório TAP exclusivo por execução e só publica evidência se o hash do toolkit permanecer igual do início ao fim. Criação exige validação atual, como adoção. No loop, falha confirmada ao iniciar o executor de validação não consome tentativa. Pareceres verificam política e disponibilidade antes de reservar o lote; depois da reserva, resultado incerto continua sem replay.
+
+Para atualizar um projeto adotado, siga [o roteiro de atualização segura](atualizar-toolkit.md); não repita a adoção nem substitua o histórico.

@@ -20,11 +20,13 @@ A matriz descreve as capacidades implementadas e seus limites; não é um result
 | Windows 10/11 do desenvolvedor | Diagnóstico da sessão e testes realizados no computador concreto | Transferência da prova da CI para seu host; sucesso de spawn com outro processo/provedor |
 | Outros ambientes | Consulte os requisitos e execute verificação compatível | Suporte comprovado apenas por instalar o Node ou o editor |
 
+A CI geral fixa Node.js 24.14.0. O workflow separado `dotnet-offline-fixture.yml` executa validação MSTest com SDK 8.0.408 em Linux e Windows; esse SDK pertence à prova de manutenção do toolkit, não é requisito de adoção. macOS, versões específicas de Windows 10/11 e sessões nativas dos provedores exigem provas próprias.
+
 Os jobs só são considerados aprovados para o commit e runner que finalizaram com sucesso. Status remoto está no workflow de validação do repositório com o filtro da branch; execuções canceladas ou não iniciadas não equivalem a aprovação. Um diagnóstico `available` não atesta comportamento de uma CLI real.
 
 ## Verificação reproduzível e CI
 
-No Windows, o executor do toolkit tenta pipes primeiro e, se receber `EPERM`, repete o comando com entrada e saídas em arquivos temporários. Isso atende hosts que bloqueiam pipes anônimos, mas permitem handles de arquivo; uma proibição real de iniciar o processo continua bloqueando a operação.
+No Windows, quando o executor comprova `EPERM` **antes de iniciar** (sem PID ou evento de spawn), pode usar entrada e saídas em arquivos temporários. Se o processo já iniciou ou o início é incerto, não repita o despacho; registre o estado e reconcilie. Uma proibição real de iniciar o processo continua bloqueando a operação.
 
 `npm run verify` executa o baseline (somente no modelo), suíte do toolkit, consistência dos adaptadores, avaliações locais e padrões de segredos. Não compila nem cria produtos de exemplo e não exige runtime de produto. Os testes de criação e adoção usam decisões e fontes simuladas por fixtures explícitas; isso não comprova pesquisa de domínio real nem execução de modelos de IA. Requer Node.js; outros utilitários podem depender de recursos locais documentados. É o comando usado em `.github/workflows/validate.yml`.
 
@@ -32,7 +34,7 @@ Os oráculos de segurança que exercitam junctions de diretório e symlinks de a
 
 O CI usa ações oficiais fixadas por SHA, conteúdo read-only, checkout sem persistir credenciais e nenhum secret de modelo. Não faz deploy nem chama modelos reais. Uma execução local não comprova que o workflow remoto passou; confira GitHub Actions.
 
-`npm run toolkit -- secret-scan` verifica padrões conhecidos nos arquivos rastreados do working tree e sinaliza artefatos sensíveis. Não revela o trecho encontrado. Arquivos binários são contabilizados como não examinados; não é um scanner completo de todos os tipos de segredo ou de histórico Git.
+`npm run toolkit -- secret-scan` verifica padrões conhecidos nos arquivos rastreados do working tree com Git ou em inventário local limitado de uma cópia ZIP sem Git e sinaliza artefatos sensíveis. Não revela o trecho encontrado. Arquivos binários são contabilizados como não examinados; não é um scanner completo de todos os tipos de segredo ou de histórico Git.
 
 ## Política e autorizações
 
@@ -58,7 +60,7 @@ O modo local mede funções e estado real de onboarding/gates com cenários sint
 
 Protocolo avalia decisões JSON, preservação do problema e perguntas necessárias; não comprova adoção ou desenvolvimento autônomo pelo modelo. Resultados com runner simulado ficam identificados como simulated_provider. Tentativas podem ser repetidas até três vezes por cenário, dentro do limite total de tempo; não há retry silencioso de ações. Ausência/erro do provedor não se transforma em aprovação.
 
-`doctor --quick` verifica Node.js >=22, curl e skills, agentes e entradas nativas do provedor selecionado; informa estado degradado, comandos de recuperação protegidos e tarefas que podem continuar. Não instala nem autentica ferramentas. `doctor` completo acrescenta executável, flags e versão detectável das CLIs Codex/Claude. Autenticação, modelo e isolamento efetivo permanecem não verificados até testes específicos no ambiente autorizado. Não imprime credenciais. A ausência de CLI não significa que uma sessão nativa do provedor não esteja disponível.
+`doctor --quick [--provider codex|claude|cursor|both|all]` verifica Node.js >=24.14.0, presença de curl e skills, agentes e entradas nativas do provedor selecionado (explícito, intenção registrada ou manifesto); não verifica acesso de rede; informa estado degradado, comandos de recuperação protegidos e tarefas que podem continuar. Não instala nem autentica ferramentas. `doctor` completo acrescenta executável, flags e versão detectável das CLIs Codex/Claude. Autenticação, modelo e isolamento efetivo permanecem não verificados até testes específicos no ambiente autorizado. Não imprime credenciais. A ausência de CLI não significa que uma sessão nativa do provedor não esteja disponível.
 
 `dependencies --provider codex|claude|cursor|both|all` complementa o doctor antes de criar/adotar: verifica Node.js, npm, `curl`, Git quando a cópia contém `.git` e CLIs/flags do dispatcher. Ausência de requisito central bloqueia a materialização e apresenta a fonte/comando sugerido, sem instalar; falha de inspeção vira `verification_required`, não “ausente”. CLI ausente/incompatível limita o dispatcher, mas não invalida sessões nativas. Plugins/MCPs e runtimes de produto não são requisitos universais; ferramentas externas são avaliadas durante discovery e instaladas somente após escopo aprovado e autorização.
 

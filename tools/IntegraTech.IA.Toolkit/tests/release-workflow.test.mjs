@@ -49,3 +49,73 @@ test('Windows release destination syntax rejects ADS, reserved devices and ambig
  for(const path of unsafe)assert.throws(()=>assertWindowsDestination(path),/destino Windows inválido/,path);
  for(const path of ['C:/f/arquivo.zip','C:/f/./arquivo.zip','C:/f/COM10.zip','//servidor/share/arquivo.zip'])assert.doesNotThrow(()=>assertWindowsDestination(path),path);
 });
+
+test('manifesto usa bytes exatos, inclusive BOM UTF-8',async t=>{
+ const f=fixture(t),{initializeRelease,checkRelease}=await api(), {createHash}=await import('node:crypto');
+ const draft=initializeRelease(f),path=join(f.repo,draft.path);
+ const prior=checkRelease(f).manifest_sha256;
+ writeFileSync(path,Buffer.concat([Buffer.from([0xef,0xbb,0xbf]),readFileSync(path)]));
+ const after=checkRelease(f).manifest_sha256;
+ assert.notEqual(after,prior);
+ assert.equal(after,createHash('sha256').update(readFileSync(path)).digest('hex'));
+});
+
+test('reconciliação não aceita recibo incompleto apenas por status distributed',async t=>{
+ const f=fixture(t),{initializeRelease,checkRelease}=await api(); initializeRelease(f);
+ writeFileSync(join(f.repo,'qa-artifacts/releases/v1/distribution-11111111-1111-1111-1111-111111111111.json'),JSON.stringify({status:'distributed'}));
+ assert.ok(checkRelease(f).blockers.includes('distribution_reconciliation'));
+});
+
+test('resolução imutável de tentativa interrompida comprova ausência ou hash e recusa conflito',async t=>{
+ const f=fixture(t),{initializeRelease,checkRelease,reconcileRelease,releaseCriteria,releaseEvidenceBinding}=await api();
+ const {fingerprint}=await import('../scripts/lib/candidate.mjs');
+ const {realpathSync}=await import('node:fs');
+ const folder=mkdtempSync(join(tmpdir(),'release-resolution-'));t.after(()=>rmSync(folder,{recursive:true,force:true}));
+ const dest=join(realpathSync.native(folder),'fixture.zip'),draft=initializeRelease(f);
+ const plan=JSON.parse(readFileSync(join(f.repo,draft.path),'utf8'));
+ const proofPath='qa-artifacts/proof.md',proofBytes=Buffer.from('\uFEFFSynthetic local observation.');
+ writeFileSync(join(f.repo,proofPath),proofBytes);
+ const proof={status:'passed',verified_by:'Fixture owner',verified_at:new Date().toISOString(),statement:'Synthetic local observation.',evidence_path:proofPath,evidence_sha256:fingerprint(proofBytes)};
+ plan.run_id='fixture-run';plan.artifact={path:'qa-artifacts/fixture.zip',sha256:fingerprint('fixture bytes')};
+ plan.target={kind:'local-artifact',environment:'staging',destination:dest,rationale:'Synthetic fixture',research:[]};
+ for(const key of releaseCriteria)plan.criteria[key]={...proof,release_binding_sha256:releaseEvidenceBinding(plan)};
+ const manifest_text='\uFEFF'+JSON.stringify(plan);writeFileSync(join(f.repo,draft.path),manifest_text);
+ const manifest_sha256=fingerprint(manifest_text),approval_text='\uFEFF'+JSON.stringify({kind:'release_deploy',decision:'approved',stage:'staging',manifest_sha256,approved_by:'Fixture owner',approved_at:new Date().toISOString(),source_reference:proofPath,source_reference_sha256:proof.evidence_sha256});
+ const createReceipt=(suffix,schema_version=3)=>{
+  const receiptFile='qa-artifacts/releases/v1/distribution-'+suffix+'.json';
+  const content=JSON.stringify({schema_version,release_id:f.id,stage:'staging',manifest_sha256,artifact_sha256:plan.artifact.sha256,manifest_text,approval_text,approval_sha256:fingerprint(approval_text),destination:dest,destination_identity:'file:'+(process.platform==='win32'?dest.toLowerCase():dest),status:'prepared',scope:'artifact_copy_only',prepared_at:new Date().toISOString()});
+  writeFileSync(join(f.repo,receiptFile),content);
+  return {receiptFile,content};
+ };
+ const a=createReceipt('11111111-1111-1111-1111-111111111111');
+ assert.ok(checkRelease(f).blockers.includes('distribution_reconciliation'));
+ const preview=await main(['release-reconcile','--repo',f.repo,'--id',f.id,'--receipt-file',a.receiptFile,'--dry-run']);
+ assert.match(await main(['help']),/release-reconcile/);
+ assert.equal(preview.observed_destination,'cancelled');
+ const evidenceFile='qa-artifacts/reconcile.json';
+ const evidence={...proof,verified_at:new Date().toISOString(),decision:'cancelled',release_id:f.id,receipt_path:a.receiptFile,receipt_sha256:preview.receipt_sha256};
+ writeFileSync(join(f.repo,evidenceFile),JSON.stringify(evidence));
+ const lock=join(f.repo,'qa-artifacts/releases/v1/deploy.lock');
+ writeFileSync(lock,'{}');
+ assert.throws(()=>reconcileRelease({...f,receiptFile:a.receiptFile,evidenceFile}),/lock/);rmSync(lock);
+ writeFileSync(dest,'unexpected bytes');
+ assert.throws(()=>reconcileRelease({...f,receiptFile:a.receiptFile,evidenceFile}),/alterado/);rmSync(dest);
+ const cancelled=await main(['release-reconcile','--repo',f.repo,'--id',f.id,'--receipt-file',a.receiptFile,'--evidence-file',evidenceFile]);
+ assert.equal(cancelled.decision,'cancelled');
+ assert.equal(readFileSync(join(f.repo,a.receiptFile),'utf8'),a.content);
+ assert.equal(existsSync(dest),false);
+ assert.throws(()=>reconcileRelease({...f,receiptFile:a.receiptFile,evidenceFile}),/encerrado/);
+ assert.ok(!checkRelease(f).blockers.includes('distribution_reconciliation'));
+ const b=createReceipt('22222222-2222-2222-2222-222222222222',2);
+ writeFileSync(dest,'fixture bytes');
+ const observed=reconcileRelease({...f,receiptFile:b.receiptFile,dryRun:true});
+ assert.equal(observed.observed_destination,'distributed');
+ writeFileSync(join(f.repo,evidenceFile),JSON.stringify({...evidence,verified_at:new Date().toISOString(),decision:'distributed',receipt_path:b.receiptFile,receipt_sha256:observed.receipt_sha256}));
+ const distributed=reconcileRelease({...f,receiptFile:b.receiptFile,evidenceFile});
+ assert.equal(distributed.decision,'distributed');assert.equal(readFileSync(join(f.repo,b.receiptFile),'utf8'),b.content);
+ assert.equal(readFileSync(dest,'utf8'),'fixture bytes');
+ assert.ok(!checkRelease(f).blockers.includes('distribution_reconciliation'));
+ // A resolution cannot be reused against changed receipt bytes.
+ writeFileSync(join(f.repo,b.receiptFile),b.content+'\n');
+ assert.ok(checkRelease(f).blockers.includes('distribution_reconciliation'));
+});

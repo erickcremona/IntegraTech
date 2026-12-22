@@ -377,3 +377,18 @@ test('restore diagnostics preserve bounded package identity without arbitrary pr
   assert.doesNotMatch(JSON.stringify(summary),/private output|private.example|private data/);
  }finally{rmSync(f.repo,{recursive:true,force:true});}
 });
+
+test('summary preserves known inventory limits and explains why staged input changes block',async()=>{
+ const {taskRunSummary}=await import('../scripts/lib/task-run-summary.mjs');
+ const f=fixture(),f2=fixture();
+ try{
+  const accepted=candidate(f);
+  const oversized=await engineering.validateCandidate({...f,expectedRevision:accepted.revision,validator:async()=>({status:'blocked',reason_code:'inventory_limit',execution_started:false,inventory_limits:{file_bytes:2*1024*1024,total_bytes:32*1024*1024,file_count:2048,private:'do not display'}})});
+  const summary=taskRunSummary({repo:f.repo,state:oversized});
+  assert.deepEqual(summary.validation.inventory_limits,{file_bytes:2*1024*1024,total_bytes:32*1024*1024,file_count:2048});
+  assert.match(summary.next_action,/limite.*inventário/i);assert.doesNotMatch(JSON.stringify(summary),/do not display/);
+  const second=candidate(f2),changed=await engineering.validateCandidate({...f2,expectedRevision:second.revision,validator:async()=>({status:'blocked',reason_code:'staged_inventory_changed',execution_started:true})});
+  const changedSummary=taskRunSummary({repo:f2.repo,state:changed});
+  assert.equal(changedSummary.validation.execution_started,true);assert.match(changedSummary.next_action,/entrada.*alterada/i);assert.equal(changed.attempts,1);
+ }finally{rmSync(f.repo,{recursive:true,force:true});rmSync(f2.repo,{recursive:true,force:true});}
+});

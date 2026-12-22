@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { closeSync } from "node:fs";
 import { spawnSync as nativeSpawnSync } from 'node:child_process';
 import { spawnSyncWithFileFallback, execFileSyncWithFileFallback } from '../scripts/lib/process-fallback.mjs';
 
@@ -38,4 +39,23 @@ test('execFileSync compatível preserva texto capturado no caminho alternativo',
   });
   assert.equal(result.stdout, 'ok');
   assert.equal(execFileSyncWithFileFallback(process.execPath, ['-e', 'process.stdout.write("ok")'], { encoding: 'utf8' }), 'ok');
+});
+
+test('EPERM after a PID or exit status is observed is never replayed',()=>{
+ for(const observation of [{status:null,pid:12345},{status:1},{status:null,signal:'SIGTERM'}]){
+  let calls=0;
+  const result=spawnSyncWithFileFallback(process.execPath,['--version'],{},()=>{calls++;return {...observation,error:Object.assign(new Error('fixture'),{code:'EPERM'})};});
+  assert.equal(result.error.code,'EPERM');assert.equal(calls,1);
+ }
+});
+
+test('capture failure after file-handle fallback preserves the second attempt evidence',()=>{
+ let calls=0;
+ const result=spawnSyncWithFileFallback(process.execPath,['--version'],{},(_cmd,_args,options)=>{
+  calls++;if(calls===1)return{status:null,pid:0,error:Object.assign(new Error('fixture EPERM'),{code:'EPERM'})};
+  closeSync(options.stdio[1]);return {status:0,pid:12345,signal:null};
+ });
+ assert.equal(calls,2);
+ assert.equal(result.pid,12345);
+ assert.equal(result.error.code,'PROCESS_FALLBACK_CAPTURE_FAILED');
 });

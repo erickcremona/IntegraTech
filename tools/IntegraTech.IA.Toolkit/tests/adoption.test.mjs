@@ -179,6 +179,54 @@ test('pré-checagem orienta reaproveitar evidência exata e pedir nova conferên
   assert.doesNotMatch(stale.next_step, /não repita/i);
 });
 
+test('pré-checagem orienta resolver a varredura bloqueada sem repetir a suíte',options,async t=>{
+  const f=await fixture();
+  t.after(()=>rmSync(f.repo,{recursive:true,force:true}));
+  const {toolkitSourceFingerprint}=await import('../scripts/lib/toolkit-audit.mjs');
+  const {generationOptions}=await import('./generation-fixture.mjs');
+  const {hostDependencies}=generationOptions({repo:f.repo});
+  const file=join(f.repo,'.scratch/toolkit-verification.json');
+  mkdirSync(dirname(file),{recursive:true});
+  const evidence={status:'blocked',source_sha256:toolkitSourceFingerprint(f.repo),checks:[{check:'secret_patterns',status:'blocked',findings_count:1,detail:'private fixture'}]};
+  writeFileSync(file,JSON.stringify(evidence));
+  const inspect=()=>f.rawAdoptProject({repo:f.repo,inspectOnly:true,hostDependencies});
+  const previous=await inspect();
+  assert.equal(previous.model_verification.reason_code,'secret_scan_blocked');
+  assert.match(previous.blockers.find(item=>item.id==='model_verification').reason,/secret-scan/);
+  assert.doesNotMatch(JSON.stringify(previous),/private fixture/);
+  writeFileSync(file,JSON.stringify({...evidence,source_sha256:'0'.repeat(64)}));
+  assert.equal((await inspect()).model_verification.reason_code,undefined);
+});
+
+test('modelo publicado com três adaptadores materializa Cursor, both e all sem colisão',options,async t=>{
+  const cursorPath='.cursor/skills/ponytail/SKILL.md';
+  for(const provider of ['cursor','both','all'])await t.test(provider,async st=>{
+    const f=await fixture();
+    st.after(()=>rmSync(f.repo,{recursive:true,force:true}));
+    // O ZIP publicado contém os adaptadores nativos de todos os provedores,
+    // inclusive os que não estavam na baseline quando o modelo usava both.
+    mkdirSync(dirname(join(f.repo,cursorPath)),{recursive:true});
+    writeFileSync(join(f.repo,cursorPath),readFileSync(join(root,cursorPath)));
+    const args={repo:f.repo,presentation:'worker',name:'AgendaFacil',context:{problem:'Evitar duplicidade no calendário fictício.'},provider};
+    assert.equal((await f.adoptProject({...args,dryRun:true})).status,'planned');
+    assert.equal((await f.adoptProject(args)).status,'adopted');
+    const identity=JSON.parse(readFileSync(join(f.repo,'project.json'),'utf8'));
+    assert.equal(identity.provider,provider);
+    assert.equal(identity.is_model,false);
+    assert.equal(existsSync(join(f.repo,cursorPath)),provider!=='both');
+  });
+});
+test('pré-checagem bloqueia alterações no adaptador canônico Cursor antes de preparar',options,async t=>{
+  const f=await fixture();
+  t.after(()=>rmSync(f.repo,{recursive:true,force:true}));
+  const file='.cursor/skills/ponytail/SKILL.md';
+  mkdirSync(dirname(join(f.repo,file)),{recursive:true});
+  const local='personalização fictícia que deve ser preservada';
+  writeFileSync(join(f.repo,file),local);
+  await assert.rejects(f.rawAdoptProject({repo:f.repo,provider:'cursor',inspectOnly:true}),/arquivo do modelo alterado: \.cursor\/skills\/ponytail\/SKILL\.md/i);
+  assert.equal(readFileSync(join(f.repo,file),'utf8'),local);
+});
+
 test('adoção: simula sem escrita e converte nome/contexto na mesma pasta', options, async () => {
   const f = await fixture({ git: true });
   const gitConfig = readFileSync(join(f.repo, '.git/config'));

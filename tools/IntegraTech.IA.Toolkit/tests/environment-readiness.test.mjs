@@ -54,7 +54,7 @@ test('local setup doctor reports ready for runtime, curl, and selected skill/age
   const { repo } = fixture();
   try {
     const { diagnoseLocalSetup } = await import('../scripts/lib/environment-readiness.mjs');
-    const report = await diagnoseLocalSetup({ repo, nodeVersion: 'v22.1.0', runner: success });
+    const report = await diagnoseLocalSetup({ repo, nodeVersion: 'v24.14.0', runner: success });
     assert.equal(report.status, 'ready');
     assert.deepEqual(report.adapters.missing_skills, []);
     assert.deepEqual(report.adapters.missing_agents, []);
@@ -68,7 +68,7 @@ test('missing optional adapters or curl report safe recovery and allow independe
     const { diagnoseLocalSetup } = await import('../scripts/lib/environment-readiness.mjs');
     rmSync(join(repo, '.cursor', 'agents', `${role.name}.md`));
     rmSync(join(repo, '.cursor', 'skills', 'ponytail', 'SKILL.md'));
-    const report = await diagnoseLocalSetup({ repo, nodeVersion: 'v24.0.0', runner: async () => ({ code: null, error: 'ENOENT', stdout: '' }) });
+    const report = await diagnoseLocalSetup({ repo, nodeVersion: 'v24.14.0', runner: async () => ({ code: null, error: 'ENOENT', stdout: '' }) });
     assert.equal(report.status, 'degraded');
     assert.deepEqual(report.adapters.missing_agents.map(item => item.agent), [role.name]);
     assert.ok(report.adapters.missing_skills.some(item => item.skill === 'ponytail'));
@@ -85,11 +85,11 @@ test('runtime below minimum and invalid provider are diagnosed without false rea
   const { repo } = fixture('invalid');
   try {
     const { diagnoseLocalSetup } = await import('../scripts/lib/environment-readiness.mjs');
-    const report = await diagnoseLocalSetup({ repo, nodeVersion: 'v20.9.0', runner: success });
+    const report = await diagnoseLocalSetup({ repo, nodeVersion: 'v22.15.0', runner: success });
     assert.equal(report.status, 'degraded');
     assert.equal(report.runtime.status, 'unsupported');
     assert.equal(report.adapters.status, 'unknown');
-    assert.ok(report.recovery.instructions.some(item => item.includes('Node.js 22')));
+    assert.ok(report.recovery.instructions.some(item => item.includes('Node.js 24.14.0')));
   } finally { rmSync(repo, { recursive: true, force: true }); }
 });
 
@@ -100,7 +100,7 @@ test('doctor rejects unsafe role and skill names from the local catalog', async 
     writeFileSync(join(repo, 'tools', 'Demo.IA.Toolkit', 'fabrica', 'team', 'catalog.yaml'), JSON.stringify({ specialists: [
       { name: '../outside', skill: '../../outside' }
     ] }));
-    const report = await diagnoseLocalSetup({ repo, nodeVersion: 'v24.0.0', runner: success });
+    const report = await diagnoseLocalSetup({ repo, nodeVersion: 'v24.14.0', runner: success });
     assert.equal(report.status, 'degraded');
     assert.equal(report.adapters.status, 'unknown');
     assert.match(report.adapters.errors.join(' '), /identificador inválido/);
@@ -122,9 +122,9 @@ test('validation-host separates local SDK/runtime probes from restore, CUA, desk
   const {repo}=fixture('codex');
   try {
     const calls=[];
-    const report=inspectValidationHost({repo,dependencies:()=>({providers:[]}),runner:(command,args)=>{
+    const report=inspectValidationHost({repo,dependencies:()=>({providers:[]}),sdkResolver:()=>({root:repo,executable:'dotnet'}),runner:(command,args)=>{
       calls.push(args.join(' '));
-      if(command===process.execPath)return {available:true,stdout:'v22.1.0'};
+      if(command===process.execPath)return {available:true,stdout:args[0]==='--help'?'--test-isolation':'v24.14.0'};
       return {available:true,stdout:args[0]==='--list-runtimes'?'Microsoft.NETCore.App 8.0.0 [redacted]\nMicrosoft.WindowsDesktop.App 8.0.0 [redacted]':'8.0.100'};
     }});
     const dotnet=report.profiles.find(p=>p.id==='dotnet-offline-v1');
@@ -141,7 +141,7 @@ test('validation-host separates local SDK/runtime probes from restore, CUA, desk
     assert.equal(mstest.package_source.status,'not_checked');
     assert.equal(mstest.restore,'not_checked');
     assert.match(mstest.next_action,/dotnet-source-check/);
-    assert.deepEqual(calls,['--version','--version','--list-runtimes']);
+    assert.deepEqual(calls,['--version','--help','--version','--list-runtimes']);
   } finally { rmSync(repo,{recursive:true,force:true}); }
 });
 
@@ -154,11 +154,33 @@ test('validation-host avoids a misleading SDK pass when version is absent or exe
       [{available:false,error:'ENOENT'},'dotnet_sdk_not_observed'],
       [{available:false,error:'EPERM'},'host_execution_unavailable']
     ]){
-      const report=inspectValidationHost({repo,dependencies:()=>({providers:[]}),runner:()=>result});
+      const report=inspectValidationHost({repo,dependencies:()=>({providers:[]}),sdkResolver:()=>({root:repo,executable:'dotnet'}),runner:()=>result});
       const dotnet=report.profiles.find(p=>p.id==='dotnet-offline-v1');
       assert.notEqual(dotnet.status,'probe_passed');
       assert.equal(dotnet.reason_code,reason);
       assert.equal(dotnet.restore,'not_checked');
     }
   } finally { rmSync(repo,{recursive:true,force:true}); }
+});
+
+test('doctor resolves explicit provider, saved adoption intention, and manifest in that order without testing network', async () => {
+  const {repo}=fixture('both');
+  try {
+    const {main}=await import('../scripts/toolkit.mjs');
+    writeFileSync(join(repo,'project.json'),JSON.stringify({name:'Demo',provider:'both',is_model:true}));
+    const flags=['doctor','--quick','--repo',repo];
+    const run=async args=>main(args,{environmentRunner:success});
+    assert.equal((await run(flags)).adapters.provider_selection_source,'manifest');
+    mkdirSync(join(repo,'.scratch'));
+    writeFileSync(join(repo,'.scratch/adoption-intent.json'),JSON.stringify({schema_version:1,status:'prepared_for_discovery',name:'AgendaFacil',problem:'Evitar horários duplicados',provider:'cursor',architecture:{starting_profile:'simple-application',status:'not_assessed'}}));
+    const saved=await run(flags);
+    assert.deepEqual(saved.adapters.providers,['cursor']);
+    assert.equal(saved.adapters.provider_selection_source,'adoption_intent');
+    assert.equal(saved.fallback.research_external,'not_checked');
+    assert.equal(saved.network,'not_checked');
+    const explicit=await run([...flags,'--provider','claude']);
+    assert.deepEqual(explicit.adapters.providers,['claude']);
+    assert.equal(explicit.adapters.provider_selection_source,'explicit');
+    assert.equal((await run([...flags,'--provider','unknown'])).status,'blocked');
+  } finally {rmSync(repo,{recursive:true,force:true});}
 });

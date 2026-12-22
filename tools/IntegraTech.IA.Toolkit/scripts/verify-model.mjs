@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { repoRoot } from './lib/installer.mjs';
 import { evaluateLocal } from './lib/evaluations.mjs';
 import { scanRepository } from './lib/secret-scan.mjs';
+import { MINIMUM_NODE_VERSION, nodeVersionSupported } from './lib/isolated-validation.mjs';
 import { main } from './toolkit.mjs';
 import { runProcess } from './lib/providers.mjs';
 import { failureCode, testSuiteOutcome } from './lib/verify-report.mjs';
@@ -62,6 +63,10 @@ async function toolkitTests(label, root, name, hostSymlink) {
 }
 let identity, verificationSourceHash;
 try {
+  if(!nodeVersionSupported(process.version)){
+    results.push({check:'node_runtime',status:'blocked',reason_code:'node_runtime_incompatible',minimum_version:MINIMUM_NODE_VERSION});
+    throw new Error('O toolkit precisa de Node.js '+MINIMUM_NODE_VERSION+' ou superior. Atualize e confira a versão antes de executar a suíte.');
+  }
   identity = JSON.parse(readFileSync(join(repoRoot, 'project.json'), 'utf8'));
   if (identity.is_model) {
     const baseline = templateBaseline();
@@ -84,8 +89,9 @@ try {
   if (evals.failed) throw new Error('Avaliações locais falharam.');
   results.push({ check: 'local_evals', status: 'passed', cases: evals.passed, proves_model_behavior: false });
   const secrets = scanRepository(repoRoot);
-  if (secrets.status !== 'passed') throw new Error('Varredura de padrões de credenciais/artefatos falhou; execute secret-scan.');
-  results.push({ check: 'secret_patterns', status: secrets.status, binary_skipped: secrets.binary_skipped });
+  results.push({ check: 'secret_patterns', status: secrets.status, scope: secrets.scope,
+    scanned: secrets.scanned, binary_skipped: secrets.binary_skipped, findings_count: secrets.findings.length });
+  if(secrets.status!=='passed')throw new Error('A varredura de arquivos bloqueou a verificação. Consulte secret-scan nesta mesma cópia e corrija o problema apontado antes de repetir.');
   if (identity.is_model) {
     const sourceHash = toolkitSourceFingerprint(repoRoot);
     if (sourceHash !== verificationSourceHash) throw new Error('O toolkit mudou durante a verificação; nenhuma evidência de aprovação foi emitida. Execute novamente.');

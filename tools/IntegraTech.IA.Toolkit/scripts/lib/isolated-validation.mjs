@@ -1,13 +1,41 @@
 import { spawn } from 'node:child_process';
-import { constants } from 'node:fs';
-import { lstat, readdir, realpath, open, mkdtemp, mkdir, writeFile, rm, access } from 'node:fs/promises';
+import { constants, lstatSync, accessSync } from 'node:fs';
+import { lstat, readdir, opendir, realpath, open, mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { tmpdir, platform } from 'node:os';
-import { join, dirname, isAbsolute, relative } from 'node:path';
+import { join, dirname, isAbsolute, relative, resolve, delimiter } from 'node:path';
 import { assertNoLinks } from './paths.mjs';
 import { scanText } from './secret-scan.mjs';
 import { symlinkCapability } from './host-capabilities.mjs';
 const MAX_FILE = 2 * 1024 * 1024, MAX_TOTAL = 32 * 1024 * 1024, MAX_FILES = 2048;
+export const MINIMUM_NODE_VERSION='24.14.0';
+export function nodeVersionSupported(version){
+ const match=String(version??'').match(/^v?(\d+)\.(\d+)\.(\d+)$/);
+ if(!match)return false;
+ const [major,minor,patch]=match.slice(1).map(Number);
+ return major>24||major===24&&(minor>14||minor===14&&patch>=0);
+}
+export const VALIDATION_INVENTORY_LIMITS=Object.freeze({file_bytes:MAX_FILE,total_bytes:MAX_TOTAL,file_count:MAX_FILES});
+export function resolveValidationDotnet({repo,configured=process.env.DOTNET_ROOT,path=process.env.PATH,defaults=[process.platform==='win32'?'C:/Program Files/dotnet':'/usr/share/dotnet',join(repo,'.integratech-dotnet')]}={}){
+ const executableName=process.platform==='win32'?'dotnet.exe':'dotnet';
+ const paths=typeof path==='string'?path.split(delimiter):[];
+ for(const candidate of [configured,...defaults,...paths]){
+  if(typeof candidate!=='string'||!isAbsolute(candidate))continue;
+  const root=resolve(candidate),executable=join(root,executableName);
+  // Treat PATH as host discovery only; do not execute a candidate-controlled shim.
+  if(paths.includes(candidate)&&candidate!==configured&&!defaults.includes(candidate)){
+   const rel=relative(resolve(repo),root);
+   if(!rel||!isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+(process.platform==='win32'?'\\':'/')))continue;
+  }
+  try{
+   assertNoLinks(executable);
+   if(!lstatSync(root).isDirectory()||!lstatSync(executable).isFile())continue;
+   accessSync(executable,process.platform==='win32'?constants.F_OK:constants.X_OK);
+   return {root,executable};
+  }catch{}
+ }
+ return null;
+}
 const errorNames = new Set(['AssertionError', 'TypeError', 'ReferenceError', 'SyntaxError', 'RangeError', 'URIError', 'AggregateError', 'Error']);
 const errorCodes = new Set(['ERR_TEST_FAILURE', 'ERR_ASSERTION', 'ERR_MODULE_NOT_FOUND', 'ERR_REQUIRE_ESM', 'ERR_INVALID_ARG_TYPE', 'ENOENT', 'EACCES', 'EPERM', 'ETIMEDOUT']);
 function result(status, isolation, checks, reason_code) {
@@ -67,31 +95,47 @@ function nugetMissingDependencies(output){
 }
 // This runner constrains commands, environment, output and time. It does not isolate
 // candidate code from the current user's OS permissions, network or files.
-async function run(executable,args,deadline,oracleTests,{cwd,env,allowLeafTests=false}) {
+async function runOnce(executable,args,deadline,oracleTests,{cwd,env,allowLeafTests=false,fileHandles}) {
  return new Promise(resolveRun => {
   if(Date.now()>=deadline){resolveRun({code:-1,timed:true,execution_started:false});return;}
-  let bytes=0, timed=false, overflow=false, child, timer, output="", stderr="", started=false;
+  let bytes=0, timed=false, overflow=false, child, timer, poller, output="", stderr="", started=false, stopped=false, finished=false;
   const stop=()=>{
+   if(stopped||finished||!Number.isInteger(child?.pid)||child.pid<=0)return;stopped=true;
    if(platform()==='win32'){
     try { const root=process.env.SystemRoot??process.env.WINDIR??'C:\\Windows';const killer=spawn(join(root,'System32','taskkill.exe'),['/PID',String(child.pid),'/T','/F'],{env:{SystemRoot:root,WINDIR:root},stdio:'ignore',windowsHide:true,shell:false}); killer.unref(); } catch {}
    } else { try {process.kill(-child.pid,'SIGKILL');}catch{} }
   };
-  try { child=spawn(executable,args,{cwd,env,stdio:['ignore','pipe','pipe'],detached:platform()!=='win32',shell:false,windowsHide:true}); }
-  catch(error) { resolveRun({code:-1,startError:true,execution_started:!['ENOENT','EPERM','EACCES'].includes(error?.code)}); return; }
+  try { child=spawn(executable,args,{cwd,env,stdio:fileHandles?['ignore',...fileHandles.map(handle=>handle.fd)]:['ignore','pipe','pipe'],detached:platform()!=='win32',shell:false,windowsHide:true}); }
+  catch(error) { resolveRun({code:-1,startError:true,execution_started:!['ENOENT','EPERM','EACCES'].includes(error?.code),fallbackAllowed:error?.code==='EPERM'}); return; }
   const count=(data,retain)=>{bytes+=data.length;if(bytes>65536){overflow=true;stop();}else if(retain)output+=data.toString('utf8');else stderr+=data.toString('utf8');};
   started=Number.isInteger(child.pid)&&child.pid>0;
   child.on('spawn',()=>{started=true;});
-  child.stdout.on('data',data=>count(data,true)); child.stderr.on('data',data=>count(data,false));
+  if(fileHandles){
+   const checkSize=async()=>{try{const sizes=await Promise.all(fileHandles.map(handle=>handle.stat()));if(sizes.reduce((sum,st)=>sum+st.size,0)>65536){overflow=true;stop();}}catch{overflow=true;stop();}};
+   poller=setInterval(()=>void checkSize(),50);
+  }else{child.stdout.on('data',data=>count(data,true)); child.stderr.on('data',data=>count(data,false));}
   timer=setTimeout(()=>{timed=true;stop();},Math.max(1,deadline-Date.now()));
-  child.on('error',error=>{clearTimeout(timer);resolveRun({code:-1,startError:true,execution_started:started||Number.isInteger(child.pid)&&child.pid>0||!['ENOENT','EPERM','EACCES'].includes(error?.code)});});
-  child.on('close',code=>{
-   clearTimeout(timer);
+  child.on('error',error=>{finished=true;clearTimeout(timer);clearInterval(poller);const execution_started=started||Number.isInteger(child.pid)&&child.pid>0||!['ENOENT','EPERM','EACCES'].includes(error?.code);resolveRun({code:-1,startError:true,execution_started,fallbackAllowed:error?.code==='EPERM'&&!execution_started});});
+  child.on('close',async code=>{
+   finished=true;clearTimeout(timer);clearInterval(poller);
+   if(fileHandles&&!overflow){
+    try{
+     const sizes=await Promise.all(fileHandles.map(handle=>handle.stat()));
+     if(sizes.reduce((sum,st)=>sum+st.size,0)>65536)overflow=true;
+     else for(const [i,handle]of fileHandles.entries()){
+      const size=sizes[i].size;const buffer=Buffer.alloc(size+1);
+      const {bytesRead}=await handle.read(buffer,0,buffer.length,0);
+      if(bytesRead!==size){overflow=true;break;}
+      count(buffer.subarray(0,bytesRead),i===0);
+     }
+    }catch{overflow=true;}
+   }
    let passedTests=/^PASS:/m.test(output)?1:0,incomplete=false;
    if(oracleTests) {
     // Process-isolated Node's stock parent TAP reporter escapes child output.
     // Accept only its terminal aggregate, never a child's isolated '# pass'.
     const summary=output.match(/(?:^|\n)1\.\.(\d+)\n# tests (\d+)\n# suites (\d+)\n# pass (\d+)\n# fail (\d+)\n# cancelled (\d+)\n# skipped (\d+)\n# todo (\d+)\n# duration_ms [0-9.]+\n?$/);
-   const fallback=oracleTests.some(path=>output.split('\n').map(line=>line.replaceAll('\\#','#')).some(line=>[path,join('/workspace',path),cwd?join(cwd,path).replaceAll('\\','/'):path].some(label=>line===`# Subtest: ${label}`||/^ok \d+ - /.test(line)&&line.replace(/^ok \d+ - /,'')===label)));
+   const fallback=oracleTests.some(path=>output.split(/\r?\n/).map(line=>line.replaceAll('\\#','#').replaceAll('\\','/')).some(line=>[path,join('/workspace',path),cwd?join(cwd,path).replaceAll('\\','/'):path].some(label=>line===`# Subtest: ${label}`||/^ok \d+ - /.test(line)&&line.replace(/^ok \d+ - /,'')===label)));
     const observedFiles=Number(summary?.[3]??0)+(allowLeafTests?Number(summary?.[4]??0)+Number(summary?.[7]??0):0);
     incomplete=!summary||fallback||Number(summary[4])<1||Number(summary[5])!==0||Number(summary[6])!==0||Number(summary[7])!==0||Number(summary[8])!==0||observedFiles<oracleTests.length||Number(summary[1])<1||Number(summary[1])>Number(summary[2])||Number(summary[4])+Number(summary[7])!==Number(summary[2]);
     passedTests=incomplete?0:Number(summary[4]);
@@ -100,6 +144,18 @@ async function run(executable,args,deadline,oracleTests,{cwd,env,allowLeafTests=
    resolveRun({code:code??-1,timed,overflow,passedTests,incomplete,execution_started:true,restoreDependencies:args[0]==='restore'?nugetMissingDependencies(output+'\n'+stderr):[],frameworkProperties:args[0]==='msbuild'?(()=>{try{return JSON.parse(output).Properties;}catch{return null;}})():undefined,diagnostics:tapDiagnostics(output,oracleTests??[],fallbackKind)});
   });
  });
+}
+// A pipe EPERM with no PID and no spawn event is the sole retryable start failure.
+async function run(executable,args,deadline,oracleTests,options){
+ const first=await runOnce(executable,args,deadline,oracleTests,options);
+ if(!first.fallbackAllowed||first.execution_started!==false||Date.now()>=deadline)return first;
+ let handles=[],attempting=false;
+ try{
+  const folder=await mkdtemp(join(options.env.TEMP,'process-'));
+  for(const name of ['stdout','stderr'])handles.push(await open(join(folder,name),'wx+',0o600));
+  attempting=true;return await runOnce(executable,args,deadline,oracleTests,{...options,fileHandles:handles});
+ }catch{return attempting?{code:-1,startError:true,execution_started:true}:first;}
+ finally{await Promise.allSettled(handles.map(handle=>handle.close()));}
 }
 export async function safePath(root,path,{lstatPath=lstat}={}) {
  let current=root;
@@ -255,6 +311,52 @@ async function inventoryBytes(root,entries,deadline) {
   }
  return buffers;
 }
+// Recheck durable staging mutations before and after each fixed command. This
+// catches accidental/persistent cross-oracle writes, not hostile code that
+// changes and restores bytes between observations or escapes the host sandbox.
+async function verifyStagedFile(path,expected){
+ const handle=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW);
+ try{
+  const st=await handle.stat();
+  if(!st.isFile()||st.nlink!==1||st.size!==expected.length)throw Error('staged_inventory_changed');
+  const bytes=Buffer.alloc(expected.length+1);
+  const {bytesRead}=await handle.read(bytes,0,bytes.length,0);
+  if(bytesRead!==expected.length||!bytes.subarray(0,bytesRead).equals(expected))throw Error('staged_inventory_changed');
+ }finally{await handle.close();}
+}
+async function verifyStagedInputs(cwd,expected,outputPaths,deadline){
+ const outputs=new Set(outputPaths.map(path=>path.replaceAll('\\','/'))),parents=new Set(['']);
+ for(const path of [...expected.keys(),...outputs]){
+  const parts=path.split('/');
+  while(parts.length>1){parts.pop();parents.add(parts.join('/'));}
+ }
+ const observed=new Set(),pending=[''];
+ try{
+  for(const path of [dirname(cwd),cwd]){
+   const st=await lstat(path);if(st.isSymbolicLink()||!st.isDirectory())throw Error('staged_inventory_changed');
+  }
+  while(pending.length){
+   if(Date.now()>=deadline)throw Error('timeout');
+   const parent=pending.pop(),directory=await opendir(join(cwd,parent));
+   for await(const entry of directory){
+    if(Date.now()>=deadline)throw Error('timeout');
+    const rel=parent?parent+'/'+entry.name:entry.name,full=join(cwd,rel);
+    if(entry.isSymbolicLink())throw Error('staged_inventory_changed');
+    if(outputs.has(rel)){
+     if(!entry.isDirectory())throw Error('staged_inventory_changed');
+     continue; // only the declared output trees may grow/change
+    }
+    if(parents.has(rel)){
+     if(!entry.isDirectory())throw Error('staged_inventory_changed');
+     pending.push(rel);continue;
+    }
+    if(!expected.has(rel)||!entry.isFile())throw Error('staged_inventory_changed');
+    await verifyStagedFile(full,expected.get(rel));observed.add(rel);
+   }
+  }
+  if(observed.size!==expected.size)throw Error('staged_inventory_changed');
+ }catch(error){throw Error(error.message==='timeout'?'timeout':'staged_inventory_changed');}
+}
 // Constrain environment, not OS access. Windows NuGet computes machine-wide config
 // paths from these variables even with an explicit configfile. Supply fresh empty
 // directories instead of inheriting the host's package configuration roots.
@@ -276,7 +378,7 @@ export async function cleanupValidationStaging(staging,{remove=rm}={}){
 }
 export async function validateIsolated({repo,files,profile,timeoutMs=120000,oracles,requestedTests=[],symlinkProbe=symlinkCapability,dotnetPackageSource}={}) {
  const checks=[]; let staging, executionStarted=false;
- const blocked=(code,diagnostics=[])=>({...result('blocked','unverified',checks,code),execution_started:executionStarted,...(diagnostics.length?{diagnostics}: {})});
+ const blocked=(code,diagnostics=[])=>({...result('blocked','unverified',checks,code),execution_started:executionStarted,...(diagnostics.length?{diagnostics}: {}),...(code==='inventory_limit'?{inventory_limits:VALIDATION_INVENTORY_LIMITS}:{})});
  if(!['node-tests-v1','dotnet-offline-v1','dotnet-mstest-offline-v1'].includes(profile)) return blocked('unsupported_profile');
  if(!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>600000) return blocked('invalid_timeout');
  const deadline=Date.now()+timeoutMs;
@@ -315,21 +417,18 @@ export async function validateIsolated({repo,files,profile,timeoutMs=120000,orac
   const symlinkTests=[...frozen,...buffers].filter(([path,data])=>tests.includes(path)&&/\b(?:symlinkSync|symlink)\s*\(/.test(data.toString('utf8')));
   if(symlinkTests.length){const capability=await symlinkProbe();if(capability.status==='unavailable'||capability.available===false)return blocked('symlink_unavailable');}
   let commands, dotnetRoot;
-  if(profile==='node-tests-v1') { if(!tests.length)return blocked('no_tests'); commands=[[process.execPath,'--test','--test-reporter=tap','--test-isolation=process',...tests]]; }
+  if(profile==='node-tests-v1') { if(!tests.length)return blocked('no_tests');if(!nodeVersionSupported(process.versions.node))return blocked('node_runtime_incompatible'); commands=tests.map(path=>[process.execPath,'--test','--test-reporter=tap','--test-isolation=process',path]); }
   else {
-   const configured=process.env.DOTNET_ROOT;
-   const sdkCandidates=[configured,process.platform==='win32'?'C:/Program Files/dotnet':'/usr/share/dotnet',join(repo,'.integratech-dotnet')].filter(Boolean);
-   for(const sdk of sdkCandidates) {
-    try {const executable=join(sdk,process.platform==='win32'?'dotnet.exe':'dotnet');await access(executable,process.platform==='win32'?constants.F_OK:constants.X_OK);dotnetRoot=sdk;break;}catch{}
-   }
-   if(!dotnetRoot) return blocked('dotnet_sdk_unavailable');
+   const sdk=resolveValidationDotnet({repo});
+   if(!sdk)return blocked('dotnet_sdk_unavailable');
+   dotnetRoot=sdk.root;
    try {assertNoLinks(dotnetRoot);await safeSdkTree(dotnetRoot,deadline);}catch(error){return blocked(['timeout','dotnet_sdk_entry_limit','dotnet_sdk_link','dotnet_sdk_sensitive_path','dotnet_sdk_nonregular'].includes(error.message)?error.message:'dotnet_sdk_access_denied');}
   }
   checks.push({id:'inventory',code:0});
   staging=await mkdtemp(join(tmpdir(),'integratech-validation-')); const candidate=join(staging,'candidate'); await mkdir(candidate);
   for(const [path,data] of buffers) {if(Date.now()>=deadline)return blocked('timeout');const dest=join(candidate,path);await mkdir(dirname(dest),{recursive:true});await writeFile(dest,data,{flag:'wx',mode:0o600});}
   const safeEnv=await validationEnvironment({staging,dotnetRoot});
-  let localFeed, config;
+  let localFeed, config, configBytes, feedSha256=createHash('sha256').update('[]').digest('hex');
   if(dotnet){
    localFeed=join(staging,'local-nuget-source');await mkdir(localFeed);
    if(mstest&&dotnetPackageSource===undefined)return blocked('dotnet_feed_approval_required');
@@ -337,16 +436,37 @@ export async function validateIsolated({repo,files,profile,timeoutMs=120000,orac
     if(!/^[a-f0-9]{64}$/.test(dotnetPackageSource?.sha256??''))return blocked('dotnet_feed_approval_required');
     try{const source=await inspectDotnetFeed(dotnetPackageSource.path,deadline,localFeed);
      if(source.sha256!==dotnetPackageSource.sha256)return blocked('dotnet_feed_digest_mismatch');
+     feedSha256=source.sha256;
      if(mstest&&!source.packages)return blocked('dotnet_feed_empty');
     }catch(error){return blocked(['timeout','dotnet_feed_invalid','dotnet_feed_limit'].includes(error.message)?error.message:'dotnet_feed_access_denied');}
    }
    config=join(staging,'nuget.config');
    const escape=value=>value.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;');
-   await writeFile(config,`<configuration><packageSources><clear/><add key="offline" value="${escape(localFeed)}"/></packageSources><fallbackPackageFolders><clear/></fallbackPackageFolders></configuration>`,{flag:'wx'});
+   configBytes=Buffer.from(`<configuration><packageSources><clear/><add key="offline" value="${escape(localFeed)}"/></packageSources><fallbackPackageFolders><clear/></fallbackPackageFolders></configuration>`);
+   await writeFile(config,configBytes,{flag:'wx'});
   }
   for(const path of outputPaths) await mkdir(join(candidate,path),{recursive:true});
   checks.push({id:'host_controls',code:0});
   if(Date.now()>=deadline) return blocked('timeout');
+  const executeStaged=async(executable,args,deadline,oracleTests,options)=>{
+   const expected=options.cwd===candidate?merged:originals;
+   const verify=async()=>{
+    await verifyStagedInputs(options.cwd,expected,outputPaths,deadline);
+    if(dotnet&&args[0]==='restore'){
+     try{const st=await lstat(config);if(st.isSymbolicLink())throw Error('staged_inventory_changed');
+      await verifyStagedFile(config,configBytes);
+      const feed=await inspectDotnetFeed(localFeed,deadline);
+      if(feed.sha256!==feedSha256)throw Error('staged_inventory_changed');
+     }catch(error){throw Error(error.message==='timeout'?'timeout':'staged_inventory_changed');}
+    }
+   };
+   await verify();
+   const observation=await run(executable,args,deadline,oracleTests,options);
+   executionStarted ||= observation.execution_started===true;
+   // On timeout there is no successful attestation and no further command.
+   if(!observation.timed)await verify();
+   return observation;
+  };
   if(dotnet){
    const executable=join(dotnetRoot,process.platform==='win32'?'dotnet.exe':'dotnet');
    const executed=new Map();let restoreDependencies=[];
@@ -356,7 +476,7 @@ export async function validateIsolated({repo,files,profile,timeoutMs=120000,orac
      let framework;
      if(mstest){
       await mkdir(results,{recursive:true});
-      const evaluation=await run(executable,['msbuild',project,'-getProperty:TargetFramework,TargetFrameworks','-p:UseSharedCompilation=false'],deadline,undefined,{cwd,env:safeEnv});
+      const evaluation=await executeStaged(executable,['msbuild',project,'-getProperty:TargetFramework,TargetFrameworks','-p:UseSharedCompilation=false'],deadline,undefined,{cwd,env:safeEnv});
       executionStarted ||= evaluation.execution_started===true;
       if(evaluation.startError)return 'host_execution_unavailable';
       if(evaluation.timed)return 'timeout';
@@ -372,7 +492,7 @@ export async function validateIsolated({repo,files,profile,timeoutMs=120000,orac
      ];
      let count=0;
      for(const args of argsList){
-      const observation=await run(executable,args,deadline,undefined,{cwd,env:safeEnv});
+      const observation=await executeStaged(executable,args,deadline,undefined,{cwd,env:safeEnv});
       executionStarted ||= observation.execution_started===true;
       if(observation.startError)return 'host_execution_unavailable';
       if(observation.timed)return 'timeout';
@@ -407,7 +527,7 @@ export async function validateIsolated({repo,files,profile,timeoutMs=120000,orac
   }
   let observed;
   for(const command of commands) {
-   observed=await run(command[0],command.slice(1),deadline,profile==='node-tests-v1'?tests:undefined,{cwd:candidate,env:safeEnv});
+   observed=await executeStaged(command[0],command.slice(1),deadline,[command.at(-1)],{cwd:candidate,env:safeEnv,allowLeafTests:true});
    executionStarted ||= observed.execution_started===true;
    if(observed.timed&&!executionStarted)return blocked('timeout');
    if(observed.startError) return blocked('host_execution_unavailable',tapDiagnostics('',profile==='node-tests-v1'?tests:[], 'host_execution_unavailable'));
@@ -423,7 +543,7 @@ export async function validateIsolated({repo,files,profile,timeoutMs=120000,orac
     // Each approved file must register at least one passing leaf test itself.
     // Aggregate counts could otherwise hide an empty suite behind another file.
     for(const path of requestedTests){
-     observed=await run(process.execPath,['--test','--test-reporter=tap','--test-isolation=process',path],deadline,[path],{cwd:supplement,env:safeEnv,allowLeafTests:true});
+     observed=await executeStaged(process.execPath,['--test','--test-reporter=tap','--test-isolation=process',path],deadline,[path],{cwd:supplement,env:safeEnv,allowLeafTests:true});
      executionStarted ||= observed.execution_started===true;
      if(observed.startError) return blocked('host_execution_unavailable',tapDiagnostics('',requestedTests,'host_execution_unavailable'));
      if(observed.code!==0||observed.timed||observed.overflow||observed.passedTests===0)break;
@@ -434,6 +554,6 @@ export async function validateIsolated({repo,files,profile,timeoutMs=120000,orac
   checks.push({id:profile,code:observed.timed?124:observed.overflow?125:observed.code===0&&observed.passedTests>0?0:observed.passedTests===0?2:1});
   const finalResult=result(observed.code===0&&observed.passedTests>0&&!observed.timed&&!observed.overflow?'passed':'failed','unverified',checks,observed.timed?'timeout':observed.overflow?'output_limit':observed.incomplete?'incomplete_oracles':undefined);
   return {...finalResult,execution_started:executionStarted,test_files:finalResult.status==='passed'?executed:[],...(observed.diagnostics?.length?{diagnostics:observed.diagnostics}: {})};
- } catch(error) {return blocked(['unsafe_inventory','invalid_inventory','inventory_limit','inventory_mismatch','secret_detected','timeout'].includes(error.message)?error.message:'host_execution_unavailable');}
+ } catch(error) {return {...blocked(['unsafe_inventory','invalid_inventory','inventory_limit','inventory_mismatch','secret_detected','timeout','staged_inventory_changed'].includes(error.message)?error.message:'host_execution_unavailable'),...(error.message==='staged_inventory_changed'?{test_files:[]}: {})};}
  finally {if(staging&&!await cleanupValidationStaging(staging))return {...blocked('cleanup_failed'),test_files:[]};}
 }

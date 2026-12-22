@@ -112,6 +112,7 @@ test('validation host reports blocked launch and keeps review and PSEC assurance
   });
   assert.deepEqual(report.profiles[0], {
     id: 'node-tests-v1', status: 'blocked', reason_code: 'host_execution_unavailable',
+    minimum_node_version:'24.14.0', inventory_limits:{file_bytes:2*1024*1024,total_bytes:32*1024*1024,file_count:2048},
     execution_mode: 'host_controlled', isolation: 'unverified'
   });
   assert.deepEqual(report.reviewers, [
