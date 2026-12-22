@@ -1,8 +1,10 @@
 import { execFileSyncWithFileFallback as execFileSync } from './process-fallback.mjs';
-import { accessSync, constants, existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { release } from 'node:os';
 import { join } from 'node:path';
 import { selectedProviders } from './provider-selection.mjs';
+import { MINIMUM_NODE_VERSION, nodeVersionSupported, resolveValidationDotnet, VALIDATION_INVENTORY_LIMITS } from './isolated-validation.mjs';
+export { MINIMUM_NODE_VERSION, nodeVersionSupported };
 
 const readJson = path => JSON.parse(readFileSync(path, 'utf8'));
 const installInfo = {
@@ -116,12 +118,13 @@ export function inspectHostDependencies({ repo, provider, runner = run, provider
   const selected = provider ?? identity.provider;
   const providers = selectedProviders(selected);
   const packageJson = readJson(join(repo, 'package.json'));
-  const nodeFloor = Number(packageJson.engines?.node?.match(/\d+/)?.[0] ?? 22);
+  const nodeFloor = Math.max(Number(packageJson.engines?.node?.match(/\d+/)?.[0] ?? 24),24);
   const nodeVersion = Number(process.versions.node.split('.')[0]);
+  const supported=nodeVersionSupported(process.versions.node)&&nodeVersion>=nodeFloor;
   const node = {
-    id: 'node', status: nodeVersion >= nodeFloor ? 'available' : 'incompatible', required: true,
-    version: process.versions.node, minimum_major: nodeFloor,
-    ...(nodeVersion < nodeFloor ? { reason: `Node.js ${nodeVersion} é inferior ao mínimo ${nodeFloor}.`, install: installation('node') } : {})
+    id: 'node', status: supported ? 'available' : 'incompatible', required: true,
+    version: process.versions.node, minimum_major: nodeFloor, minimum_version: nodeFloor>24?`${nodeFloor}.0.0`:MINIMUM_NODE_VERSION,
+    ...(!supported ? { reason: `Node.js ${process.versions.node} é inferior ao mínimo ${nodeFloor>24?`${nodeFloor}.0.0`:MINIMUM_NODE_VERSION}.`, install: installation('node') } : {})
   };
   let npmResult;
   if (process.platform === 'win32') {
@@ -183,18 +186,15 @@ export function formatInstallationRequest(report) {
   return `Pré-requisitos ausentes ou incompatíveis; adoção bloqueada até instalar/atualizar e repetir a verificação:\n${lines.join('\n')}`;
 }
 
-export function inspectValidationHost({ repo, provider, runner = run, dependencies = inspectHostDependencies }) {
+export function inspectValidationHost({ repo, provider, runner = run, dependencies = inspectHostDependencies, sdkResolver = resolveValidationDotnet }) {
   const platform = process.platform;
   const node = runner(process.execPath, ['--version']);
-  const nodeStatus = node.available ? 'probe_passed' : 'blocked';
-  const dotnetFile = platform === 'win32' ? 'dotnet.exe' : 'dotnet';
-  const dotnetRoots = [process.env.DOTNET_ROOT, platform === 'win32' ? 'C:/Program Files/dotnet' : '/usr/share/dotnet', join(repo, '.integratech-dotnet')];
-  const dotnet = dotnetRoots.filter(Boolean).map(root => join(root, dotnetFile)).find(path => {
-    try { accessSync(path, platform === 'win32' ? constants.F_OK : constants.X_OK); return true; }
-    catch { return false; }
-  });
-  const dotnetCommand=dotnet??dotnetFile;
-  const sdkResult=runner(dotnetCommand,['--version']);
+  const nodeHelp=node.available&&nodeVersionSupported(node.stdout.trim())?runner(process.execPath,['--help']):null;
+  const nodeStatus=!node.available?'blocked':nodeVersionSupported(node.stdout.trim())&&nodeHelp?.available&&nodeHelp.stdout.includes('--test-isolation')?'probe_passed':'blocked';
+  const nodeReason=nodeStatus==='probe_passed'?null:!node.available?'host_execution_unavailable':!nodeVersionSupported(node.stdout.trim())?'node_runtime_incompatible':'node_test_isolation_unavailable';
+  const sdk=sdkResolver({repo});
+  const dotnetCommand=sdk?.executable;
+  const sdkResult=dotnetCommand?runner(dotnetCommand,['--version']):{available:false,error:'ENOENT'};
   const sdkVersion=sdkResult.available&&sdkResult.stdout.trim().match(/^\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/)?.[0];
   const sdkStatus=sdkVersion?'probe_passed':sdkResult.available||sdkResult.error==='ENOENT'?'unverified':'blocked';
   const runtimeResult=sdkResult.available?runner(dotnetCommand,['--list-runtimes']):null;
@@ -209,14 +209,14 @@ export function inspectValidationHost({ repo, provider, runner = run, dependenci
       restore:'not_checked', network:'not_checked'
   };
   const profiles = [
-    { id: 'node-tests-v1', status: nodeStatus, reason_code: node.available ? null : 'host_execution_unavailable' },
+    { id: 'node-tests-v1', status: nodeStatus, reason_code: nodeReason, minimum_node_version:MINIMUM_NODE_VERSION },
     { id: 'dotnet-offline-v1', ...dotnetDiagnostics,
-      next_action:'No executor final, confirme o SDK exigido pelo projeto. Planeje o restore real com os feeds e o perfil aprovados; a sondagem local não confirma cache, credenciais nem acesso à rede.'
+      next_action:'No executor final, confirme o SDK exigido pelo projeto. Se não for encontrado, configure DOTNET_ROOT com a pasta real absoluta do SDK, sem links. Planeje o restore real com os feeds e o perfil aprovados; a sondagem local não confirma cache, credenciais nem acesso à rede.'
     },
     {id:'dotnet-mstest-offline-v1',...dotnetDiagnostics,package_source:{status:'not_checked'},
-      next_action:'Confira o feed autorizado com dotnet-source-check e vincule sua identificação ao plano. Valide restore e testes reais no executor final; a sondagem não confirma o feed nem o resultado dos testes.'
+      next_action:'Se o SDK não for encontrado, configure DOTNET_ROOT com a pasta real absoluta, sem links. Confira o feed autorizado com dotnet-source-check e vincule sua identificação ao plano. Valide restore e testes reais no executor final; a sondagem não confirma o feed nem o resultado dos testes.'
     }
-  ].map(profile => ({ ...profile, execution_mode: 'host_controlled', isolation: 'unverified' }));
+  ].map(profile => ({ ...profile, execution_mode: 'host_controlled', isolation: 'unverified', inventory_limits:VALIDATION_INVENTORY_LIMITS }));
   const reviewers = dependencies({ repo, provider }).providers.map(({ id, status, cli_probe }) => ({ id, cli_status: status, cli_probe, review_execution: 'unverified' }));
   return {
     schema_version: 1,

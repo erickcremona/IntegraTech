@@ -2,7 +2,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { expectedFiles, repoRoot } from './lib/installer.mjs';
+import { expectedFiles, repoRoot, validateInstalled } from './lib/installer.mjs';
 import { baselineHash } from './lib/project-adoption.mjs';
 import { contained } from './lib/paths.mjs';
 
@@ -13,7 +13,11 @@ export function templateBaseline({ write = false } = {}) {
   const path = contained(repoRoot, relativePath);
   const previous = JSON.parse(readFileSync(path, 'utf8'));
   const manifest = JSON.parse(readFileSync(contained(repoRoot, `tools/${identity.name}.IA.Toolkit/fabrica/project-template.json`), 'utf8'));
-  const selected = new Set([...manifest.files, ...expectedFiles(identity.provider).keys()]);
+  // The published model contains all native adapters even when its default
+  // provider selection is 'both'. Never register drift as canonical ownership.
+  const adapterIssues=validateInstalled(repoRoot,'all');
+  if(adapterIssues.length)throw new Error('Adaptadores canônicos inconsistentes; preserve personalizações e sincronize o modelo antes da baseline: '+adapterIssues.slice(0,10).join('; '));
+  const selected = new Set([...manifest.files, ...expectedFiles('all').keys()]);
   const files = {};
   for (const file of [...selected].sort()) if (file !== relativePath) files[file] = baselineHash(readFileSync(contained(repoRoot, file)));
   const same = JSON.stringify(previous.files) === JSON.stringify(files);

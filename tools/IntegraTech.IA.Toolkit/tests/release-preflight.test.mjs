@@ -150,3 +150,15 @@ test('operational observations cannot replace a blocked or unplanned item or cha
  publish({},'a'.repeat(64));
  assert.equal(f.result().status,'blocked');
 });
+
+test('referência estruturada preserva localização da ação específica sem ecoar texto livre',async t=>{
+ const {mkdtempSync,mkdirSync,writeFileSync,rmSync}=await import('node:fs');
+ const {join}=await import('node:path');const {tmpdir}=await import('node:os');
+ const {releasePreflight}=await import('../scripts/lib/release-preflight.mjs');
+ const repo=mkdtempSync(join(tmpdir(),'release-specific-'));t.after(()=>rmSync(repo,{recursive:true,force:true}));mkdirSync(join(repo,'references'));
+ writeFileSync(join(repo,'references/release-strategy.json'),JSON.stringify({schema_version:1,product_type:'mobile',distribution:'app-store',network_required:false,persistent_data:false,external_credentials:false,public_domain:false,checks:{store_account:{status:'blocked',action:'Aguardar validação da loja.',responsible:'Responsável designado'}}}));
+ const report=releasePreflight({repo});const item=report.checks.find(x=>x.id==='store_account');
+ assert.deepEqual(item.plan_reference,{document:'references/release-strategy.json',action_pointer:'/checks/store_account/action',responsible_pointer:'/checks/store_account/responsible'});
+ assert.match(report.next_step,/ação registrada/i);
+ assert.doesNotMatch(JSON.stringify(report),/Aguardar validação da loja/);
+});

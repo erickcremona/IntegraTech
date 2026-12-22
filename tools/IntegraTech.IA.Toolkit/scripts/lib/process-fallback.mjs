@@ -8,14 +8,14 @@ import { join } from 'node:path';
 // short-lived files; ordinary command errors keep their original behavior.
 export function spawnSyncWithFileFallback(command, args = [], options = {}, spawnSync = nativeSpawnSync) {
   const first = spawnSync(command, args, options);
-  if (first.error?.code !== 'EPERM') return first;
+  if (first.error?.code !== 'EPERM' || first.status !== null || first.signal || Number(first.pid) > 0) return first;
 
   const requested = options.stdio ?? 'pipe';
   const stdio = Array.isArray(requested) ? [...requested] : [requested, requested, requested];
   while (stdio.length < 3) stdio.push('pipe');
   if (stdio.includes('ipc')) return first;
 
-  let directory;
+  let directory, fallbackResult, attemptedFallback=false;
   const descriptors = [];
   try {
     directory = mkdtempSync(join(tmpdir(), 'integratech-process-'));
@@ -32,8 +32,9 @@ export function spawnSyncWithFileFallback(command, args = [], options = {}, spaw
     }
     const fallbackOptions = { ...options, stdio: effective };
     delete fallbackOptions.input;
-    const result = spawnSync(command, args, fallbackOptions);
-    for (const descriptor of descriptors.splice(0)) closeSync(descriptor);
+    attemptedFallback=true;
+    const result = fallbackResult=spawnSync(command, args, fallbackOptions);
+    while(descriptors.length)closeSync(descriptors.shift());
 
     const decode = value => {
       if (options.encoding === 'buffer' || options.encoding == null) return value;
@@ -54,7 +55,10 @@ export function spawnSyncWithFileFallback(command, args = [], options = {}, spaw
     result.stdout = output[1]; result.stderr = output[2]; result.output = output;
     return result;
   } catch {
-    return first;
+    if(!attemptedFallback)return first;
+    // A second invocation may already have executed. Never replace its receipt
+    // with the original non-start EPERM when capture/cleanup throws.
+    return {...fallbackResult,status:fallbackResult?.status??null,error:Object.assign(new Error('File-handle fallback capture failed'),{code:'PROCESS_FALLBACK_CAPTURE_FAILED'}),stdout:null,stderr:null,output:[null,null,null]};
   } finally {
     for (const descriptor of descriptors) { try { closeSync(descriptor); } catch {} }
     if (directory) { try { rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {} }

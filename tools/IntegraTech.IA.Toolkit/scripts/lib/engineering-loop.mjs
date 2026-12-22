@@ -1,5 +1,5 @@
 import {sourceRoot,sourceFile,linkedProject,interfaceSourcePath} from './project-locations.mjs';
-import {assertSDDTask,sddRequired} from './sdd-workflow.mjs';
+import {assertSDDTask,sddRequired,claimSDDWriter} from './sdd-workflow.mjs';
 import { inspectDesign } from './interface-design.mjs';
 import { existsSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import { resolve, relative, isAbsolute } from 'node:path';
@@ -12,7 +12,7 @@ import { dispatch } from './dispatcher.mjs';
 import { checkProvider } from './providers.mjs';
 import { contained, assertNoLinks, assertSanitized } from './paths.mjs';
 import { inspectInterface } from './interface-profile.mjs';
-import { validateIsolated } from './isolated-validation.mjs';
+import { validateIsolated, VALIDATION_INVENTORY_LIMITS } from './isolated-validation.mjs';
 import { evaluateUxGate } from './ux-gate.mjs';
 
 const limits = Object.freeze({ attempts: 3, corrections: 2, active_ms: 600000 });
@@ -29,7 +29,7 @@ function approvedDotnetSource(repo,state,profile) {
 const executableChange = changed => changed.some(path => /\.(?:[cm]?[jt]sx?|[cm]?[jt]s|cs|py|go|rs|java|kt|kts|swift|rb|php|sh|ps1|sql|yml|yaml|toml|xml|json)$/i.test(path));
 const documentationOnly = changed => changed.length > 0 && changed.every(path => /\.(?:md|mdx|txt|rst|adoc)$/i.test(path));
 function requiredReviewTypes(repo,state,changed){
- const codeChanges=executableChange(changed);
+ const codeChanges=executableChange(changed)||Boolean(state.phase==='business'&&state.delegation.sdd?.plan_sha256&&sddRequired(repo));
  const securityPaths=changed.some(path=>/(?:^|\/)(?:security|auth|authorization|crypto|secrets?|privacy|governance|policy|risk)(?:\/|\.)|(?:package-lock|pnpm-lock|yarn\.lock|Directory\.Packages\.props)/i.test(path));
  const baseReviews=[...(codeChanges?['code']:[]),...(codeChanges||securityPaths?['security']:[])];
  const architectureImpact=state.delegation.sdd?.architecture_impact;
@@ -80,6 +80,7 @@ function load(repo, id, expectedRevision) {
   if (state.revision !== expectedRevision) throw new Error('revisão divergente');
   if (!state.baseline_files || !state.delegation) throw new Error('registro legado: inicie nova tarefa com inventário');
   gate(repo, state);
+  claimSDDWriter({repo,delegation:state.delegation,phase:state.phase});
   const { snapshot_matches, ...stored } = state;
   return stored;
 }
@@ -164,7 +165,7 @@ function sanitizeValidation(result, profile, extraChecks=[]) {
       ...(typeof item.requested_version==='string'&&item.requested_version.length<=64&&/^(?:[<>=\[\( ]*)\d+(?:\.\d+){0,3}(?:[-+][a-zA-Z0-9.-]+)?(?: *, *\d+(?:\.\d+){0,3}(?:[-+][a-zA-Z0-9.-]+)?)?[\]\)]?$/.test(item.requested_version)?{requested_version:item.requested_version}:{})}];
   }):[];
   if (result?.validation_kind === 'documentation_snapshot' && status === 'passed') return { status, validation_kind: result.validation_kind, test_files: [], reason_code: 'documentation_snapshot_current', isolation: 'not_applicable', execution_mode: 'not_applicable', checks, environment: { platform: process.platform, runtime: process.version } };
-  return { status, test_files:Array.isArray(result?.test_files)?result.test_files.filter(item=>typeof item.path==='string'&&typeof item.sha256==='string').slice(0,2048).map(item=>({path:item.path,sha256:item.sha256,...(Number.isSafeInteger(item.test_count)&&item.test_count>0?{test_count:item.test_count}:{})})):[], ...(typeof result?.execution_started==='boolean'?{execution_started:result.execution_started}:{}), ...(diagnostics.length?{diagnostics}:{}), ...(restoreDependencies.length?{restore_dependencies:restoreDependencies}:{}), reason_code: typeof result?.reason_code === 'string' && /^[a-z0-9_]{1,100}$/.test(result.reason_code) ? result.reason_code : status === 'blocked' ? 'validation_unavailable_or_candidate_changed' : 'criteria_observed', isolation: 'unverified', execution_mode: result?.execution_mode === 'host_controlled' ? 'host_controlled' : 'unknown', checks,
+  return { status, test_files:Array.isArray(result?.test_files)?result.test_files.filter(item=>typeof item.path==='string'&&typeof item.sha256==='string').slice(0,2048).map(item=>({path:item.path,sha256:item.sha256,...(Number.isSafeInteger(item.test_count)&&item.test_count>0?{test_count:item.test_count}:{})})):[], ...(typeof result?.execution_started==='boolean'?{execution_started:result.execution_started}:{}), ...(diagnostics.length?{diagnostics}:{}), ...(restoreDependencies.length?{restore_dependencies:restoreDependencies}:{}), ...(result?.reason_code==='inventory_limit'?{inventory_limits:VALIDATION_INVENTORY_LIMITS}:{}), reason_code: typeof result?.reason_code === 'string' && /^[a-z0-9_]{1,100}$/.test(result.reason_code) ? result.reason_code : status === 'blocked' ? 'validation_unavailable_or_candidate_changed' : 'criteria_observed', isolation: 'unverified', execution_mode: result?.execution_mode === 'host_controlled' ? 'host_controlled' : 'unknown', checks,
     environment: { platform: typeof result?.environment?.platform === 'string' && /^[a-zA-Z0-9._-]{1,100}$/.test(result.environment.platform) ? result.environment.platform : 'unknown', runtime: typeof result?.environment?.runtime === 'string' && /^[a-zA-Z0-9._-]{1,100}$/.test(result.environment.runtime) ? result.environment.runtime : 'unknown' } };
 }
 export async function validateCandidate({ repo, id, expectedRevision, validator = validateIsolated }) {
@@ -184,7 +185,7 @@ export async function validateCandidate({ repo, id, expectedRevision, validator 
     const started = performance.now();
     let observed;
     try {
-      if (documentationOnly(state.engineering.changed_files)) {
+      if (documentationOnly(state.engineering.changed_files)&&!(state.phase==='business'&&state.delegation.sdd?.plan_sha256&&sddRequired(repo))) {
         observed = { status: 'passed', validation_kind: 'documentation_snapshot', execution_mode: 'not_applicable', isolation: 'not_applicable', checks: [{ id: 'inventory', code: 0 }], environment: { platform: process.platform, runtime: process.version } };
       } else {
       const files = Object.fromEntries(state.engineering.files.filter(item => owns([...state.ownership.read, ...state.ownership.write], item.path)).map(item => [item.path, item.sha256]));

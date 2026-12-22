@@ -79,9 +79,29 @@ A simulação mostra o destino e não escreve nele. Para a ação real, o respon
 npm run toolkit -- release-deploy --id v1 --stage staging --approval-file CAMINHO_DO_ACEITE
 ```
 
-O comando reavalia prontidão e hashes, verifica o aceite, reserva lock e escreve recibo antes de copiar. O destino nunca é sobrescrito; repetir uma distribuição existente é recusado. Um recibo prepared após interrupção exige reconciliação com o destino antes de qualquer nova tentativa. Não apague locks/recibos para contornar essa revisão. O recibo guarda o manifesto e os critérios daquela versão, preservando o histórico mesmo quando o rascunho local for editado depois.
+O comando reavalia prontidão e hashes, verifica o aceite, reserva lock e escreve recibo antes de copiar. O destino nunca é sobrescrito; repetir uma distribuição existente é recusado. Um recibo prepared após interrupção exige reconciliação com o destino antes de qualquer nova tentativa. Não apague locks/recibos para contornar essa revisão. O recibo de preparação (schema 3) guarda o manifesto e os critérios daquela versão, preservando o histórico mesmo quando o rascunho local for editado depois. Não é sobrescrito pela conclusão: um registro separado `resolution-UUID.json` registra a distribuição confirmada, vinculado ao hash do recibo original. Recibos legados schema 2 distribuídos permanecem válidos somente quando todos os vínculos e provas conferem; um estado isolado não basta. Os hashes se referem aos bytes exatos, inclusive BOM UTF-8 se presente. Se um vínculo legado usava hash de texto sem BOM e não conferir com os bytes, preserve o histórico e prepare uma nova versão com evidências e aceites novos.
 
 O resultado distributed significa apenas bytes distribuídos. application_health=not_observed informa que o aplicativo não foi verificado no destino. O agente deve orientar smoke tests, logs/métricas, funcionamento dos fluxos críticos e rollback; só declarar aplicação acessível após observação real.
+
+## Recuperar uma tentativa interrompida sem repetir a publicação
+
+O agente identifica o recibo preparado da tentativa anterior e explica ao responsável que ainda não sabe se a cópia ocorreu. **Não tente publicar novamente nem apague o recibo.** Se houver `deploy.lock`, verifique primeiro se o processo registrado ainda está em execução no host correto; só após confirmação de que se encerrou e que não existe outro operador atuando, preserve o registro do lock na área privada de evidências e remova apenas o marcador órfão. O comando não remove locks automaticamente.
+
+Com o lock ausente, o agente executa a checagem local somente leitura:
+
+```powershell
+npm run toolkit -- release-reconcile --id v1 --receipt-file qa-artifacts/releases/v1/distribution-UUID.json --dry-run
+```
+
+Um destino ausente, em pasta existente e conferida, resulta na proposta `cancelled`; um arquivo íntegro exatamente igual ao artefato esperado resulta em `distributed`. Se houver arquivo com conteúdo divergente, caminho inseguro, link ou recibo incompleto, pare e preserve tudo. A verificação não executa o programa nem restaura uma versão.
+
+Após observar e conferir o resultado, o agente registra uma evidência privada sanitizada, JSON sob `qa-artifacts/`, contendo `status: passed`, `decision` (cancelled ou distributed conforme o resultado), `release_id`, `receipt_path`, `receipt_sha256` (retornado na checagem), `verified_by`, `verified_at` UTC, `statement` e `evidence_path`/`evidence_sha256` do relatório observado. Não invente o responsável nem o resultado. Explique a decisão ao responsável antes de registrar:
+
+```powershell
+npm run toolkit -- release-reconcile --id v1 --receipt-file qa-artifacts/releases/v1/distribution-UUID.json --evidence-file qa-artifacts/reconciliacao-v1.json
+```
+
+O comando reserva o mesmo lock da distribuição, revalida recibo, aceite e destino, e registra uma resolução exclusiva. Não copia, altera ou remove o arquivo de destino, nem sobrescreve o recibo. Uma resolução de distribuição confirma somente os bytes observados, não saúde do aplicativo; prossiga com testes e `release-validate`. Um cancelamento confirmado permite uma nova tentativa somente após novo aceite de publicação posterior à resolução. A ausência ou divergência do registro de resolução mantém a versão bloqueada; não fabrique nem edite registros para contornar o bloqueio.
 
 ## Validar a versão no destino
 
@@ -104,7 +124,7 @@ npm run toolkit -- release-check --id v1 --stage staging
 
 Para destino manual (cloud, loja, serviço), o toolkit **não executa publicação**. Use o procedimento autorizado do destino e prepare registro de observação com aceite efetivo específico incorporado em `approval` no documento de evidência. Não forneça recibo local fictício. O resultado diz `manual_attestation`: é um registro local da observação, não execução do serviço comprovada pelo toolkit nem autenticação do responsável.
 
-O registro da validação é imutável por etapa e guarda snapshot do manifesto, vínculos, prova e recibo quando aplicável. O retorno de release-validate inclui `validation_sha256` dos bytes do registro de validação. Informe JSON de evidência relativo sob `qa-artifacts/`. O resultado de `release-check` informa `post_deploy_validation.status` (`pending` ou `validated`) e `distribution` (`not_confirmed`, `distributed` ou `manual_attestation`). Registro de operador não certifica saúde contínua.
+O registro da validação é imutável por etapa e guarda snapshot do manifesto, vínculos, prova e recibo quando aplicável. Nos recibos com resolução separada, o vínculo de distribuição combina os hashes exatos da preparação e da resolução; os dois registros devem permanecer intactos. O retorno de release-validate inclui `validation_sha256` dos bytes do registro de validação. Informe JSON de evidência relativo sob `qa-artifacts/`. O resultado de `release-check` informa `post_deploy_validation.status` (`pending` ou `validated`) e `distribution` (`not_confirmed`, `distributed` ou `manual_attestation`). Registro de operador não certifica saúde contínua.
 
 ## Promover para produção
 

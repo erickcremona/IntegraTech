@@ -25,7 +25,7 @@ O relatório enumera passos, responsáveis sugeridos e ações em português. Se
 - `not_applicable`: derivado de declarações específicas do planejamento, não constatado automaticamente no produto; reavalie se o escopo mudar.
 - `observed`: registro local de evidência conferido quanto a estrutura, data, vínculo e hash; não autentica responsável nem comprova sozinho execução real.
 
-Cada item pode ser registrado no objeto `checks`, pela ID retornada pelo comando. Para `planned` ou `blocked`, informe `action` e `responsible` como textos sanitizados significativos. Não marque `not_applicable` por conta própria: só as escolhas expressas da estratégia justificam dispensa contextual.
+Cada item pode ser registrado no objeto `checks`, pela ID retornada pelo comando. Para `planned` ou `blocked`, informe `action` e `responsible` como textos sanitizados significativos. O resultado inclui `plan_reference` para itens planejados ou bloqueados: localização relativa do documento e ponteiros JSON da ação e do responsável específicos. O agente deve consultar esses campos já sanitizados localmente e explicar a situação concreta em linguagem comum, em vez de repetir a ação genérica do relatório. Não ecoar conteúdo livre, credenciais ou caminhos privados ao usuário desnecessariamente. Não marque `not_applicable` por conta própria: só as escolhas expressas da estratégia justificam dispensa contextual.
 
 ### Registrar observações sem alterar o plano SDD
 

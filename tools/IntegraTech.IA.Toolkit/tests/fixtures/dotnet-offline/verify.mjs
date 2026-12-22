@@ -1,12 +1,13 @@
 // CI-only real execution on public synthetic packages prepared by an explicitly
 // authorized setup step. The toolkit validator itself restores offline.
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, rm, cp } from 'node:fs/promises';
+import fs, { mkdtemp, mkdir, writeFile, readFile, rm, cp, lstat, opendir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { resolve, join, dirname } from 'node:path';
+import { resolve, join, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
 import { dotnetSourceDigest, validateIsolated, validationEnvironment } from '../../../scripts/lib/isolated-validation.mjs';
 const feed = resolve(process.argv[2] ?? '');
 if (!process.argv[2]) throw new Error('Provide the prepared local feed path.');
@@ -48,6 +49,39 @@ async function diagnosePublicFixtureRestore(){
   }catch(error){console.log('Synthetic diagnostic could not run',String(error.code??error.name));}
   finally{await rm(staging,{recursive:true,force:true});}
 }
+// Inspect metadata only at the real validator's cleanup boundary. This is
+// restricted to the public synthetic hosted CI fixture; no user logs, paths,
+// project contents or environment are included. Keep the real verdict unchanged.
+async function validatePublicFixture(options){
+  const hosted=process.platform==='win32'&&process.env.GITHUB_ACTIONS==='true'&&process.env.RUNNER_ENVIRONMENT==='github-hosted'&&process.env.RUNNER_TEMP&&feed===resolve(process.env.RUNNER_TEMP,'fixture-feed');
+  if(!hosted)return validateIsolated(options);
+  const original=fs.rm,snapshots=[];
+  fs.rm=async(path,...args)=>{
+    try{
+      if(typeof path==='string'&&dirname(resolve(path)).toLowerCase()===resolve(tmpdir()).toLowerCase()&&basename(path).startsWith('integratech-validation-')){
+        const entries=[],pending=['candidate','supplement','local-nuget-source','nuget.config'];
+        while(pending.length&&entries.length<80){
+          const rel=pending.shift(),full=join(path,rel);
+          let st;try{st=await lstat(full);}catch{continue;}
+          if(!/^[A-Za-z0-9_./-]{1,200}$/.test(rel))continue;
+          entries.push({path:rel,entry_id:createHash('sha256').update(rel.replace(/^(?:candidate|supplement)\//,'')).digest('hex').slice(0,16),kind:st.isSymbolicLink()?'link':st.isDirectory()?'directory':st.isFile()?'file':'other',...(st.isFile()?{bytes:st.size,links:st.nlink}:{})});
+          if(st.isDirectory()&&!/(?:^|\/)(?:bin|obj|qa-artifacts|\.scratch)$/.test(rel)){
+            const dir=await opendir(full);
+            for await(const entry of dir){if(entries.length+pending.length>=80)break;pending.push(rel+'/'+entry.name);}
+          }
+        }
+        snapshots.push(entries);
+      }
+    }catch{snapshots.push([{kind:'metadata_unavailable'}]);}
+    return original(path,...args);
+  };
+  syncBuiltinESMExports();
+  let result;
+  try{result=await validateIsolated(options);}
+  finally{fs.rm=original;syncBuiltinESMExports();}
+  if(result.reason_code==='staged_inventory_changed')console.log('Synthetic staging metadata:',JSON.stringify(snapshots));
+  return result;
+}
 try {
   const files={};
   for(const path of [project,'tests/deep/Atendimento.Tests/AtendimentoTests.cs']){
@@ -58,7 +92,7 @@ try {
   }
   const source=await dotnetSourceDigest(feed);
   assert.ok(source.packages>0);
-  const result=await validateIsolated({repo:root,files,oracles:{root,files},requestedTests:[project],
+  const result=await validatePublicFixture({repo:root,files,oracles:{root,files},requestedTests:[project],
     profile:'dotnet-mstest-offline-v1',dotnetPackageSource:{path:feed,sha256:source.sha256},timeoutMs:240000});
   console.log(JSON.stringify(result,null,2));
   if(process.platform==='win32'&&result.reason_code==='dotnet_restore_failed'&&process.env.GITHUB_ACTIONS==='true'&&process.env.RUNNER_ENVIRONMENT==='github-hosted'&&process.env.RUNNER_TEMP&&feed===resolve(process.env.RUNNER_TEMP,'fixture-feed'))await diagnosePublicFixtureRestore();
@@ -74,7 +108,7 @@ try {
     await writeFile(join(architectureRoot,path),bytes,{flag:'wx'});
     architectureFiles[path]=createHash('sha256').update(bytes).digest('hex');
   }
-  const architecture=await validateIsolated({repo:architectureRoot,files:architectureFiles,
+  const architecture=await validatePublicFixture({repo:architectureRoot,files:architectureFiles,
     oracles:{root:architectureRoot,files:architectureFiles},requestedTests:[architectureProject],
     profile:'dotnet-offline-v1',timeoutMs:120000});
   console.log(JSON.stringify(architecture,null,2));

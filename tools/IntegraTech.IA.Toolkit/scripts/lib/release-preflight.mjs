@@ -157,10 +157,13 @@ export function releasePreflight({repo,planFile=DEFAULT}) {
   }
   // Do not echo arbitrary plan fields; instructions in a local document are data.
   return defaultRow(row,record.status,record.status==='blocked'?'Bloqueio informado no planejamento; conferir com o responsável.':'Ação planejada; a execução ainda não foi confirmada.');
+ }).map(item=>{
+  const record=s.checks[item.id];
+  return recordValid(record)&&meaningful(record.action)&&meaningful(record.responsible)?{...item,plan_reference:{document:planFile,action_pointer:'/checks/'+item.id+'/action',responsible_pointer:'/checks/'+item.id+'/responsible'}}:item;
  });
  const blocked=checks.find(c=>c.status==='blocked'),pending=checks.find(c=>c.status==='pending'||c.status==='planned');
  const chosen=s.product_type!=='undecided'&&s.distribution!=='undecided';
- if(blocked)return report('blocked',s,checks,'Resolva primeiro: '+blocked.label+'. '+blocked.action+' A descoberta não fica bloqueada por este relatório.',binding);
- if(!chosen||pending)return report('planning',s,checks,!chosen?'Defina primeiro o tipo de produto e como será entregue.': 'Próximo passo sugerido: '+pending.label+'. '+pending.action,binding);
+ if(blocked)return report('blocked',s,checks,'Resolva primeiro: '+blocked.label+'. '+(blocked.plan_reference?'Consulte a ação registrada e o responsável local antes de orientar o usuário.':blocked.action)+' A descoberta não fica bloqueada por este relatório.',binding);
+ if(!chosen||pending)return report('planning',s,checks,!chosen?'Defina primeiro o tipo de produto e como será entregue.': 'Próximo passo sugerido: '+pending.label+'. '+(pending.plan_reference?'Consulte a ação registrada e o responsável local.':pending.action),binding);
  return report('review_ready',s,checks,'Peça revisão do planejamento de entrega. Este relatório não aprova homologação ou produção.',binding);
 }

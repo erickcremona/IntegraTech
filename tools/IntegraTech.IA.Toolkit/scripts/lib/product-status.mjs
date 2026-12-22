@@ -62,12 +62,23 @@ function findReleases(repo){
  return choices;
 }
 
-export async function productStatus({repo,releaseId,stage,provider}={}) {
+export async function productStatus({repo,releaseId,stage,provider,commandScope}={}) {
+ const scopedAction=(owner,message,command)=>{
+  if(!commandScope||!command)return action(owner,message,command);
+  const commandArgs=command.replace(/^npm run toolkit -- /,'').split(' ').map(value=>value==='ID'&&releaseIdValid(releaseId)?releaseId:value);
+  const placeholders={NOME:'project_name',RESUMO:'project_problem',ID:'release_id',CAMINHO:'evidence_file',CAMINHO_DO_PLANO:'plan_file'};
+  const required_inputs=commandArgs.filter(value=>Object.hasOwn(placeholders,value)).map(value=>placeholders[value]);
+  if(required_inputs.length)return {...action(owner,message),required_inputs};
+  if(commandScope.project&&commandArgs[0]==='doctor')return action(owner,message);
+  const args=[commandScope.launcher,...commandArgs,'--repo',commandScope.root,...(commandScope.project?['--project',commandScope.project]:[])];
+  const quote=value=>/^[a-zA-Z0-9_./:-]+$/.test(value)?value:process.platform==='win32'?"'"+value.replaceAll("'","''")+"'":"'"+value.replaceAll("'","'\\''")+"'";
+  return {...action(owner,message,'node '+args.map(quote).join(' ')),invocation:{executable:'node',args}};
+ };
  const stages=phases.map(id=>({id,status:'not_started',summary:'Ainda não comprovado.',evidence:[]}));
  const result={schema_version:1,status:'pending',current_phase:'adoption',stages,blockers:[],next_action:null,assurance:'Resumo dos registros locais; não autoriza execução, publicação nem certifica produção.'};
  const set=(id,status,summary,proof=[])=>Object.assign(stages.find(item=>item.id===id),{status,summary,evidence:proof});
  const block=(id,message)=>{if(!result.blockers.some(item=>item.id===id))result.blockers.push({id,message});};
- const next=(phase,status,owner,message,command)=>{result.current_phase=phase;result.status=status;result.next_action=action(owner,message,command);};
+ const next=(phase,status,owner,message,command)=>{result.current_phase=phase;result.status=status;result.next_action=scopedAction(owner,message,command);};
  const invalidSelection=releaseId!==undefined&&!releaseIdValid(releaseId)||stage!==undefined&&!['staging','production'].includes(stage);
  if(invalidSelection)block('invalid_release_selection','Selecione uma versão e um ambiente válidos para consultar a publicação.');
  if(provider!==undefined&&!providers.has(provider))block('invalid_provider','Selecione uma ferramenta de IA suportada.');
@@ -106,7 +117,7 @@ export async function productStatus({repo,releaseId,stage,provider}={}) {
   const early=releasePreflight({repo});
   if(earlyStates.has(early?.status)){
    const counts=Object.fromEntries(checkStates.map(status=>[status,Array.isArray(early.checks)?early.checks.filter(check=>check?.status===status).length:0]));
-   result.delivery_planning={status:early.status,counts,scope:'planning_only',...(early.status!=='review_ready'?{next_action:action('release-engineer','Planeje como o produto chegará aos usuários, os custos e o ambiente necessário. Faça isso em paralelo, sem interromper o desenvolvimento aprovado.','npm run toolkit -- release-preflight')}:{})};
+   result.delivery_planning={status:early.status,counts,scope:'planning_only',...(early.status!=='review_ready'?{next_action:scopedAction('release-engineer','Planeje como o produto chegará aos usuários, os custos e o ambiente necessário. Faça isso em paralelo, sem interromper o desenvolvimento aprovado.','npm run toolkit -- release-preflight')}:{})};
    set('delivery_planning',early.status==='review_ready'?'ready':early.status==='blocked'?'blocked':early.status==='planning'?'in_progress':'pending','Planejamento antecipado de entrega; não bloqueia a descoberta nem substitui autorização de lançamento.',[evidence('release-preflight',early.status)]);
   }
  }catch{

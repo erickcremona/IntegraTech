@@ -43,7 +43,7 @@ test('pesquisa: revalidação identifica URL alterada e orienta substituição o
   let error;
   try { await research.verifyResearch({ context, preparation, request: () => ({ status: 200, body: Buffer.from('Conteúdo atualizado') }) }); } catch (caught) { error = caught; }
   assert.ok(error);
-  assert.match(error.message, /technology \(https:\/\/learn\.microsoft\.com/);
+  assert.match(error.message, /technology \(learn\.microsoft\.com\)/);
   assert.match(error.message, /publicação oficial equivalente.*revise os achados.*research-collect.*SHA-256/);
 });
 test('pesquisa: DNS direto valida cada resposta e fixa IP no curl preservando domínio TLS', async () => {
@@ -54,6 +54,8 @@ test('pesquisa: DNS direto valida cada resposta e fixa IP no curl preservando do
     runCurl: (_command, args, options) => { invocation = { args, options }; return '200'; }
   });
   assert.equal(response.status, 200);
+  assert.equal(invocation.args[0], '-q');
+  assert.ok(invocation.args.includes('--globoff'));
   assert.ok(invocation.args.includes('--resolve'));
   assert.ok(invocation.args.includes('public.example.org:443:93.184.216.34'));
   assert.ok(invocation.args.includes('https://public.example.org/path'));
@@ -70,24 +72,46 @@ test('pesquisa: DNS seleciona somente registros IPv4 para domínios dual-stack',
   assert.equal(observed.options.family, 4);
   assert.deepEqual(addresses, ['104.18.20.81']);
 });
-test('pesquisa: proxy HTTPS/ALL e nomes minúsculos são reconhecidos sem credenciais no argv', async () => {
+test('pesquisa: proxy não verificável bloqueia antes de DNS ou curl, sem fallback direto', async () => {
   for (const key of ['HTTPS_PROXY', 'https_proxy', 'ALL_PROXY', 'all_proxy']) {
-    let invocation;
-    const response = await research.httpsRequest('https://public.example.org/path', {
-      env: { [key]: 'http://proxy.example:8080' },
-      directoryFactory: () => { const dir = mkdtempSync(join(tmpdir(), 'research-test-')); writeFileSync(join(dir, 'headers'), ''); writeFileSync(join(dir, 'body'), 'ok'); return dir; },
-      runCurl: (_command, args) => { invocation = args; return '200'; }
-    });
-    assert.equal(response.status, 200);
-    assert.ok(invocation.includes('http://proxy.example:8080'));
-    assert.equal(invocation.some(value => String(value).includes('secret') || String(value).includes('user')), false);
-    assert.equal(invocation.includes('--resolve'), false);
-    rmSync(invocation[invocation.indexOf('--output') + 1].replace(/body$/, ''), { recursive: true, force: true });
+    let calls = 0;
+    await assert.rejects(research.httpsRequest('https://public.example.org/path', {
+      env: { [key]: 'http://proxy.example:8080', NO_PROXY: 'public.example.org' },
+      resolveHost: async () => { calls++; return ['93.184.216.34']; },
+      runCurl: () => { calls++; throw new Error('must not call curl'); }
+    }), /proxy.*não verificada/i);
+    assert.equal(calls, 0);
   }
   const proxy = ['http://user', ':secret@proxy.example:8080'].join('');
   await assert.rejects(research.httpsRequest('https://public.example.org/', { env: { HTTPS_PROXY: proxy } }), /credenciais embutidas/);
 });
-test('pesquisa: DNS e proxy têm erros diagnósticos distintos', async () => {
+test('pesquisa: DNS inválido e hostname com globbing são bloqueados antes de curl', async () => {
   await assert.rejects(research.httpsRequest('https://public.example.org/', { env: {}, resolveHost: async () => { throw new Error('Falha de DNS'); } }), /DNS/i);
-  await assert.rejects(research.httpsRequest('https://public.example.org/', { env: { HTTPS_PROXY: 'http://proxy.example.org:8080' }, runCurl: () => { const error = new Error('proxy connection failed'); error.stderr = Buffer.from('proxy connection failed'); throw error; } }), /Proxy indisponível/i);
+  assert.throws(() => research.publicHttps('https://{public.example.org,127.0.0.1}/'), /HTTPS público/);
+  let invoked = false;
+  await assert.rejects(research.httpsRequest('https://public.example.org/', { env: {}, resolveHost: async () => ['127.0.0.1'], runCurl: () => { invoked = true; throw new Error('must not call curl'); } }), /destino/i);
+  assert.equal(invoked, false);
+});
+
+test('pesquisa: query de credencial aparente é bloqueada sem enviar nem revelar valor',async()=>{
+ for(const key of ['api_key','API%5FKEY','access%5Ftoken','client-secret','token','X-Amz-Signature','password','Authorization','session_id']){
+  const marker='FiccaoValorNaoRevelar';
+  let invoked=false;
+  await assert.rejects(research.httpsRequest('https://public.example.org/search?'+key+'='+marker,{
+   env:{},resolveHost:()=>{invoked=true;throw new Error('unexpected DNS');},runCurl:()=>{invoked=true;throw new Error('unexpected curl');}
+  }),error=>/credencial/i.test(error.message)&&!error.message.includes(marker));
+  assert.equal(invoked,false);
+ }
+ assert.equal(research.publicHttps('https://public.example.org/search?query=version&lang=pt').searchParams.get('query'),'version');
+});
+test('pesquisa: mensagem de revalidação não expõe path ou query da fonte',async()=>{
+ const preparation=preparationFor();
+ const source=preparation.sources[0];
+ source.url='https://learn.microsoft.com/fictitious-private-detail?query=fixture-not-for-log';
+ await assert.rejects(research.verifyResearch({context,preparation,request:() => ({status:200,body:Buffer.from('fixture changed')})}),error=>
+  /learn\.microsoft\.com/.test(error.message)&&!error.message.includes('fictitious-private-detail')&&!error.message.includes('fixture-not-for-log'));
+});
+test('pesquisa: TEST-NET-3 é bloqueada sem rejeitar o restante do prefixo público 203.0/16',()=>{
+ assert.throws(()=>research.publicHttps('https://203.0.113.1/'),/HTTPS público/);
+ assert.equal(research.publicHttps('https://203.0.114.1/').hostname,'203.0.114.1');
 });

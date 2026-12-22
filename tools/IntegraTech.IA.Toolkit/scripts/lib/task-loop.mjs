@@ -1,9 +1,9 @@
 import {taskArchitectureTransition,verifyArchitectureOracles} from './architecture-oracles.mjs';
 import {sourceRoot,sourceFile,linkedProject,ignoredSourcePath} from './project-locations.mjs';
-import {assertSDDTask} from './sdd-workflow.mjs';
-import { readFileSync, mkdirSync, existsSync, writeFileSync, unlinkSync, readdirSync, lstatSync, rmSync } from 'node:fs';
+import {assertSDDTask,claimSDDWriter} from './sdd-workflow.mjs';
+import { readFileSync, mkdirSync, existsSync, writeFileSync, unlinkSync, readdirSync, lstatSync, renameSync } from 'node:fs';
 import { resolve, join, relative, isAbsolute } from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { validateContract, validateAgainstSchema, loadSchema } from './contracts.mjs';
 import { precheck, sha256 } from './governance.mjs';
 import { checkPolicy } from './policy.mjs';
@@ -36,6 +36,7 @@ export function snapshot(repo, delegation) {
         if (stat.isDirectory()) {
           for (const child of readdirSync(current).sort()) {
             if(linked&&ignoredSourcePath(join(currentRel,child)))continue;
+            if (join(currentRel,child).replace(/\\/g,'/')==='.integratech/sdd-writer.json') continue;
             if (['.git', 'node_modules', 'qa-artifacts', 'runtime-publish', '.superpowers'].includes(child)) continue;
             if (lstatSync(join(current, child)).isDirectory() && generatedOutput(current, child)) continue;
             visit(join(current, child), join(currentRel, child));
@@ -78,8 +79,10 @@ export function startTask({ repo, delegation, phase, provider }) {
         || existing.provider !== provider || existing.phase !== phase
         || existing.delegation_sha256 !== digest(JSON.stringify(delegation)))
         throw new Error('identidade da tarefa já vinculada a outra delegação');
+      // Reading an existing run is idempotent; mutation commands claim the writer.
       return inspectTask({ repo, id });
     }
+    claimSDDWriter({repo,delegation,phase});
     const baselineFiles = inventory(repo);
     const oracleFiles = baselineFiles.map(item=>({...item})).filter(item => /(^|\/)tests?\//i.test(item.path) || /\.(?:test|spec)\.(?:mjs|cjs|js)$/.test(item.path));
     taskArchitectureTransition(repo,delegation,baselineFiles);
@@ -130,6 +133,7 @@ export function advanceTask({ repo, id, expectedRevision, event }) {
     if (!state.snapshot_matches) throw new Error('snapshot divergente');
     if (state.engineering) throw new Error('use os comandos de engenharia para o candidato');
     assertSDDTask({repo,delegation:state.delegation,phase:state.phase});
+    claimSDDWriter({repo,delegation:state.delegation,phase:state.phase});
     if (event?.type !== 'gate_checked') throw new Error('transição não suportada');
     const decision = state.phase === 'toolkit'
       ? checkPolicy({ repo, action: 'implement_toolkit', agent: state.assigned_agent, phase: state.phase })
@@ -191,17 +195,29 @@ export function recoverTask({ repo, id }) {
     unlinkSync(transitionLock);
     return inspectTask({ repo, id });
   }
-  if (!existsSync(creationLock)) return inspectTask({ repo, id });
+  if (!existsSync(creationLock)) {
+    if(existsSync(paths.state)||!existsSync(paths.dir))return inspectTask({repo,id});
+    writeFileSync(creationLock,JSON.stringify({id,pid:process.pid}),{flag:'wx'});
+    try{
+      if(existsSync(paths.state)||existsSync(transitionLock))throw new Error('registro de criação mudou; preservar');
+      assertNoLinks(paths.dir);
+      const relativePath=`qa-artifacts/loops/quarantine-${id}-${randomUUID()}`;
+      renameSync(paths.dir,contained(repo,relativePath));
+      return {id,status:'recovered',stage:'creation',quarantine:relativePath};
+    }finally{unlinkSync(creationLock);}
+  }
   recoverDeadLock(creationLock, 'criação');
   if (existsSync(paths.state)) {
     const state = inspectTask({ repo, id });
     unlinkSync(creationLock);
     return state;
   }
+  let quarantine;
   if (existsSync(paths.dir)) {
     assertNoLinks(paths.dir);
-    rmSync(paths.dir, { recursive: true });
+    quarantine=`qa-artifacts/loops/quarantine-${id}-${randomUUID()}`;
+    renameSync(paths.dir,contained(repo,quarantine));
   }
   unlinkSync(creationLock);
-  return { id, status: 'recovered', stage: 'creation' };
+  return { id, status: 'recovered', stage: 'creation', ...(quarantine?{quarantine}:{}) };
 }

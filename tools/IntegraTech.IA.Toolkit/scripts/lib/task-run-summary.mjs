@@ -42,6 +42,9 @@ function nextAction(state) {
       if(reason.startsWith('dotnet_sdk_'))return 'Confira a instalação, versão e inventário seguro do SDK .NET no executor; não altere o produto. Repita a validação somente após uma mudança comprovada.';
       if(reason.startsWith('dotnet_feed_')||reason==='dotnet_restore_package_unavailable')return 'Confira a fonte local de pacotes e o hash aprovado no plano. Não use rede ou cache global automaticamente, nem repita sem reconciliar a causa.';
       if(reason==='no_tests'||reason==='requested_tests_invalid'||reason==='requested_tests_not_observed')return 'Confira o perfil e os projetos de teste declarados no plano, incluindo os oráculos congelados. Não marque testes ausentes como aprovados.';
+      if(reason==='inventory_limit')return 'O limite do inventário de validação foi atingido. Confira os limites informados e o escopo; preserve os arquivos e não ignore evidências para forçar aprovação.';
+      if(reason==='staged_inventory_changed')return 'Uma entrada temporária foi alterada durante a execução. Revise os testes e o candidato; preserve a tentativa observada e não repita automaticamente.';
+      if(reason==='node_runtime_incompatible'||reason==='node_test_isolation_unavailable')return 'Confira a versão de Node e o recurso de execução exigido no executor antes de repetir a validação; não altere o produto por causa do ambiente.';
       if(reason==='cleanup_failed')return 'O executor não conseguiu remover a cópia temporária. Preserve o bloqueio, verifique os processos do próprio teste e não altere permissões nem encerre processos alheios.';
       if(reason==='host_execution_unavailable'||reason==='symlink_unavailable')return 'O ambiente não comprovou a capacidade de executar o teste. Verifique o executor e suas permissões; não corrija código sem reproduzir uma falha de produto.';
       return 'Investigue o bloqueio e execute loop-validate --id <run_id> --revision <revision> somente após resolver a causa.';
@@ -103,6 +106,7 @@ export function taskRunSummary({ repo, state }) {
       isolation: validation.isolation ?? null,
       diagnostics: validation.diagnostics ?? [],
       restore_dependencies: validation.restore_dependencies ?? [],
+      ...(validation.inventory_limits?{inventory_limits:validation.inventory_limits}:{}),
       checks: {
         passed: checks.filter(item => item.code === 0).length,
         failed: checks.filter(item => item.code !== 0 && item.code !== null).length,

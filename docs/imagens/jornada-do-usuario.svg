@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="490" viewBox="0 0 920 490" role="img" aria-labelledby="title desc">
+<title id="title">Da ideia ao seu produto</title><desc id="desc">Você decide; o IntegraTech organiza o caminho.. 1. Conte o que precisa: Quem vai usar? Qual problema resolve?; 2. Receba a recomendação: Entenda opções, riscos e custos.; 3. Aprove o plano: Decida o que será feito primeiro.; 4. Construa com a IA: Acompanhe entregas em pequenas etapas.; 5. Teste e confira: Valide os fluxos e corrija falhas.; 6. Prepare a publicação: Aprove o lançamento e saiba como voltar.</desc>
+<rect width="920" height="490" rx="22" fill="#F4F8FC"/><rect x="1" y="1" width="918" height="488" rx="21" fill="none" stroke="#CBDBE9" stroke-width="2"/>
+<g font-family="Arial,Helvetica,sans-serif">
+<text x="30" y="43" font-size="28" font-weight="700" fill="#12314E">Da ideia ao seu produto</text>
+<text x="30" y="70" font-size="16" fill="#455D72">Você decide; o IntegraTech organiza o caminho.</text>
+<rect x="29" y="95" width="417" height="100" rx="16" fill="#FFFFFF" stroke="#C6DCE9" stroke-width="2"/>
+<circle cx="64" cy="130" r="21" fill="#087C83"/>
+<text x="64" y="137" text-anchor="middle" font-size="20" font-weight="700" fill="#FFFFFF">1</text>
+<text x="96" y="130" font-size="20" font-weight="700" fill="#12314E">Conte o que precisa</text>
+<text x="96" y="158" font-size="15" fill="#455D72">Quem vai usar? Qual problema resolve?</text>
+<path d="M446 145 H469 l-7 -6 m7 6 l-7 6" fill="none" stroke="#087C83" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="474" y="95" width="417" height="100" rx="16" fill="#FFFFFF" stroke="#C6DCE9" stroke-width="2"/>
+<circle cx="509" cy="130" r="21" fill="#087C83"/>
+<text x="509" y="137" text-anchor="middle" font-size="20" font-weight="700" fill="#FFFFFF">2</text>
+<text x="541" y="130" font-size="20" font-weight="700" fill="#12314E">Receba a recomendação</text>
+<text x="541" y="158" font-size="15" fill="#455D72">Entenda opções, riscos e custos.</text>
+<path d="M682 195 V220 l-6 -7 m6 7 l6 -7" fill="none" stroke="#087C83" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="474" y="225" width="417" height="100" rx="16" fill="#FFFFFF" stroke="#C6DCE9" stroke-width="2"/>
+<circle cx="509" cy="260" r="21" fill="#087C83"/>
+<text x="509" y="267" text-anchor="middle" font-size="20" font-weight="700" fill="#FFFFFF">3</text>
+<text x="541" y="260" font-size="20" font-weight="700" fill="#12314E">Aprove o plano</text>
+<text x="541" y="288" font-size="15" fill="#455D72">Decida o que será feito primeiro.</text>
+<path d="M474 275 H451 l7 -6 m-7 6 l7 6" fill="none" stroke="#087C83" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="29" y="225" width="417" height="100" rx="16" fill="#FFFFFF" stroke="#C6DCE9" stroke-width="2"/>
+<circle cx="64" cy="260" r="21" fill="#087C83"/>
+<text x="64" y="267" text-anchor="middle" font-size="20" font-weight="700" fill="#FFFFFF">4</text>
+<text x="96" y="260" font-size="20" font-weight="700" fill="#12314E">Construa com a IA</text>
+<text x="96" y="288" font-size="15" fill="#455D72">Acompanhe entregas em pequenas etapas.</text>
+<path d="M237 325 V350 l-6 -7 m6 7 l6 -7" fill="none" stroke="#087C83" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="29" y="355" width="417" height="100" rx="16" fill="#FFFFFF" stroke="#C6DCE9" stroke-width="2"/>
+<circle cx="64" cy="390" r="21" fill="#087C83"/>
+<text x="64" y="397" text-anchor="middle" font-size="20" font-weight="700" fill="#FFFFFF">5</text>
+<text x="96" y="390" font-size="20" font-weight="700" fill="#12314E">Teste e confira</text>
+<text x="96" y="418" font-size="15" fill="#455D72">Valide os fluxos e corrija falhas.</text>
+<path d="M446 405 H469 l-7 -6 m7 6 l-7 6" fill="none" stroke="#087C83" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="474" y="355" width="417" height="100" rx="16" fill="#FFFFFF" stroke="#C6DCE9" stroke-width="2"/>
+<circle cx="509" cy="390" r="21" fill="#087C83"/>
+<text x="509" y="397" text-anchor="middle" font-size="20" font-weight="700" fill="#FFFFFF">6</text>
+<text x="541" y="390" font-size="20" font-weight="700" fill="#12314E">Prepare a publicação</text>
+<text x="541" y="418" font-size="15" fill="#455D72">Aprove o lançamento e saiba como voltar.</text>
+</g></svg>

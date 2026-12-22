@@ -5,21 +5,33 @@ import { join } from 'node:path';
 import { isIP } from 'node:net';
 import { lookup } from 'node:dns';
 import { digest, inspectPreparation } from './domain-specialist.mjs';
+import { scanText } from './secret-patterns.mjs';
 
 const maxBytes = 2 * 1024 * 1024;
 function publicAddress(host) {
   if (isIP(host) === 4) {
     const [a, b] = host.split('.').map(Number);
     const [,, c] = host.split('.').map(Number);
-    return !(a === 0 || a === 10 || a === 127 || a >= 224 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 192 && (b === 0 && c !== 9 && c !== 10 && c !== 66 || b === 168) || a === 100 && b >= 64 && b <= 127 || a === 198 && (b === 18 || b === 19 || b === 51 && c === 100) || a === 203 && b === 0);
+    return !(a === 0 || a === 10 || a === 127 || a >= 224 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 192 && (b === 0 && c !== 9 && c !== 10 && c !== 66 || b === 168) || a === 100 && b >= 64 && b <= 127 || a === 198 && (b === 18 || b === 19 || b === 51 && c === 100) || a === 203 && b === 0 && c === 113);
   }
   // Reject IPv6 literals: keep supported destinations unambiguous across proxy/DNS stacks.
   return false;
 }
+const credentialQueryNames=new Set(['key','apikey','accesskey','accesskeyid','awsaccesskeyid','token','accesstoken','authtoken','refreshtoken','idtoken','securitytoken','clientsecret','secret','password','passwd','auth','authorization','credential','credentials','signature','sig','session','sessionid','xamzcredential','xamzsignature','xamzsecuritytoken','xgoogcredential','xgoogsignature']);
+function hasCredentialQuery(url) {
+  for(const [key,value] of url.searchParams){
+    const normalized=key.toLowerCase().replace(/[^a-z0-9]/g,'');
+    if(credentialQueryNames.has(normalized)||/(?:apikey|accesstoken|refreshtoken|clientsecret|password|passwd|signature|credential|securitytoken)$/.test(normalized)||scanText(value).length)return true;
+  }
+  return false;
+}
 export function publicHttps(value) {
-  const url = new URL(value);
+  let url;
+  try{url=new URL(value);}catch{throw new Error('Pesquisa exige destino HTTPS público, sem credenciais ou porta especial.');}
   const host = url.hostname.toLowerCase();
-  if (url.protocol !== 'https:' || url.username || url.password || url.hash || url.port && url.port !== '443' || !host.includes('.') || /(?:^|\.)(?:localhost|local|internal|lan|test|invalid|example)$/.test(host) || host.endsWith('.') || host.startsWith('[') || isIP(host) && !publicAddress(host)) throw new Error('Pesquisa exige destino HTTPS público, sem credenciais ou porta especial.');
+  const dnsName = host.length <= 253 && host.split('.').every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label));
+  if (!dnsName || url.protocol !== 'https:' || url.username || url.password || url.hash || url.port && url.port !== '443' || !host.includes('.') || /(?:^|\.)(?:localhost|local|internal|lan|test|invalid|example)$/.test(host) || host.endsWith('.') || host.startsWith('[') || isIP(host) && !publicAddress(host)) throw new Error('Pesquisa exige destino HTTPS público, sem credenciais ou porta especial.');
+  if(hasCredentialQuery(url)||scanText(url.pathname).length)throw new Error('Pesquisa não aceita credencial aparente na URL.');
   return url;
 }
 export function proxyEnvironment(env = process.env) {
@@ -38,21 +50,21 @@ export async function httpsRequest(value, { resolveHost = resolvePublic, runCurl
   const proxy = proxyEnvironment(env);
   const proxyUrl = proxy ? new URL(proxy) : null;
   if (proxyUrl && (proxyUrl.protocol !== 'http:' && proxyUrl.protocol !== 'https:' || proxyUrl.username || proxyUrl.password)) throw new Error('Proxy inválido ou com credenciais embutidas; configure a autenticação por mecanismo externo seguro.');
-  const addresses = proxy ? null : (isIP(url.hostname) ? [url.hostname] : await resolveHost(url.hostname));
+  // A proxy can perform its own DNS resolution and redirect to a private address.
+  // No verified egress-policy adapter exists here; never bypass the configured proxy.
+  if (proxy) throw new Error('Proxy configurado com política de destinos públicos não verificada; use um executor aprovado com DNS/HTTPS direto ou obtenha uma rota de pesquisa verificável.');
+  const addresses = isIP(url.hostname) ? [url.hostname] : await resolveHost(url.hostname);
+  if (!Array.isArray(addresses) || !addresses.length || addresses.some(address => !publicAddress(address))) throw new Error('Destino rejeitado pelo filtro de endereços públicos.');
   const directory = directoryFactory();
   try {
-    const args = ['--silent', '--show-error', '--proto', '=https', '--max-time', '15', '--connect-timeout', '5', '--max-filesize', String(maxBytes), '--dump-header', join(directory, 'headers'), '--output', join(directory, 'body'), '--write-out', '%{http_code}'];
-    if (proxy) {
-      args.push('--proxy', `${proxyUrl.protocol}//${proxyUrl.host}`);
-    }
-    else args.push('--noproxy', '*', '--resolve', `${url.hostname}:443:${addresses.join(',')}`);
+    const args = ['-q', '--globoff', '--silent', '--show-error', '--proto', '=https', '--max-time', '15', '--connect-timeout', '5', '--max-filesize', String(maxBytes), '--dump-header', join(directory, 'headers'), '--output', join(directory, 'body'), '--write-out', '%{http_code}'];
+    args.push('--noproxy', '*', '--resolve', `${url.hostname}:443:${addresses.join(',')}`);
     args.push('--url', url.href);
     let status;
-    try { status = runCurl('curl', args, { encoding: 'utf8', timeout: 18000, maxBuffer: 4096, stdio: ['ignore', 'pipe', 'pipe'], env: proxy ? { ...env, HTTPS_PROXY: '', https_proxy: '', ALL_PROXY: '', all_proxy: '' } : env }); }
+    try { status = runCurl('curl', args, { encoding: 'utf8', timeout: 18000, maxBuffer: 4096, stdio: ['ignore', 'pipe', 'pipe'], env }); }
     catch (error) {
       const detail = String(error.stderr ?? error.message ?? '');
-      if (proxy && /\b(5|6|7|8|16|35|52|56|97)\d\d?\b|proxy/i.test(detail)) throw new Error(`Proxy indisponível para consultar ${url.hostname}.`);
-      if (!proxy && /resolve|host name|could not resolve/i.test(detail)) throw new Error(`Falha de DNS ao conectar a ${url.hostname}.`);
+      if (/resolve|host name|could not resolve/i.test(detail)) throw new Error(`Falha de DNS ao conectar a ${url.hostname}.`);
       throw new Error(`Consulta HTTPS falhou em ${url.hostname}; verifique rede, TLS e permissões.`);
     }
     const headers = readFileSync(join(directory, 'headers'), 'utf8');
@@ -102,7 +114,7 @@ export async function verifyResearch({ context, preparation, request = httpsRequ
   const current = await collectResearch({ context, preparation, request });
   for (const source of current.sources) {
     const old = preparation.sources.find(s => s.id === source.id)?.receipt;
-    if (source.receipt && (!old || old.content_sha256 !== source.receipt.content_sha256 || old.final_url !== source.receipt.final_url)) throw new Error(`Fonte ${source.id} (${source.url}) mudou entre consultas: selecione uma publicação oficial equivalente, revise os achados contra ela e execute research-collect novamente para gerar novo comprovante SHA-256.`);
+    if (source.receipt && (!old || old.content_sha256 !== source.receipt.content_sha256 || old.final_url !== source.receipt.final_url)) throw new Error(`Fonte ${source.id} (${publicHttps(source.url).hostname}) mudou entre consultas: selecione uma publicação oficial equivalente, revise os achados contra ela e execute research-collect novamente para gerar novo comprovante SHA-256.`);
   }
 }
 

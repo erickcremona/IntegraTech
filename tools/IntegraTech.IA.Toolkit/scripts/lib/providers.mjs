@@ -24,7 +24,10 @@ export function runProcess({ command, args, cwd, input = '', outputPath, timeout
   return new Promise(resolve => {
     let child, killer, fallbackTimer, finalizeTimer, fileMonitor, captureDirectory, capturePaths, fileMode = false;
     let stdout = '', stderr = '', timedOut = false, overflow = false, settled = false, stopping = false, receivedBytes = 0;
-    let terminationStatus = 'not_requested';
+    let terminationStatus = 'not_requested', terminalError;
+    const spawned = new WeakSet();
+    const hasStarted = current => !!current && (spawned.has(current) || Number.isInteger(current.pid) && current.pid > 0);
+    const mayFallback = current => !fileMode && !settled && !stopping && !timedOut && !hasStarted(current);
     const cleanupFiles = () => { if (captureDirectory) { try { rmSync(captureDirectory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {} captureDirectory = null; } };
     const finish = value => { if (!settled) { settled = true; clearTimeout(timer); clearTimeout(fallbackTimer); clearTimeout(finalizeTimer); clearInterval(fileMonitor); cleanupFiles(); resolve(value); } };
     const stop = () => {
@@ -39,7 +42,7 @@ export function runProcess({ command, args, cwd, input = '', outputPath, timeout
         child?.stdin?.destroy?.();
         child?.stdout?.destroy();
         child?.stderr?.destroy();
-        finish({ code: child?.exitCode ?? null, stdout, timedOut, overflow, termination_status: 'unconfirmed' });
+        finish({ code: child?.exitCode ?? null, stdout, timedOut, overflow, termination_status: 'unconfirmed', ...(terminalError ? { error: terminalError } : {}) });
       }, 1500);
       if (platform === 'win32' && child?.pid) {
         let fallbackTriggered = false;
@@ -81,10 +84,17 @@ export function runProcess({ command, args, cwd, input = '', outputPath, timeout
       }, 100);
     };
     const attach = current => {
+      current.on('spawn', () => spawned.add(current));
       current.on('error', error => {
-        if (!fileMode && error.code === 'EPERM' && !settled) {
+        if (settled) return;
+        if (error.code === 'EPERM' && mayFallback(current)) {
           current.removeAllListeners('close');
           startFileMode();
+          return;
+        }
+        if (hasStarted(current) || stopping) {
+          terminalError = error.code ?? 'PROCESS_FAILED';
+          stop();
           return;
         }
         finish({ code: null, error: error.code, stdout: '' });
@@ -114,7 +124,7 @@ export function runProcess({ command, args, cwd, input = '', outputPath, timeout
           if (statSync(outputPath).size <= 2 * 1024 * 1024) stdout = readFileSync(outputPath, 'utf8'); else overflow = true;
         }
         // Raw stderr is intentionally not propagated to persisted reports.
-        finish({ code, stdout, timedOut, overflow, termination_status: terminationStatus });
+        finish({ code, stdout, timedOut, overflow, termination_status: terminationStatus, ...(terminalError ? { error: terminalError } : {}) });
       });
     };
     try {
@@ -122,7 +132,8 @@ export function runProcess({ command, args, cwd, input = '', outputPath, timeout
       attach(child);
       child.stdin?.end?.(input, 'utf8');
     } catch (error) {
-      if (error.code === 'EPERM') startFileMode();
+      if (error.code === 'EPERM' && mayFallback(child)) startFileMode();
+      else if (hasStarted(child) || stopping) { terminalError = error.code ?? 'PROCESS_FAILED'; stop(); }
       else finish({ code: null, error: error.code ?? 'SPAWN_FAILED', stdout: '' });
     }
   });

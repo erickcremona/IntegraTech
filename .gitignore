@@ -27,3 +27,7 @@ qa-artifacts/
 TestResults/
 
 .integratech/
+
+# Anexos de sessões locais não fazem parte do toolkit.
+.codex-attachments/
+.codex-remote-attachments/

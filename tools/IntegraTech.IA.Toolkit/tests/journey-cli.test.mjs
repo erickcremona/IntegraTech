@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { main } from '../scripts/toolkit.mjs';
 
 function fixture(t) {
-  const repo = mkdtempSync(join(tmpdir(), 'journey-'));
+  const repo = mkdtempSync(join(tmpdir(), "journey test's-"));
   t.after(() => rmSync(repo, {recursive:true, force:true}));
   mkdirSync(join(repo,'references'));
   const save=(path,data)=>writeFileSync(join(repo,path),JSON.stringify(data));
@@ -60,4 +60,32 @@ test('dotnet-source-check reads only fixed local feed and detects digest mismatc
  const mismatch=await main(['dotnet-source-check','--repo',repo,'--digest',measured.sha256]);
  assert.equal(mismatch.status,'blocked');assert.equal(mismatch.reason_code,'dotnet_feed_digest_mismatch');
  await assert.rejects(main(['dotnet-source-check','--repo',repo,'--digest','../outside']),/hash|digest/i);
+});
+
+test('product-status commands round-trip from another cwd and preserve legacy and toolkit selection',async t=>{
+  const repo=fixture(t);
+  // Source and management root must be disjoint.
+  const external=mkdtempSync(join(tmpdir(),'journey source '));
+  t.after(()=>rmSync(external,{recursive:true,force:true}));
+  const {cpSync}=await import('node:fs');
+  const {fileURLToPath}=await import('node:url');
+  const {spawnSync}=await import('node:child_process');
+  const model=fileURLToPath(new URL('../../../',import.meta.url));
+  cpSync(join(model,'tools'),join(repo,'tools'),{recursive:true});
+  writeFileSync(join(repo,'project.json'),readFileSync(join(model,'project.json')));
+  writeFileSync(join(repo,'package.json'),readFileSync(join(model,'package.json')));
+  writeFileSync(join(external,'package.json'),'{"name":"synthetic"}');
+  await main(['attach-project','--repo',repo,'--id','atendimento','--name','Atendimento','--source',external,'--provider','cursor']);
+  const result=await main(['product-status','--repo',repo,'--project','atendimento']);
+  assert.equal(result.project_id,'atendimento');
+  for(const action of [result.next_action,result.delivery_planning.next_action]){
+    assert.match(action.command,/--project atendimento/);
+    const execution=spawnSync(process.execPath,action.invocation.args,{cwd:external,encoding:'utf8'});
+    assert.equal(execution.error,undefined);
+    assert.equal(JSON.parse(execution.stdout).project_id,'atendimento');
+    if(process.platform!=='win32'){
+      const literal=spawnSync('/bin/sh',['-c',action.command],{cwd:external,encoding:'utf8'});
+      assert.equal(JSON.parse(literal.stdout).project_id,'atendimento');
+    }
+  }
 });

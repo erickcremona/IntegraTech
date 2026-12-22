@@ -172,6 +172,7 @@ test('recovery clears an interrupted task creation before allowing an idempotent
     assert.equal(recovered.stage, 'creation');
     assert.equal(existsSync(join(root, 'loop-1.lock')), false);
     assert.equal(existsSync(join(root, 'loop-1')), false);
+    assert.equal(readFileSync(join(repo,recovered.quarantine,'partial.tmp'),'utf8'),'partial');
     const started = startTask({ repo, delegation: JSON.parse(readFileSync(join(repo, 'task.json'))), phase: 'toolkit', provider: 'codex' });
     assert.equal(started.revision, 1);
   } finally { rmSync(repo, { recursive: true, force: true }); }
@@ -199,4 +200,16 @@ test('toolkit write policy is limited to the platform engineer in toolkit phase'
     assert.equal(checkPolicy({ repo, action: 'implement_toolkit', agent: 'platform-engineer', phase: 'business' }).status, 'blocked');
     assert.equal(checkPolicy({ repo, action: 'implement', agent: 'platform-engineer', phase: 'toolkit' }).status, 'blocked');
   } finally { rmSync(repo, { recursive: true, force: true }); }
+});
+
+test('orphaned partial creation without lock is quarantined before an idempotent retry',()=>{
+ const repo=fixture();
+ try{
+  const root=join(repo,'qa-artifacts','loops');mkdirSync(join(root,'loop-1'),{recursive:true});
+  writeFileSync(join(root,'loop-1','partial.tmp'),'preserve');
+  const recovered=recoverTask({repo,id:'loop-1'});
+  assert.equal(recovered.status,'recovered');
+  assert.equal(readFileSync(join(repo,recovered.quarantine,'partial.tmp'),'utf8'),'preserve');
+  assert.equal(startTask({repo,delegation:JSON.parse(readFileSync(join(repo,'task.json'))),phase:'toolkit',provider:'codex'}).revision,1);
+ }finally{rmSync(repo,{recursive:true,force:true});}
 });

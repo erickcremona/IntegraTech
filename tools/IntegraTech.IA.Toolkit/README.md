@@ -1,6 +1,6 @@
 # IntegraTech.IA.Toolkit
 
-Núcleo comum para Codex, Claude Code e Cursor. [Uso no Cursor](../../docs/inicio/cursor.md). Requer Node.js >=22 para operar o toolkit. Runtimes e SDKs do produto seguem a tecnologia aprovada e o plano do produto. A implementação ocorre na sessão nativa; o dispatcher automatiza exclusivamente revisões independentes.
+Núcleo comum para Codex, Claude Code e Cursor. [Uso no Cursor](../../docs/inicio/cursor.md). Requer Node.js >=24.14.0 para operar o toolkit. Runtimes e SDKs do produto seguem a tecnologia aprovada e o plano do produto. A implementação ocorre na sessão nativa; o dispatcher automatiza exclusivamente revisões independentes.
 
 [Orientação ao usuário e fluxo completo](../../docs/inicio/fluxo-toolkit.md). Este manual detalha a operação direta; o README principal apresenta o uso pela conversa. Mudanças de comportamento devem atualizar ambos, os guias afetados e o mapa mental quando o fluxo mudar.
 
@@ -119,3 +119,5 @@ Consulte [arquitetura contextual](../../docs/inicio/arquitetura-contextual.md) p
 O system design é avaliado pelos riscos registrados na especificação; quando necessário, seu registro integrado cobre componentes, dados, integrações, falhas, segurança, observabilidade, validação e pontos de UX e fica coberto pelo aceite do plano. Consulte [system design](../../docs/inicio/system-design.md).
 
 Pesquisa HTTPS, preparação do especialista, criação/adoção e atualização de recomendações aguardam as operações assíncronas de DNS e rede antes de validar evidências ou gravar. A verificação do modelo mantém TAP isolado por execução e invalida a evidência se o toolkit mudar durante a suíte.
+
+Se uma distribuição local for interrompida, use `release-reconcile --id ID --receipt-file PATH --dry-run` para conferir o recibo e o destino sem redistribuir. Após prova sanitizada e confirmação do encerramento da tentativa, `--evidence-file PATH` registra resolução imutável. Resultado incerto ou lock ativo continua bloqueado; não edite recibos nem reinicie a distribuição para corrigir o estado.

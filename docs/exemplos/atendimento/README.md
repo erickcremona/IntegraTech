@@ -1,6 +1,6 @@
 # Demonstração: Atendimento
 
-Veja a jornada de uma pequena entrega local, da intenção de adoção ao ensaio de homologação e produção, passando pelo SDD e pela retomada. Este é um exemplo fictício, não uma stack sugerida para outros produtos. Não instale dependências, cadastre chaves ou envie dados. Use Node.js 22+ e mantenha o modelo oficial sem adoção.
+Veja a jornada de uma pequena entrega local, da intenção de adoção ao ensaio de homologação e produção, passando pelo SDD e pela retomada. Este é um exemplo fictício, não uma stack sugerida para outros produtos. Não instale dependências, cadastre chaves ou envie dados. Use Node.js 24.14.0 ou superior e mantenha o modelo oficial sem adoção.
 
 ## Experimente agora
 

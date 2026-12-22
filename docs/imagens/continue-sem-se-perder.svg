@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="420" viewBox="0 0 920 420" role="img" aria-labelledby="title desc">
+<title id="title">O que acontece quando você pede para continuar?</title><desc id="desc">O agente consulta o progresso salvo. Se puder avançar, executa e mostra o resultado. Se faltar decisão, explica alternativas. Se houver bloqueio, explica a causa e uma solução. Você decide e o fluxo retoma.</desc>
+<rect width="920" height="420" rx="22" fill="#F4F8FC"/><rect x="1" y="1" width="918" height="418" rx="21" fill="none" stroke="#CBDBE9" stroke-width="2"/>
+<g font-family="Arial,Helvetica,sans-serif" text-anchor="middle">
+<text x="460" y="39" font-size="26" font-weight="700" fill="#12314E">Você pede: “Continue meu projeto”</text>
+<rect x="253" y="62" width="414" height="56" rx="13" fill="#FFFFFF" stroke="#A9C9D9" stroke-width="2"/>
+<text x="460" y="96" font-size="20" font-weight="700" fill="#12314E">O agente confere o progresso salvo</text>
+<path d="M460 118 V143 M155 143 H765 M155 143 V166 M460 143 V166 M765 143 V166" stroke="#7899AE" stroke-width="3" fill="none"/>
+<rect x="25" y="166" width="260" height="120" rx="15" fill="#E1F4EC" stroke="#50A987" stroke-width="2"/>
+<text x="155" y="199" font-size="19" font-weight="700" fill="#155A43">Pode avançar</text><text x="155" y="226" font-size="16" fill="#175841">Executa o próximo passo</text><text x="155" y="250" font-size="16" fill="#175841">já autorizado.</text>
+<rect x="330" y="166" width="260" height="120" rx="15" fill="#FFF2D5" stroke="#D2A452" stroke-width="2"/>
+<text x="460" y="199" font-size="19" font-weight="700" fill="#795011">Falta decidir</text><text x="460" y="226" font-size="16" fill="#714C18">Explica as opções e</text><text x="460" y="250" font-size="16" fill="#714C18">recomenda um caminho.</text>
+<rect x="635" y="166" width="260" height="120" rx="15" fill="#FDECEB" stroke="#D38B86" stroke-width="2"/>
+<text x="765" y="199" font-size="19" font-weight="700" fill="#8B3C37">Há um bloqueio</text><text x="765" y="226" font-size="16" fill="#803F3A">Explica o que impediu</text><text x="765" y="250" font-size="16" fill="#803F3A">e como resolver.</text>
+<path d="M155 286 V313 M460 286 V313 H613 M765 286 V313 H613 V331" stroke="#7899AE" stroke-width="3" fill="none"/>
+<rect x="25" y="330" width="260" height="63" rx="13" fill="#FFFFFF" stroke="#A9C9D9" stroke-width="2"/>
+<text x="155" y="355" font-size="17" font-weight="700" fill="#12314E">Mostra o resultado</text><text x="155" y="377" font-size="15" fill="#455D72">e o próximo passo.</text>
+<rect x="330" y="330" width="565" height="63" rx="13" fill="#FFFFFF" stroke="#A9C9D9" stroke-width="2"/>
+<text x="613" y="355" font-size="17" font-weight="700" fill="#12314E">Você decide ou resolve a pendência</text><text x="613" y="377" font-size="15" fill="#455D72">O agente retoma do progresso preservado.</text>
+</g></svg>

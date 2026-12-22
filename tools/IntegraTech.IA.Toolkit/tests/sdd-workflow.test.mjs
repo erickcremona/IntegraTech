@@ -627,3 +627,82 @@ test('MSTest SDD validation carries approved package hash and requires candidate
  assert.equal(state.status,'review_pending');assert.equal(state.engineering.validation.test_files[0].test_count,2);
  assert.equal(engineeringStatus({repo:f.repo,id:state.id}).delivery_valid,false);
 });
+
+test('SDD serializa escritores mesmo em fases independentes',t=>{
+ const f=fixture(t);const plan={...f.plan,phases:f.plan.phases.map(phase=>({...phase,depends_on:[]}))};
+ f.save(f.state.approval_path,{...f.approval,plan_sha256:f.save(f.state.plan_path,plan)});
+ prepareActionPlan(f);
+ const first=sddDelegation({repo:f.repo,id:'register-task'}), second=sddDelegation({repo:f.repo,id:'list-task'});
+ startTask({repo:f.repo,delegation:first,phase:'business',provider:'codex'});
+ assert.throws(()=>startTask({repo:f.repo,delegation:second,phase:'business',provider:'codex'}),/escritor/i);
+ assert.deepEqual(sddStatus(f).ready,['register-task']);
+ assert.equal(startTask({repo:f.repo,delegation:first,phase:'business',provider:'codex'}).revision,1);
+});
+
+test('SDD bloqueia dependentes se um oráculo congelado histórico desaparece',async t=>{
+ const f=fixture(t);prepareActionPlan(f);
+ const delegation=sddDelegation({repo:f.repo,id:'register-task'});const id=delegation.task_id;
+ let state=startTask({repo:f.repo,delegation,phase:'business',provider:'codex'});
+ for(let i=0;i<2;i++)state=advanceTask({repo:f.repo,id,expectedRevision:state.revision,event:{type:'gate_checked'}});
+ f.save('src/request.mjs','export const value = 2;\n');
+ state=acceptCandidate({repo:f.repo,id,expectedRevision:state.revision,profile:'node-tests-v1'});
+ await simulateValidationAndReviews(f,state);
+ completeSDDTask({repo:f.repo,id:'register-task',runId:id});
+ rmSync(f.disk('qa-artifacts/loops/'+id+'/oracles/src/request.test.mjs'));
+ assert.throws(()=>sddStatus(f),/oráculo/i);
+ assert.throws(()=>startTask({repo:f.repo,delegation:sddDelegation({repo:f.repo,id:'list-task'}),phase:'business',provider:'codex'}),/oráculo/i);
+});
+
+test('SDD documental executa testes previstos e preserva os pareceres exigidos',async t=>{
+ const f=fixture(t);
+ const plan={...f.plan,phases:f.plan.phases.map((phase,index)=>index?phase:{...phase,tasks:phase.tasks.map(task=>({...task,write_files:['docs'],read_files:['src','docs']}))})};
+ f.save(f.state.approval_path,{...f.approval,plan_sha256:f.save(f.state.plan_path,plan)});
+ prepareActionPlan(f);
+ const delegation=sddDelegation({repo:f.repo,id:'register-task'});const id=delegation.task_id;
+ let state=startTask({repo:f.repo,delegation,phase:'business',provider:'codex'});
+ for(let i=0;i<2;i++)state=advanceTask({repo:f.repo,id,expectedRevision:state.revision,event:{type:'gate_checked'}});
+ f.save('docs/guide.md','# Fixture guide');
+ state=acceptCandidate({repo:f.repo,id,expectedRevision:state.revision,profile:'node-tests-v1'});
+ await simulateValidationAndReviews(f,state);
+ assert.equal(completeSDDTask({repo:f.repo,id:'register-task',runId:id}).status,'completed');
+ assert.deepEqual(sddStatus(f).completed,['register-task']);
+});
+
+test('SDD writer lease rejects another manager attached to the same physical source',t=>{
+ const a=fixture(t,true),b=fixture(t,true);
+ const link=JSON.parse(readFileSync(b.disk('project-link.json'),'utf8'));
+ link.source_root=a.source;
+ const binding=b.save('project-link.json',link);
+ b.state.source_binding_sha256=binding;
+ b.save('references/project-state.json',b.state);
+ const plan={...b.plan,source_binding_sha256:binding};
+ b.save(b.state.approval_path,{...b.approval,plan_sha256:b.save(b.state.plan_path,plan)});
+ prepareActionPlan(a);prepareActionPlan(b);
+ const first=sddDelegation({repo:a.repo,id:'register-task'}),second=sddDelegation({repo:b.repo,id:'register-task'});
+ startTask({repo:a.repo,delegation:first,phase:'business',provider:'codex'});
+ assert.throws(()=>startTask({repo:b.repo,delegation:second,phase:'business',provider:'codex'}),/escritor/i);
+ assert.deepEqual(sddStatus(b).ready,[]);
+});
+
+test('SDD writer lease distinguishes copied management workspace even with identical run and source binding',async t=>{
+ const a=fixture(t,true);prepareActionPlan(a);
+ const {cpSync}=await import('node:fs');
+ const copyRoot=mkdtempSync(join(tmpdir(),'sdd-manager-copy-'));t.after(()=>rmSync(copyRoot,{recursive:true,force:true}));
+ const copied=join(copyRoot,'manager');cpSync(a.repo,copied,{recursive:true});
+ const first=sddDelegation({repo:a.repo,id:'register-task'}),second=sddDelegation({repo:copied,id:'register-task'});
+ assert.equal(first.task_id,second.task_id);
+ startTask({repo:a.repo,delegation:first,phase:'business',provider:'codex'});
+ assert.throws(()=>startTask({repo:copied,delegation:second,phase:'business',provider:'codex'}),/escritor/i);
+ assert.deepEqual(sddStatus({repo:copied}).ready,[]);
+});
+
+test('SDD writer lease from legacy format is preserved, not silently reclaimed',t=>{
+ const f=fixture(t);prepareActionPlan(f);
+ const delegation=sddDelegation({repo:f.repo,id:'register-task'});
+ const lease='.integratech/sdd-writer.json';
+ const original={schema_version:1,run_id:delegation.task_id,source_binding_sha256:null};
+ f.save(lease,original);
+ const before=readFileSync(f.disk(lease));
+ assert.throws(()=>startTask({repo:f.repo,delegation,phase:'business',provider:'codex'}),/escritor/i);
+ assert.deepEqual(readFileSync(f.disk(lease)),before);
+});

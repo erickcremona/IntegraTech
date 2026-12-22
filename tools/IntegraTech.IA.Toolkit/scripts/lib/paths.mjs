@@ -1,5 +1,6 @@
 import { lstatSync, existsSync, readFileSync } from 'node:fs';
 import { resolve, relative, isAbsolute, dirname, basename } from 'node:path';
+import { scanText } from './secret-patterns.mjs';
 
 export function assertNoLinks(path) {
   let current = resolve(path);
@@ -21,7 +22,7 @@ export function contained(root, name) {
   return full;
 }
 export function assertSanitized(text) {
-  if (/(?:password|passwd|api[_-]?key|client[_-]?secret|access[_-]?token|connectionstrings?)\s*["']?\s*[:=]\s*["']?\S+/i.test(text)
+  if (scanText(text).length || /(?:password|passwd|api[_-]?key|client[_-]?secret|access[_-]?token|connectionstrings?)\s*["']?\s*[:=]\s*["']?\S+/i.test(text)
     || /Bearer\s+[a-z\d._~+/=-]{12,}/i.test(text)
     || /-----BEGIN (?:\w+ )?PRIVATE KEY-----/.test(text)) throw new Error('possível segredo: conteúdo bloqueado');
 }
