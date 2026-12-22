@@ -378,8 +378,15 @@ export async function validationEnvironment({staging,dotnetRoot,hostPlatform=pro
   if(dotnetRoot&&hostPlatform==='win32'){
    const programFiles=join(staging,'program-files'),programFilesX86=join(staging,'program-files-x86'),programData=join(staging,'program-data');
    for(const path of [programFiles,programFilesX86,programData])await mkdir(path);
-   Object.assign(safeEnv,{PROGRAMFILES:programFiles,'PROGRAMFILES(X86)':programFilesX86,PROGRAMDATA:programData,ALLUSERSPROFILE:programData});
+   Object.assign(safeEnv,{PROGRAMFILES:programFiles,'PROGRAMFILES(X86)':programFilesX86,PROGRAMDATA:programData,ALLUSERSPROFILE:programData,
+    APPDATA:join(staging,'AppData','Roaming'),LOCALAPPDATA:join(staging,'AppData','Local')});
   }
+  // NuGet's Windows first-run migration asks for LocalApplicationData via
+  // Environment.GetFolderPath. A nonexistent special folder can resolve to
+  // the empty string and create a marker relative to the candidate directory.
+  // Materialize private profile/cache directories before command execution.
+  // No candidate output allowance is added for NuGet/Migrations.
+  if(dotnetRoot)for(const path of [safeEnv.DOTNET_CLI_HOME,safeEnv.NUGET_PACKAGES,safeEnv.NUGET_HTTP_CACHE_PATH,safeEnv.APPDATA,safeEnv.LOCALAPPDATA]) await mkdir(path,{recursive:true});
   return safeEnv;
 }
 // Node retries EPERM/EBUSY/ENOTEMPTY etc. with bounded linear backoff.

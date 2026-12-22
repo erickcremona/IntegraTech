@@ -317,6 +317,13 @@ test('Windows .NET validation environment supplies disposable machine config roo
   assert.equal(env[key],join(staging,subdir));assert.ok((await stat(env[key])).isDirectory());assert.deepEqual(await readdir(env[key]),[]);
  }
  assert.equal(env.DOTNET_ROOT,dotnetRoot);assert.equal(env.NUGET_PACKAGES,join(staging,'nuget'));
+ // Windows GetFolderPath verifies existence and may resolve known folders
+ // through USERPROFILE; use physical, private standard profile directories.
+ assert.equal(env.APPDATA,join(staging,'AppData','Roaming'));
+ assert.equal(env.LOCALAPPDATA,join(staging,'AppData','Local'));
+ for(const key of ['DOTNET_CLI_HOME','NUGET_PACKAGES','NUGET_HTTP_CACHE_PATH','APPDATA','LOCALAPPDATA']){
+  assert.ok((await stat(env[key])).isDirectory());assert.deepEqual(await readdir(env[key]),[]);
+ }
  const linux=await validationEnvironment({staging,dotnetRoot,systemRoot,hostPlatform:'linux'});
  assert.equal(linux.PROGRAMFILES,undefined);assert.equal(linux['PROGRAMFILES(X86)'],undefined);
  const node=await validationEnvironment({staging,systemRoot,hostPlatform:'win32'});
