@@ -1,5 +1,27 @@
 # Verificar a fábrica e suas execuções
 
+## Matriz de capacidades
+
+A matriz descreve as capacidades implementadas e seus limites; não é um resultado de diagnóstico da máquina do usuário. Confirme o ambiente efetivo com `doctor`, `dependencies` e `validation-host` quando aplicável.
+
+| Capacidade | Codex | Claude Code | Cursor |
+| --- | --- | --- | --- |
+| Adaptadores, regras, skills e contratos | Implementados e verificados pelo toolkit | Implementados e verificados pelo toolkit | Implementados e verificados pelo toolkit |
+| Descoberta, planejamento, implementação e retomada na sessão nativa | Conforme acesso e autorização | Conforme acesso e autorização | Conforme acesso e autorização |
+| Dispatcher automatizado de revisões | Implementado; requer CLI compatível, autenticação, pacote autorizado e prova de execução | Implementado; mesmas precondições com a CLI Claude | Não suportado; sessão nativa |
+| Avaliação local/sintética sem IA | Disponível | Disponível | Disponível |
+| Avaliação de protocolo com modelo real | Opcional e exige autorização; não comprovada pela CI | Opcional e exige autorização; não comprovada pela CI | Não suportada pela automação atual |
+| Isolamento efetivo de revisor | Exige prova específica | Exige prova específica | Não comprovado por adaptadores/instruções |
+
+| Ambiente | Evidência disponível | O que não pode ser presumido |
+| --- | --- | --- |
+| Linux (runner Ubuntu 24.04) | Job `verify` executa regressões, baseline, adaptadores, avaliações locais e padrões de segredos | Sessão de IA autenticada, isolamento real, execução de produto |
+| Windows (runner `windows-latest`) | Job `verify-windows-symlinks` exige symlink/junction reais e executa a suíte | Compatibilidade com toda edição/versão local, pipes, CUA, GUI, permissões do revisor |
+| Windows 10/11 do desenvolvedor | Diagnóstico da sessão e testes realizados no computador concreto | Transferência da prova da CI para seu host; sucesso de spawn com outro processo/provedor |
+| Outros ambientes | Consulte os requisitos e execute verificação compatível | Suporte comprovado apenas por instalar o Node ou o editor |
+
+Os jobs só são considerados aprovados para o commit e runner que finalizaram com sucesso. Status remoto está no workflow de validação do repositório com o filtro da branch; execuções canceladas ou não iniciadas não equivalem a aprovação. Um diagnóstico `available` não atesta comportamento de uma CLI real.
+
 ## Verificação reproduzível e CI
 
 No Windows, o executor do toolkit tenta pipes primeiro e, se receber `EPERM`, repete o comando com entrada e saídas em arquivos temporários. Isso atende hosts que bloqueiam pipes anônimos, mas permitem handles de arquivo; uma proibição real de iniciar o processo continua bloqueando a operação.
