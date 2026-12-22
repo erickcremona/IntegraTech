@@ -1,12 +1,14 @@
 # Contribuir com o IntegraTech
 
-Você não precisa saber programar para ajudar. Relatos claros de uma adoção real, dificuldades e sugestões de linguagem são úteis.
+O IntegraTech é público para uso e adoção. Relatos claros de uma adoção real, dificuldades e sugestões de linguagem são úteis, mesmo sem conhecimento de programação. A manutenção e a abertura de pull requests no repositório oficial são restritas a colaboradores autorizados pelo responsável.
 
 ## Para quem está utilizando
 
 Abra uma issue em [IntegraTech](https://github.com/erickcremona/IntegraTech/issues) para dúvidas e melhorias não sensíveis. Informe o que queria fazer, em que etapa ficou, o resultado esperado e observado, a versão do toolkit, o provedor e o sistema operacional. Se houver uma mensagem de erro, use a parte sanitizada. Não envie projeto particular, documento privado ou credencial. Falhas de segurança seguem o [canal privado](SECURITY.md).
 
-## Para quem quer modificar o código
+## Para colaboradores autorizados
+
+Não abra um pull request no repositório oficial sem autorização prévia. Se você ainda não é colaborador, apresente sua proposta em uma issue não sensível e aguarde a decisão do responsável.
 
 1. Trabalhe em clone/branch separado do modelo oficial. Reproduza a falha com fixture fictícia antes da correção.
 2. Mantenha o toolkit neutro em tecnologia de produto. Não enfraqueça aprovações, isolamento ou vínculo de evidência para fazer um teste passar.

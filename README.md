@@ -128,8 +128,10 @@ Ao manter o modelo, atualize a documentação, os arquivos controlados/baseline 
 
 </details>
 
-## Contribua
+## Uso e colaboração
 
-O IntegraTech melhora com experiências reais. Se tiver dificuldade, descreva o que queria fazer, o que esperava e o que aconteceu, sem anexar chaves, documentos privados ou dados de clientes. [Como contribuir](CONTRIBUTING.md) · [Como relatar vulnerabilidades](SECURITY.md) · [Histórico de mudanças](CHANGELOG.md).
+Qualquer pessoa pode utilizar o IntegraTech e criar seu próprio projeto. A manutenção do repositório oficial e o envio de propostas de alteração (pull requests) são reservados aos colaboradores autorizados pelo responsável.
+
+Se tiver dificuldade ou uma sugestão, relate sua experiência nas [Issues do GitHub](https://github.com/erickcremona/IntegraTech/issues), sem anexar chaves, documentos privados ou dados de clientes. [Orientações para colaboradores](CONTRIBUTING.md) · [Como relatar vulnerabilidades](SECURITY.md) · [Histórico de mudanças](CHANGELOG.md).
 
 Criado por **[Erick Cremona](https://www.linkedin.com/in/erick-cremona-6983a1383/)**. [Autoria](AUTHORS.md) · [Licença e avisos de terceiros](THIRD-PARTY-NOTICES.md).
