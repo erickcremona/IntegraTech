@@ -87,11 +87,12 @@ export async function productStatus({repo,releaseId,stage,provider}={}) {
   try{
    const initial=onboarding({repo});
    if(initial.status==='prepared_for_discovery'){
+    if(provider===undefined)result.provider=initial.provider;
     set('adoption','in_progress','Intenção já registrada; falta concluir descoberta e adoção.',[evidence('onboarding','prepared_for_discovery')]);
-    next('adoption','in_progress','business-analyst','Continue a descoberta com os dados já registrados; explique as escolhas e peça apenas o que falta.','npm run toolkit -- adoption-preflight');
+    next('adoption','in_progress','business-analyst','Continue a descoberta com os dados já registrados; explique as escolhas e peça apenas o que falta.','npm run toolkit -- adoption-preflight'+(providers.has(provider)?' --provider '+provider:''));
    }else{
     set('adoption','pending','Cópia do modelo; a adoção ainda não foi comprovada.',[evidence('onboarding','needs_input')]);
-    next('adoption','pending','cto','Confira o nome e o problema informados na conversa; registre apenas a intenção de adoção com os dados faltantes.','npm run toolkit -- adoption-start --name NOME --problem RESUMO');
+    next('adoption','pending','cto','Confira o nome e o problema informados na conversa; registre apenas a intenção de adoção com os dados faltantes.','npm run toolkit -- adoption-start --name NOME --problem RESUMO'+(providers.has(provider)?' --provider '+provider:''));
    }
   }catch{
    block('adoption_records','Intenção de adoção não pode ser conferida.');

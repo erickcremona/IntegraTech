@@ -8,7 +8,7 @@ Para uma nova aplicação, comece em uma cópia própria do modelo. Abra a raiz 
 
 > Meu projeto se chamará AgendaFacil. Quero organizar agendamentos e evitar horários duplicados. Entenda o problema, os usuários e as restrições, pesquise alternativas e apresente um plano. Não implemente antes dos aceites necessários.
 
-O agente registra a intenção com o nome, o problema e o provedor; verifica dependências e aproveita o que já foi informado. Se houver bloqueio de ambiente, ele deve explicar o limite e o que ainda pode fazer sem instalar nada por conta própria. **Resultado:** intenção e próximo passo, ainda sem alterar a identidade do modelo ou implementar funcionalidades.
+O agente registra a intenção com o nome, o problema e o provedor; verifica dependências e aproveita o que já foi informado. Na retomada, o toolkit usa o provedor registrado, sem exigir que você escolha novamente. Se houver bloqueio de ambiente, ele deve explicar o limite e o que ainda pode fazer sem instalar nada por conta própria. **Resultado:** intenção e próximo passo, ainda sem alterar a identidade do modelo ou implementar funcionalidades.
 
 Já tem uma aplicação? Peça [vínculo com o sistema existente](sistemas-existentes.md), sem adotar o modelo sobre o código legado. Se esta pasta já é um produto adotado, pule o onboarding e peça a retomada.
 

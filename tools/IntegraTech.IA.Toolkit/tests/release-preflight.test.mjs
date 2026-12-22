@@ -39,6 +39,29 @@ test('mobile store requires account and permissions, not a server by default',t=
  assert.equal(f.check('permissions').status,'pending');
  assert.equal(f.check('public_domain').status,'pending');
 });
+test('web and API hosted or self-hosted do not need a store account',t=>{
+ const f=fixture(t);
+ for(const product of ['web','api'])for(const distribution of ['hosted','self-hosted']){
+  Object.assign(f.plan,{product_type:product,distribution,network_required:true,public_domain:false});
+  f.strategy();
+  assert.equal(f.check('store_account').status,'not_applicable');
+  for(const id of ['hosting','public_domain','security','staging'])assert.equal(f.check(id).status,'pending');
+ }
+});
+test('mobile online without public domain keeps store and hosting checks but no domain purchase requirement',t=>{
+ const f=fixture(t);
+ Object.assign(f.plan,{product_type:'mobile',distribution:'app-store',network_required:true,public_domain:false});
+ f.strategy();
+ assert.equal(f.check('public_domain').status,'not_applicable');
+ for(const id of ['store_account','hosting','permissions','security'])assert.equal(f.check(id).status,'pending');
+ f.plan.public_domain=null;f.strategy();assert.equal(f.check('public_domain').status,'pending');
+ f.plan.public_domain=true;f.strategy();assert.equal(f.check('public_domain').status,'pending');
+});
+test('explicit blocked store item is not erased by contextual applicability',t=>{
+ const f=fixture(t);Object.assign(f.plan,{product_type:'web',distribution:'hosted',network_required:true});
+ f.plan.checks.store_account={status:'blocked',action:'Confirmar requisito de distribuição adicional',responsible:'Operador'};
+ f.strategy();assert.equal(f.check('store_account').status,'blocked');
+});
 test('declared plan and blocked steps are distinguished from inspected evidence',t=>{
  const f=fixture(t);f.plan.checks.artifact_build={status:'planned',action:'Preparar arquivo instalável',responsible:'Desenvolvedor'};
  f.plan.checks.rollback={status:'blocked',action:'Obter cópia anterior',responsible:'Operador'};

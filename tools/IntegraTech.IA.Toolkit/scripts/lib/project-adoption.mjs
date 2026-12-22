@@ -81,7 +81,6 @@ async function runAdoption({ progress, repo, name, context, dryRun = false, insp
   const baselineSource = readFileSync(transactionPath(root, baselinePath));
   const baseline = JSON.parse(baselineSource.toString('utf8'));
   if (baseline.version !== 1 || !baseline.files || !baseline.canonical_repository) throw new Error('baseline inválido');
-  const selectedProvider = provider ?? identity.provider;
   let gitBlocker;
   if (existsSync(join(root, '.git'))) {
     assertNoLinks(join(root, '.git'));
@@ -120,9 +119,12 @@ async function runAdoption({ progress, repo, name, context, dryRun = false, insp
     before.set(path, data);
   }
   if (conflicts.length) throw new Error(`conflito: ${conflicts.slice(0, 10).join('; ')}${conflicts.length > 10 ? `; mais ${conflicts.length - 10} conflito(s)` : ''}`);
+  // A resumed model keeps the chosen provider unless an explicit parameter
+  // is supplied; a read-only diagnostic never changes the saved intent.
+  const saved = readAdoptionIntent(root);
+  const selectedProvider = provider ?? saved?.provider ?? identity.provider;
   if (prepareOnly) {
     const intent = initialAdoptionIntent(name, problem, selectedProvider);
-    const saved = readAdoptionIntent(root);
     if (saved && JSON.stringify(saved) !== JSON.stringify(intent)) {
       throw new Error('conflito: já existe uma intenção de adoção diferente nesta cópia; preserve o registro existente');
     }
