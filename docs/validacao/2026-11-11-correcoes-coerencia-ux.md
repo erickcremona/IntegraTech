@@ -1,5 +1,7 @@
 # Correções de coerência e UX no legado
 
+> **Registro histórico — não é orientação vigente.** Este documento preserva decisões, exemplos e evidências da época, inclusive referências à implementação original. O IntegraTech atual é um toolkit sem tecnologia de produto predefinida; consulte a [arquitetura vigente](../arquitetura/base.md). Exemplos, comandos e verificações antigas não constituem requisitos atuais de adoção.
+
 O encerramento de coerência agora normaliza somente workflow_status/coherence_path no snapshot de controle do legado. Contexto, escopo, plano, aceite, vínculo e código continuam sujeitos aos gates. A regressão percorre duas tarefas SDD, conclui o relatório de coerência e verifica entrega válida e coerência ready; mudança de scope_status continua invalidando a entrega.
 
 O diagnóstico registra candidatos de interface e classificação pendente. O candidato de manutenção sem perfil aprovado é bloqueado para arquivos/sinais de UI, inclusive quando o executor é application-engineer. O detector é conservador, não comprova arquitetura e não substitui análise e configuração do perfil. Testes cobrem TSX, CSS, frontend JS, DOM inline e Angular TS. A revisão identificou falsos positivos de genéricos C#/TS, nomes contendo react e exclusões backend; foram reproduzidos e corrigidos, com quatro regressões negativas.

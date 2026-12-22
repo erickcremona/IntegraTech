@@ -1,5 +1,7 @@
 # Tecnologias orientadas pelo contexto
 
+> **Registro histórico — não é orientação vigente.** Este documento preserva decisões, exemplos e evidências da época, inclusive referências à implementação original. O IntegraTech atual é um toolkit sem tecnologia de produto predefinida; consulte a [arquitetura vigente](../../arquitetura/base.md). Exemplos, comandos e verificações antigas não constituem requisitos atuais de adoção.
+
 Implementação autorizada na conversa de 2026-11-07. Objetivo: receber nome/contexto, investigar necessidades e fontes externas, documentar alternativas e decidir antes de gerar componentes. Worker é um exemplo opcional, nunca uma escolha implícita.
 
 ## Abordagens

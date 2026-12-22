@@ -214,3 +214,15 @@ test('cópia gerada documenta decisão tecnológica sem instruções de stack fi
     assert.doesNotMatch(text, /SDK \.NET 8|base disponível é \.NET 8|dotnet build IntegraTech\.sln|Aplicação \.NET em camadas/i, path);
   }
 });
+
+test('modelo e orientações de aplicação e QA não pressupõem uma tecnologia ou apresentação', async () => {
+  const {repoRoot} = await import('../scripts/lib/installer.mjs');
+  const identity=read(join(repoRoot,'project.json'));
+  if(identity.is_model) assert.equal(Object.hasOwn(identity,'presentation'),false);
+  const application=readFileSync(new URL('../fabrica/skills/integratech-aplicacao/SKILL.md',import.meta.url),'utf8');
+  const qa=readFileSync(new URL('../fabrica/skills/integratech-qa/SKILL.md',import.meta.url),'utf8');
+  assert.doesNotMatch(application,/approved \.NET application|Worker, API or Console/i);
+  assert.doesNotMatch(qa,/identificar Worker, API ou Console|A base não inclui interface visual/i);
+  assert.match(application,/tecnologia.*aprovada/i);
+  assert.match(qa,/perfil de validação/i);
+});

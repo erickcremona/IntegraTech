@@ -33,7 +33,7 @@ O segundo comando verifica estrutura, hash, URLs/datas e referência de aceite. 
 
 Recomendações podem abranger qualquer tecnologia justificada. O toolkit não gera código de produto nem exige runtime de produto para criar/adotar; ele preserva a tecnologia aprovada nos registros. O campo `technologies` explica a recomendação e não instala pacotes. Após a aprovação do plano, confirme no ambiente as ferramentas necessárias para implementar e validar a opção selecionada.
 
-Apresentação é texto contextual opcional, não um catálogo de hosts. Ausência de apresentação não impede a decisão. Não substitua a stack aprovada por outra para satisfazer um gerador; a ausência de ferramenta específica deve ficar explícita no plano de implementação e validação. A decisão pode recomendar .NET quando pesquisa, contexto e aceite sustentarem essa escolha.
+Apresentação é texto contextual opcional, não um catálogo de hosts. Ausência de apresentação não impede a decisão. Não substitua a stack aprovada por outra para satisfazer um gerador; a ausência de ferramenta específica deve ficar explícita no plano de implementação e validação. A recomendação é responsabilidade dos especialistas competentes na adoção, com pesquisa e análise do contexto. O usuário recebe uma recomendação justificada e aprova a decisão; não precisa escolher linguagem ou framework por conta própria.
 
 Escolha componentes e ciclos de execução apenas quando os requisitos os justificarem. UI, banco, autenticação, mensageria e implantação são decisões separadas, não dependências obrigatórias do toolkit.
 

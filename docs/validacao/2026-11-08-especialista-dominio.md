@@ -1,5 +1,7 @@
 # Validação: especialista de domínio e coerência final
 
+> **Registro histórico — não é orientação vigente.** Este documento preserva decisões, exemplos e evidências da época, inclusive referências à implementação original. O IntegraTech atual é um toolkit sem tecnologia de produto predefinida; consulte a [arquitetura vigente](../arquitetura/base.md). Exemplos, comandos e verificações antigas não constituem requisitos atuais de adoção.
+
 Implementação do desenho aprovado em docs/superpowers/specs/2026-11-08-domain-specialist-design.md.
 
 ## Resultados observados

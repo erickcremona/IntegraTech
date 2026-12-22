@@ -1,5 +1,7 @@
 # Publicação e prontidão — validação
 
+> **Registro histórico — não é orientação vigente.** Este documento preserva decisões, exemplos e evidências da época, inclusive referências à implementação original. O IntegraTech atual é um toolkit sem tecnologia de produto predefinida; consulte a [arquitetura vigente](../arquitetura/base.md). Exemplos, comandos e verificações antigas não constituem requisitos atuais de adoção.
+
 Agente release-engineer e skill integratech-publicacao orientam distribuição por contexto desde a solução criada. Comandos release-init/check/deploy também aceitam sistemas externos por --project. Métrica usa critérios atendidos/obrigatórios sem compensação por média; estados preparing, ready_for_staging e ready_for_production. Produção exige evidência adicional de homologação e aceite específico.
 
 Gates técnicos verificam a entrega observada atual de uma tarefa do plano SDD e conclusão do escopo aprovado, além de hashes de fonte/contexto/identidade/vínculo e artefato. Registros operacionais permanecem explicitamente humanos/não autenticados, vinculados à versão/artefato/destino/estágio; sua suficiência exige inspeção responsável, não certificação automática. O campo evidence_binding_sha256 muda quando metadados relevantes mudam; approvals vinculam o manifesto exato.

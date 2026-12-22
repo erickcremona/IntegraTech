@@ -1,8 +1,8 @@
 ---
 name: integratech-worker
-description: Use when implementing or maintaining an explicitly selected .NET Worker.
+description: Use when implementing or maintaining an explicitly approved background processing component in any technology.
 ---
 
-Leia `docs/arquitetura/base.md`, a decisão arquitetural indicada no estado e docs/inicio/arquitetura-contextual.md. Use também integratech-aplicacao para aplicar o perfil aprovado: simple-application mantém um host e DI local; modular-monolith respeita contratos e fachadas dos módulos; layered-monolith preserva Apresentação.Worker → Aplicação/IoC, Aplicação → Domínio e adaptadores em Infra. Worker define execução em background e não exige camadas. Para legado sem decisão, preserve a estrutura existente e encaminhe avaliação.
+Leia `docs/arquitetura/base.md`, a decisão arquitetural indicada no estado e docs/inicio/arquitetura-contextual.md. Use também integratech-aplicacao para aplicar o perfil e a tecnologia aprovados. Um worker é uma capacidade de execução em segundo plano, não uma escolha de framework, linguagem ou camadas. Para legado sem decisão, preserve a estrutura existente e encaminhe avaliação.
 
-Use Generic Host, injeção de dependência e cancelamento. Nenhum conector é ativado na base sem escopo. Valide ciclo de vida e falhas antes de declarar sucesso. Quando houver contratos reais, defina políticas de duplicidade, recuperação e limites com base nesses contratos, sem inventar valores. Não instalar provedor de banco ou autenticação da API sem necessidade confirmada.
+Utilize os mecanismos de ciclo de vida, cancelamento, configuração e logging próprios da tecnologia escolhida. Nenhum conector é ativado sem escopo. Valide ciclo de vida e falhas antes de declarar sucesso. Quando houver contratos reais, defina políticas de duplicidade, recuperação e limites com base nesses contratos, sem inventar valores. Não introduza dependências de armazenamento, rede ou autenticação sem necessidade confirmada.

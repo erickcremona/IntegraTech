@@ -11,7 +11,7 @@ A decisão aceita deve usar o menor perfil adequado indicado por `architecture-a
 | `layered-monolith` | Separação técnica justificada pelo domínio, equipe e operação |
 | `distributed` | Necessidade comprovada de independência, limites claros e capacidade operacional |
 
-Os perfis são registros de decisão, não geradores de código. Eles não introduzem microsserviços, mensageria, banco, frontend ou camadas específicas por inferência. .NET pode ser avaliado se o contexto e a pesquisa justificarem, como qualquer outra tecnologia.
+Os perfis são registros de decisão, não geradores de código. Eles não introduzem microsserviços, mensageria, banco, frontend ou camadas específicas por inferência. A tecnologia é escolhida conforme contexto, pesquisa e decisão aprovada.
 
 ## Avaliação e aceite
 
@@ -53,7 +53,7 @@ Tarefas em planos SDD v2 vinculados a uma decisão gerenciada declaram `architec
 
 Níveis acima do piso são permitidos; redução abaixo dele não. A classificação depende de evidências do requisito e da inspeção dos arquivos, e não substitui julgamento semântico do CTO/revisor. Produto sem decisão arquitetural gerenciada preserva compatibilidade e exige avaliação antes de ativar esse gate. A decisão arquitetural versionada é o registro de decisão do fluxo; sua validação não afirma que o código do produto foi inspecionado.
 
-Cada migração arquitetural escolhe `migration.validation_profile` entre perfis realmente registrados em `fabrica/validation-profiles.json`. O encerramento confere a execução entregue, revisões, perfil e evidência de testes desse perfil; não fixa uma linguagem ou caminho de projeto .NET.
+Cada migração arquitetural escolhe `migration.validation_profile` entre perfis realmente registrados em `fabrica/validation-profiles.json`. O encerramento confere a execução entregue, revisões, perfil e evidência de testes desse perfil; não fixa uma linguagem ou caminho de projeto.
 
 ## Referências
 

@@ -1,6 +1,6 @@
 # Interfaces conforme a tecnologia escolhida
 
-O toolkit prepara o agente `ui-engineer` e uma skill especializada quando a alternativa tecnológica aprovada declara uma interface. Frontend e backend são decisões independentes: uma API .NET pode atender uma interface React, Next, Vue ou outra tecnologia justificada. API, Worker e Console não recebem frontend por inferência ou por menção textual de uma biblioteca.
+O toolkit prepara o agente `ui-engineer` e uma skill especializada quando a alternativa tecnológica aprovada declara uma interface. Frontend e backend são decisões independentes: uma API em qualquer tecnologia compatível pode atender uma interface web, mobile ou desktop justificada. Nenhum componente recebe frontend por inferência ou por menção textual de uma biblioteca.
 
 ## Product Design e superfícies de execução
 
@@ -117,7 +117,7 @@ npm run toolkit -- ui-validate --local
 
 A primeira forma bloqueia porque não há executor isolado de UI fornecido neste incremento. A segunda executa scripts fixos de build/browser e grava relatório sanitizado em `qa-artifacts/interface/`, com snapshot, ambiente lógico, perfil e resultado. É diagnóstico local: `isolation=not_verified` e `delivery_valid=false` mesmo quando passa. Não instala dependências, não mede usuários reais e não comprova conformidade WCAG.
 
-No loop, tarefa que afeta UI com perfil registrado exige desenho aprovado consistente e revisão independente `ux_accessibility`, além de código e segurança, fixadas antes do despacho. Também exige evidência isolada de build/browser/acessibilidade (ou ferramenta nativa aplicável). Perfis genéricos Node/.NET e diagnóstico local não bastam para promover essa entrega. **A entrega isolada de UI permanece bloqueada até existir executor capaz de produzir essas evidências**; não há fallback automático no host.
+No loop, tarefa que afeta UI com perfil registrado exige desenho aprovado consistente e revisão independente `ux_accessibility`, além de código e segurança, fixadas antes do despacho. Também exige evidência isolada de build/browser/acessibilidade (ou ferramenta nativa aplicável). Perfis de validação sem evidência específica de interface e diagnóstico local não bastam para promover essa entrega. **A entrega isolada de UI permanece bloqueada até existir executor capaz de produzir essas evidências**; não há fallback automático no host.
 
 Para aprovar sem ressalvas, a revisão UX inclui `ux_assessment` com os sete critérios `task_clarity`, `visual_hierarchy`, `visual_identity`, `interaction_states`, `responsive_behavior`, `accessibility` e `performance`. Cada entrada tem `criterion`, `score` inteiro de 1 a 5 e `evidence` como lista de strings verificáveis. Todos precisam atingir pelo menos 4; a média não esconde uma fraqueza. Achados médios/baixos completos podem resultar em aprovação com ressalvas e mantêm o plano de correção visível. Achados blocker/critical/high reprovam. Consulte o guia de [qualidade da experiência](../../tools/IntegraTech.IA.Toolkit/fabrica/ui/experience-quality.md) para aplicabilidade, status, bloqueio e revalidação.
 

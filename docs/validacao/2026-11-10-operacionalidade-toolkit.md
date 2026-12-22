@@ -1,5 +1,7 @@
 # Auditoria de operacionalidade — 2026-11-10
 
+> **Registro histórico — não é orientação vigente.** Este documento preserva decisões, exemplos e evidências da época, inclusive referências à implementação original. O IntegraTech atual é um toolkit sem tecnologia de produto predefinida; consulte a [arquitetura vigente](../arquitetura/base.md). Exemplos, comandos e verificações antigas não constituem requisitos atuais de adoção.
+
 ## Resultado
 
 Núcleo local validado, sem defeito de código pendente identificado na implementação do grafo. Operação integral com todos os provedores externos não foi comprovada. Esta avaliação não é execução de modelos reais nem aprovação de negócio.

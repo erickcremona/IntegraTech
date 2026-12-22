@@ -1,5 +1,7 @@
 # Validação da arquitetura contextual
 
+> **Registro histórico — não é orientação vigente.** Este documento preserva decisões, exemplos e evidências da época, inclusive referências à implementação original. O IntegraTech atual é um toolkit sem tecnologia de produto predefinida; consulte a [arquitetura vigente](../arquitetura/base.md). Exemplos, comandos e verificações antigas não constituem requisitos atuais de adoção.
+
 Verificação em 2026-11-11, no ambiente de desenvolvimento. Nenhum push, publicação ou migração de produto real foi executado.
 
 - `npm run verify`: 24 verificações aprovadas, incluindo testes do toolkit, adaptadores, avaliações locais, varredura de padrões, compilação/ciclo de vida do modelo, cópias geradas worker/API/console e adoção API/console.

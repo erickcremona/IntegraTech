@@ -2,7 +2,7 @@
 
 ## Decisões arquiteturais
 
-O toolkit não prescreve camadas, apresentação, linguagem, framework ou runtime para os produtos criados. Avalie limites de domínio, requisitos funcionais e operacionais, equipe, implantação e manutenção; registre alternativas pesquisadas e a decisão aprovada em cada projeto. Consulte [arquitetura contextual](../inicio/arquitetura-contextual.md).
+O toolkit não prescreve camadas, apresentação, linguagem, framework ou runtime para os produtos criados. Na adoção, os especialistas de negócio, tecnologia e arquitetura recomendam a tecnologia com evidências e alternativas claras; o usuário aprova a recomendação, sem precisar conhecer frameworks. Avalie limites de domínio, requisitos funcionais e operacionais, equipe, implantação e manutenção; registre alternativas pesquisadas e a decisão aprovada em cada projeto. Consulte [arquitetura contextual](../inicio/arquitetura-contextual.md).
 
 Criação e adoção registram decisões, mas não materializam um scaffold de produto. A implementação e sua validação devem seguir o plano aprovado, a tecnologia escolhida e as ferramentas disponíveis no ambiente.
 

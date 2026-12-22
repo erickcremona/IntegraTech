@@ -1,5 +1,7 @@
 # Plano de implementação do loop de engenharia da fábrica
 
+> **Registro histórico — não é orientação vigente.** Este documento preserva decisões, exemplos e evidências da época, inclusive referências à implementação original. O IntegraTech atual é um toolkit sem tecnologia de produto predefinida; consulte a [arquitetura vigente](../../arquitetura/base.md). Exemplos, comandos e verificações antigas não constituem requisitos atuais de adoção.
+
 Estado corrente: veja docs/superpowers/plans/2026-11-10-fechamento-loop.md e docs/validacao/2026-11-10-fechamento-loop.md. O registro de 2026-11-09 abaixo é histórico; itens que combinam implementação com pilotos reais/Windows não são concluídos apenas por testes locais.
 
 > **Para execução:** usar `superpowers:executing-plans` ou `superpowers:subagent-driven-development` após o aceite do desenho. Marcar cada etapa mediante evidência.

@@ -22,7 +22,7 @@
       "kind": "executor",
       "read_only": false,
       "skill": "integratech-aplicacao",
-      "description": "Implementa a apresentação e os casos de uso do plano aprovado, preservando as camadas."
+      "description": "Implementa a apresentação e os casos de uso do plano aprovado, respeitando a tecnologia e a arquitetura aprovadas."
     },
     {
       "name": "qa-engineer",
@@ -75,7 +75,7 @@
       "read_only": true,
       "skill": "integratech-arquitetura",
       "review_type": "code",
-      "description": "Revisa bugs, testes e aderência às camadas sem alterar o código."
+      "description": "Revisa bugs, testes e aderência à arquitetura aprovada sem alterar o código."
     },
     {
       "name": "ui-engineer",
