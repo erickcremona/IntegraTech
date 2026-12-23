@@ -40,6 +40,13 @@ export async function prepareProject({ name, provider = 'both', source = sourceR
   const manifest = JSON.parse(readFileSync(contained(source, `tools/${identity.name}.IA.Toolkit/fabrica/project-template.json`), 'utf8'));
   const slug = name.toLowerCase();
   const render = text => text.replaceAll(identity.name, name).replaceAll(identity.slug, slug);
+  // Internal IDs were checked against the source catalog. They must also
+  // resolve in the adopted catalog after renaming. Preserve the caller's
+  // preparation, all research receipts, external names and business facts.
+  preparation = structuredClone(preparation);
+  for (const item of preparation.capability_recommendations.items) {
+    if (item.scope === 'toolkit_builtin') item.name = render(item.name);
+  }
   const files = new Map();
   const readinessReport = existingReadiness ?? auditToolkit(source, { provider, hostDependencies });
   if (readinessReport.status === 'blocked') throw new Error(`auditoria estrutural bloqueou a criação: ${readinessReport.issues.join('; ')}`);
@@ -52,7 +59,8 @@ export async function prepareProject({ name, provider = 'both', source = sourceR
     if (path.endsWith('/template-baseline.json')) continue;
     if (['AGENTS.md', 'CLAUDE.md'].includes(path) || /^\.(?:codex|agents|claude|cursor)\//.test(path)) continue;
     // Controlled example files belong to the original model, so adoption can remove them.
-    if (path.startsWith('src/') || path.startsWith('tests/') || /\.(?:sln|csproj)$/i.test(path) || ['global.json', 'Directory.Build.props'].includes(path)) continue;
+    const internalFixture = path.startsWith(`tools/${identity.name}.IA.Toolkit/tests/fixtures/`);
+    if (path.startsWith('src/') || path.startsWith('tests/') || (!internalFixture && /\.(?:sln|csproj)$/i.test(path)) || ['global.json', 'Directory.Build.props'].includes(path)) continue;
     const origin = contained(source, path);
     const stat = statSync(origin);
     if (!stat.isFile() || stat.size > 1024 * 1024) throw new Error('origem inválida');

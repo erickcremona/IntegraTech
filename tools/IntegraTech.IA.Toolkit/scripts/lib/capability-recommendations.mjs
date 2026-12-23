@@ -28,7 +28,7 @@ export function capabilityRecommendationsStatus({repo,context}={}) {
   return {status,path,report_context_sha256:bound,current_context_sha256:current,...(integrity?{integrity_matches:integrity===contentHash}:{})};
 }
 
-export function inspectCapabilityRecommendations({ repo, preparation }) {
+export function inspectCapabilityRecommendations({ repo, preparation, requireReceipts = true }) {
   const assessment = recommendationsFor(preparation);
   if (!assessment || !Array.isArray(assessment.categories) || !Array.isArray(assessment.items))
     throw new Error('Avalie plugins, skills, agents e ferramentas no levantamento antes de criar/adotar o projeto.');
@@ -61,7 +61,7 @@ export function inspectCapabilityRecommendations({ repo, preparation }) {
       if (!item.source_ids.length) throw new Error(`Recomendação externa ${item.id} exige fonte consultada com comprovante.`);
       for (const sourceId of item.source_ids) {
         const source = preparation.sources.find(candidate => candidate.id === sourceId);
-        if (!source?.receipt) throw new Error(`Recomendação externa ${item.id} exige comprovante de consulta para ${sourceId}.`);
+        if (requireReceipts && !source?.receipt) throw new Error(`Recomendação externa ${item.id} exige comprovante de consulta para ${sourceId}.`);
       }
     }
   }

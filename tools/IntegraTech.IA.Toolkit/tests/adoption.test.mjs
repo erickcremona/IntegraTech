@@ -535,3 +535,50 @@ test('pré-checagem avisa cedo sobre proxy sem bloquear descoberta nem escrever 
   assert.equal(existsSync(join(f.repo,'.scratch')),false);
   assert.equal(JSON.parse(readFileSync(join(f.repo,'project.json'),'utf8')).is_model,true);
 });
+
+test('adoção: a suíte de fallback de subprocessos funciona com o nome real do produto',options,async t=>{
+  const f=await fixture();
+  t.after(()=>rmSync(f.repo,{recursive:true,force:true}));
+  const name='ProjetoAdocaoReal';
+  assert.equal((await f.adoptProject({repo:f.repo,name,presentation:'worker',context:'Organizar planejamentos fictícios.'})).status,'adopted');
+  const {spawnSyncWithFileFallback}=await import('../scripts/lib/process-fallback.mjs');
+  const env={...process.env};delete env.NODE_TEST_CONTEXT;
+  const result=spawnSyncWithFileFallback(process.execPath,['--test','--test-isolation=none','--test-reporter=tap',join(f.repo,'tools',name+'.IA.Toolkit','tests','process-fallback.test.mjs')],{env,encoding:'utf8',timeout:20000});
+  assert.equal(result.status,0,result.stdout+'\n'+result.stderr);
+  assert.match(result.stdout,/# pass 5/);
+});
+
+test('adoção: recomendações internas usam a skill realmente existente no produto',options,async t=>{
+ const {preparationFor}=await import('./domain-fixture.mjs');
+ const f=await fixture();t.after(()=>rmSync(f.repo,{recursive:true,force:true}));
+ const name='ProjetoCapacidades',preparation=preparationFor(fullContext);
+ const category=preparation.capability_recommendations.categories.find(c=>c.category==='skills');
+ category.outcome='recommend';category.item_ids=['planning-skill'];
+ const originalSkill=JSON.parse(readFileSync(join(f.repo,'project.json'))).slug+'-planejamento';
+ preparation.capability_recommendations.items.push({id:'planning-skill',category:'skills',name:originalSkill,decision:'recommend',scope:'toolkit_builtin',rationale:'Orientar a descoberta do produto',context_refs:['scope'],alternatives:['Condução sequencial'],risks:[],source_ids:[]});
+ assert.equal((await f.adoptProject({repo:f.repo,name,provider:'codex',presentation:'worker',context:fullContext,preparation})).status,'adopted');
+ const adopted=JSON.parse(readFileSync(join(f.repo,'references/domain-preparation.json')));
+ assert.deepEqual(adopted.sources,preparation.sources);
+ assert.equal(preparation.capability_recommendations.items[0].name,originalSkill);
+ const actualName=name.toLowerCase()+'-planejamento';
+ assert.equal(adopted.capability_recommendations.items[0].name,actualName);
+ assert.ok(existsSync(join(f.repo,'tools',name+'.IA.Toolkit','fabrica','skills',actualName,'SKILL.md')));
+ const {inspectCapabilityRecommendations}=await import(pathToFileURL(join(f.repo,'tools',name+'.IA.Toolkit','scripts/lib/capability-recommendations.mjs')));
+ assert.equal(inspectCapabilityRecommendations({repo:f.repo,preparation:adopted}).items[0].name,actualName);
+ assert.match(readFileSync(join(f.repo,'references/capability-recommendations.md'),'utf8'),new RegExp(actualName));
+});
+
+test('adoção: preserva a suíte completa e o CI de perfil opcional no toolkit renomeado',options,async t=>{
+ const f=await fixture();t.after(()=>rmSync(f.repo,{recursive:true,force:true}));
+ const name='ProjetoCiCompleto',target=join(f.repo,'tools',name+'.IA.Toolkit');
+ const originalTests=readdirSync(join(root,prefix,'tests')).filter(p=>p.endsWith('.test.mjs')).sort();
+ assert.equal((await f.adoptProject({repo:f.repo,name,provider:'codex',presentation:'worker',context:'Organizar planejamento de trabalho.'})).status,'adopted');
+ assert.deepEqual(readdirSync(join(target,'tests')).filter(p=>p.endsWith('.test.mjs')).sort(),originalTests);
+ const ci=readFileSync(join(f.repo,'.github/workflows/dotnet-offline-fixture.yml'),'utf8');
+ assert.match(ci,new RegExp('tools/'+name+'\\.IA\\.Toolkit/tests/fixtures/dotnet-offline/verify\\.mjs'));
+ assert.ok(!ci.includes('tools/'+canonicalName+'.IA.Toolkit/'));
+ for(const file of ['verify.mjs','tests/Architecture.Fixture/Architecture.Fixture.csproj','tests/Architecture.Fixture/Program.cs','tests/deep/Atendimento.Tests/Atendimento.Tests.csproj','tests/deep/Atendimento.Tests/AtendimentoTests.cs']){
+  assert.ok(existsSync(join(target,'tests/fixtures/dotnet-offline',file)),file);
+ }
+ assert.equal(existsSync(join(f.repo,'src')),false);
+});

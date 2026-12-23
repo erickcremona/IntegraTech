@@ -13,10 +13,10 @@ test('EPERM de pipes refaz comando com entrada e saídas por arquivos temporári
   };
   const result = spawnSyncWithFileFallback(process.execPath,
     ['-e', 'process.stdin.on("data",d=>process.stdout.write(d.toString().toUpperCase()));console.error("internal")'],
-    { input: 'integratech', encoding: 'utf8' }, runner);
+    { input: 'fallback-fixture', encoding: 'utf8' }, runner);
   assert.equal(calls, 2);
   assert.equal(result.status, 0);
-  assert.equal(result.stdout, 'INTEGRATECH');
+  assert.equal(result.stdout, 'FALLBACK-FIXTURE');
   assert.equal(result.stderr, 'internal\n');
 });
 

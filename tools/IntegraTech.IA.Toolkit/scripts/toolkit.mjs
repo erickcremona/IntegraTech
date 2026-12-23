@@ -31,7 +31,7 @@ import { createProject } from './lib/project-generator.mjs';
 import { adoptProject, onboarding } from './lib/project-adoption.mjs';
 import { inspectTechnologyDecision, technologyContextHash } from './lib/technology-decision.mjs';
 import { assessContext, inspectPreparation } from './lib/domain-specialist.mjs';
-import { collectResearch, verifyResearch } from './lib/domain-research.mjs';
+import { collectResearch, verifyResearch, diagnoseResearch } from './lib/domain-research.mjs';
 import { inspectCapabilityRecommendations } from './lib/capability-recommendations.mjs';
 import { capabilityRecommendationsStatus } from './lib/capability-recommendations.mjs';
 import { refreshCapabilityRecommendations } from './lib/capability-report.mjs';
@@ -105,6 +105,7 @@ const help = `IntegraTech Toolkit — Node.js >=24.14.0
   loop-advance --id RUN_ID --revision N --event gate_checked [--repo PATH]
   close-interrupted-run --id RUN_ID [--repo PATH]
   secret-scan [--repo PATH]
+  research-diagnose --context-file PATH --preparation-file PATH [--offline]
   research-collect --context-file PATH --preparation-file PATH --output PATH
   specialist-check --context-file PATH --preparation-file PATH
   specialist-prepare --repo PATH --preparation-file PATH
@@ -162,7 +163,7 @@ export async function main(argv, services = {}) {
     if (!/^--[a-z-]+$/.test(args[i])) throw new Error('argumento inválido');
     const name = args[i].slice(2);
     if (Object.hasOwn(options, name)) throw new Error('argumento duplicado');
-    if (['dry-run', 'live', 'accept-changes', 'local', 'quick', 'full', 'details', 'progress'].includes(name)) options[name] = true;
+    if (['dry-run', 'live', 'accept-changes', 'local', 'quick', 'full', 'details', 'progress', 'offline'].includes(name)) options[name] = true;
     else {
       if (!args[i + 1] || args[i + 1].startsWith('--')) throw new Error('valor de argumento ausente');
       options[name] = args[++i];
@@ -179,7 +180,7 @@ export async function main(argv, services = {}) {
     'attach-project':['repo','id','source','name','provider','context-file','dry-run'], 'attached-projects':['repo'], 'project-status':['repo','project'],
     help: [], 'create-project': ['repo', 'name', 'target', 'provider', 'dry-run', 'context-file', 'technology-file', 'preparation-file'], precheck: ['repo', 'phase'], route: ['category','request','last-asset'], providers: [], hash: ['file'],
     onboarding: ['repo', 'name', 'context-file'], 'adopt-project': ['repo', 'name', 'context-file', 'dry-run', 'technology-file', 'provider', 'preparation-file', 'details', 'progress'], 'technology-check': ['repo', 'context-file', 'decision-file'], 'restore-adoption': ['journal', 'dry-run'],
-    'research-collect': ['context-file', 'preparation-file', 'output'], 'specialist-check': ['context-file', 'preparation-file'], 'specialist-prepare': ['repo', 'preparation-file'], 'specialist-status': ['repo', 'full'], 'consultation-record': ['repo', 'file'], 'consultation-check': ['repo', 'file'], 'coherence-snapshot': ['repo'], 'coherence-run': ['repo', 'full'], 'coherence-check': ['repo', 'report-file'], 'coherence-status': ['repo'],
+    'research-diagnose': ['context-file', 'preparation-file', 'offline'], 'research-collect': ['context-file', 'preparation-file', 'output'], 'specialist-check': ['context-file', 'preparation-file'], 'specialist-prepare': ['repo', 'preparation-file'], 'specialist-status': ['repo', 'full'], 'consultation-record': ['repo', 'file'], 'consultation-check': ['repo', 'file'], 'coherence-snapshot': ['repo'], 'coherence-run': ['repo', 'full'], 'coherence-check': ['repo', 'report-file'], 'coherence-status': ['repo'],
     doctor: ['quick', 'repo', 'provider'], dependencies: ['repo', 'provider'], 'policy-check': ['action', 'agent', 'phase', 'repo'], eval: ['mode', 'provider', 'trials', 'live'], 'run-state': ['id', 'repo'], 'close-interrupted-run': ['id', 'repo'], 'secret-scan': ['repo'],
     install: ['provider', 'target', 'dry-run'], validate: ['provider', 'repo'],
     contract: ['kind', 'file'], dispatch: ['provider', 'task', 'files', 'phase', 'repo', 'timeout'], resume: ['file'],
@@ -337,9 +338,21 @@ export async function main(argv, services = {}) {
       return withTraceability(advanceTask({ repo: resolve(options.repo ?? repoRoot), id: options.id, expectedRevision: Number(options.revision), event: { type: options.event } }), true);
     case 'close-interrupted-run': return closeInterruptedRun(resolve(options.repo ?? repoRoot), options.id);
     case 'secret-scan': return scanRepository(resolve(options.repo ?? repoRoot));
+    case 'research-diagnose': {
+      const context = readContext(options['context-file']);
+      const preparation = readDecision(options['preparation-file']);
+      inspectPreparation({ context, preparation });
+      if(preparation.capability_recommendations) inspectCapabilityRecommendations({ repo:repoRoot, preparation, requireReceipts:false });
+      return diagnoseResearch({ context, preparation, offline:options.offline, request:services.researchRequest });
+    }
     case 'research-collect': {
       if (!options.output || existsSync(resolve(options.output))) throw new Error('Informe saída nova; não sobrescreva evidência existente.');
-      const preparation = await collectResearch({ context: readContext(options['context-file']), preparation: readDecision(options['preparation-file']) });
+      const context = readContext(options['context-file']);
+      const input = readDecision(options['preparation-file']);
+      inspectPreparation({ context, preparation:input });
+      if(input.capability_recommendations) inspectCapabilityRecommendations({ repo:repoRoot, preparation:input, requireReceipts:false });
+      const preparation = await collectResearch({ context, preparation:input, request:services.researchRequest });
+      if(preparation.capability_recommendations) inspectCapabilityRecommendations({ repo:repoRoot, preparation });
       writeFileSync(resolve(options.output), JSON.stringify(preparation, null, 2) + '\n', { flag: 'wx' });
       return { status: 'collected', output: resolve(options.output), next_step: 'Revisar os achados contra o conteúdo consultado antes de criar.' };
     }
@@ -349,8 +362,8 @@ export async function main(argv, services = {}) {
       if (assessment.status !== 'ready') return assessment;
       const preparation = readDecision(options['preparation-file']);
       const checked = inspectPreparation({ context, preparation });
-      await verifyResearch({ context, preparation });
       inspectCapabilityRecommendations({ repo: repoRoot, preparation });
+      await verifyResearch({ context, preparation, request:services.researchRequest });
       return { ...checked, capability_recommendations: 'complete' };
     }
     case 'specialist-prepare': return await prepareSpecialist({ repo: resolve(options.repo ?? repoRoot), preparation: readDecision(options['preparation-file']) });
@@ -441,7 +454,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   } catch (error) {
     // Adoption errors identify controlled conflicts/recovery paths, never print file contents.
     if(formatOperationalError(process.argv[2],error))console.error(formatOperationalError(process.argv[2],error));
-    else if (['install', 'adopt-project', 'adoption-start', 'adoption-preflight', 'restore-adoption', 'create-project', 'dependencies', 'research-collect', 'specialist-check', 'specialist-prepare', 'specialist-status', 'consultation-record', 'consultation-check', 'coherence-check', 'coherence-status', 'coherence-run','capability-report'].includes(process.argv[2])) console.error(error instanceof SyntaxError ? 'Documento da operação inválido.' : error.message);
+    else if (['install', 'adopt-project', 'adoption-start', 'adoption-preflight', 'restore-adoption', 'create-project', 'dependencies', 'research-diagnose', 'research-collect', 'specialist-check', 'specialist-prepare', 'specialist-status', 'consultation-record', 'consultation-check', 'coherence-check', 'coherence-status', 'coherence-run','capability-report'].includes(process.argv[2])) console.error(error instanceof SyntaxError ? 'Documento da operação inválido.' : error.message);
     else console.error('Operação rejeitada: verifique comando, arquivos, contratos e conflitos. Use help.');
     process.exitCode = 2;
   }
