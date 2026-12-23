@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import {readFile,writeFile,access,mkdir,cp,unlink} from 'node:fs/promises';
 import {createServer,connect} from 'node:net';
+import {createServer as createHttpServer} from 'node:http';
 import {spawnSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
 let stage='job',completed=false;
@@ -64,7 +65,9 @@ if(mode==='restore'){
  stage='browser_import';
  const {chromium}=await import(pathToFileURL('/candidate/frontend/node_modules/playwright-core/index.mjs'));
  stage='browser_server_listen';
- const smoke=createServer(s=>s.end('HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 16\r\nConnection: close\r\n\r\n<h1>browser</h1>'));
+ const html='<h1>browser</h1>',sockets=new Set();
+ const smoke=createHttpServer((_req,res)=>{res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Length':Buffer.byteLength(html),'Connection':'close'});res.end(html);});
+ smoke.on('connection',socket=>{sockets.add(socket);socket.once('close',()=>sockets.delete(socket));});
  await new Promise((resolve,reject)=>smoke.listen(0,'127.0.0.1',resolve).once('error',reject));
  let browser;
  try{
@@ -78,6 +81,21 @@ if(mode==='restore'){
   const page=await browser.newPage();
   await page.goto('http://127.0.0.1:'+smoke.address().port,{timeout:10000});
   assert.equal(await page.locator('h1').textContent(),'browser');
- }finally{stage='browser_close';await browser?.close();stage='browser_server_close';await new Promise(resolve=>smoke.close(resolve));}
+ }catch(error){console.log('trusted_probe_failed:'+stage);throw error;}
+ finally{
+  stage='browser_close';
+  try{await browser?.close();}
+  finally{
+   stage='browser_server_close';
+   // Chromium may leave speculative/idle sockets. Stop accepting new
+   // connections, destroy only sockets owned by this synthetic server, and
+   // require its close callback. An unresolved close never attests success.
+   await new Promise((resolve,reject)=>{
+    const timeout=setTimeout(()=>reject(Error('browser_server_close_timeout')),5000);
+    smoke.close(error=>{clearTimeout(timeout);if(error)reject(error);else resolve();});
+    for(const socket of sockets)socket.destroy();
+   });
+  }
+ }
  completed=true;console.log('browser_probe_passed');
 }

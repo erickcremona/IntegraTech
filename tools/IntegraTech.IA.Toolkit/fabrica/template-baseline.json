@@ -279,7 +279,7 @@
     "tools/IntegraTech.IA.Toolkit/scripts/lib/traceability-sync.mjs": "25c43f028cfe9d799b54fd5b1a9b69ba4c9cba55e5c2bd6c5a2e22b7e6bfe692",
     "tools/IntegraTech.IA.Toolkit/scripts/lib/ui-isolated-linux.mjs": "55f23528a8afcb8a2a99b989a0b6e859ce4664ee8033dcc321c8cc02abb8a7e1",
     "tools/IntegraTech.IA.Toolkit/scripts/lib/ui-report.mjs": "dec93ee05739e02696ad65dc670e3dd6eea44fea2fe501988ede114c28baf90c",
-    "tools/IntegraTech.IA.Toolkit/scripts/lib/ui-sandbox-driver.mjs": "dc800c894ddfee850dbd11ef02de2822f86627429cf06cfaf9368efd40b20012",
+    "tools/IntegraTech.IA.Toolkit/scripts/lib/ui-sandbox-driver.mjs": "13d232744d6a4e630a140fbfa5aeb3a0d38a6cc8b91c1e623bfdf39ab9f8d353",
     "tools/IntegraTech.IA.Toolkit/scripts/lib/ui-templates.mjs": "a1c43f75a61aad1adf08a9bc599cbff9af70cca3fba88b2ae077b21e53169328",
     "tools/IntegraTech.IA.Toolkit/scripts/lib/ux-gate.mjs": "36390aa9fbb007edf2fbb0ec38df013676880c5e64e1d19dad1c8345a21e931d",
     "tools/IntegraTech.IA.Toolkit/scripts/lib/verify-report.mjs": "1707d4587786f6c6fbe1668a57093fccb725b36df9da8cb0d8d89cbffc767702",
