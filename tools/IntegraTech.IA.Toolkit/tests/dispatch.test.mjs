@@ -171,3 +171,34 @@ test('dispatcher: known secret patterns in canonical governance or skill block t
     assert.equal(JSON.stringify(result).includes(syntheticToken),false);
   }
 });
+
+test('dispatcher only accepts explicitly permitted review types; architecture never falls back to code', async () => {
+  const { dispatch } = await import(new URL('scripts/lib/dispatcher.mjs', toolkit));
+  const { inspectRun } = await import(new URL('scripts/lib/runs.mjs', toolkit));
+  const { repo, task, review } = fixture();
+  for (const provider of ['codex', 'claude']) {
+    const opts = { repo, task, provider, phase: 'toolkit', files: ['README.md'], reviewType: 'architecture',
+      probe: async () => ({ status: 'available' }) };
+    const envelope = report => provider === 'claude' ? { type: 'result', is_error: false, structured_output: report } : report;
+    const accepted = await dispatch({ ...opts, runner: async ({ input }) => {
+      assert.match(input, /review_type architecture\.\nGOVERNANÇA/);
+      return { code: 0, stdout: JSON.stringify(envelope({ ...review, review_type: 'architecture' })) };
+    } });
+    assert.equal(accepted.status, 'completed');
+    assert.equal(inspectRun(repo, accepted.run_id).review_type, 'architecture');
+    const wrongType = await dispatch({ ...opts, runner: async () => ({ code: 0, stdout: JSON.stringify(envelope(review)) }) });
+    assert.equal(wrongType.status, 'blocked');
+    assert.equal(wrongType.reason_code, 'identity_role_mismatch');
+    assert.equal('output' in wrongType, false);
+
+    for (const [agent, requested] of [['code-reviewer', 'security'], ['security-reviewer', 'architecture'], ['data-migration-reviewer', 'code'], ['ux-accessibility-reviewer', 'data'], ['code-reviewer', 'invented']]) {
+      let reachedProvider = false;
+      const blocked = await dispatch({ ...opts, task: { ...task, assigned_agent: agent }, reviewType: requested,
+        probe: async () => { reachedProvider = true; return { status: 'available' }; },
+        runner: async () => { reachedProvider = true; return { code: 0, stdout: '' }; } });
+      assert.equal(blocked.status, 'blocked');
+      assert.equal(reachedProvider, false);
+      assert.equal('output' in blocked, false);
+    }
+  }
+});

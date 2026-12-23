@@ -231,7 +231,10 @@ export async function reviewCandidate({ repo, id, expectedRevision, dispatcher =
     const started = performance.now();
     try {
       // Code/security share one immutable candidate; UX remains a later gate.
-      const batches=[reviewTypes.filter(type=>type!=='ux_accessibility'),reviewTypes.filter(type=>type==='ux_accessibility')].filter(batch=>batch.length);
+      const technical=reviewTypes.filter(type=>type!=='ux_accessibility');
+      const batches=[];
+      for(let index=0;index<technical.length;index+=2)batches.push(technical.slice(index,index+2));
+      if(reviewTypes.includes('ux_accessibility'))batches.push(['ux_accessibility']);
       for(const types of batches){
         const jobs=types.map(type=>({type,task:{...structuredClone(state.delegation),task_id:`review-${fingerprint({id,candidate:state.engineering.candidate_sha256,type}).slice(0,32)}`,objective:type==='architecture'?'Revisar independentemente conformidade arquitetural, limites, decisões vinculadas, contratos e fitness functions aplicáveis.':type==='data'?'Revisar independentemente integridade, consistência, concorrência e migrações de dados.':state.delegation.objective,technical_context:type==='architecture'?`${state.delegation.technical_context}\nRevisão arquitetural do nível ${state.delegation.sdd?.architecture_impact?.classification}: confronte sinais, módulos, ADR/decisão, contratos, testes, riscos, rollback e arquivos alterados. Para N4, desafie premissas, falhas, compatibilidade e reversibilidade.`:type==='data'?`${state.delegation.technical_context}\nRevisão de dados: valide integridade, consistência, concorrência, isolamento, migração e recuperação.`:state.delegation.technical_context,assigned_agent:type==='code'||type==='architecture'?'code-reviewer':type==='security'?'security-reviewer':type==='data'?'data-migration-reviewer':'ux-accessibility-reviewer',file_ownership:{read:[...files],write:[]}}}));
         const timeLeft=limits.active_ms-state.engineering.spent_ms-Math.ceil(performance.now()-started);
@@ -251,7 +254,7 @@ export async function reviewCandidate({ repo, id, expectedRevision, dispatcher =
         // Persist every reservation before any child starts; interruption cannot replay peers.
         for(const {type,task}of jobs)state.engineering.review_attempts.push({type,task_id:task.task_id,candidate_sha256:state.engineering.candidate_sha256});
         persist(taskPaths(repo,id),state);
-        const results=await Promise.allSettled(jobs.map(({task})=>Promise.resolve().then(()=>dispatcher({repo,task,candidate:structuredClone(candidate),phase:state.phase,provider:state.provider,files:[...files],timeoutMs:Math.min(120000,timeLeft)}))));
+        const results=await Promise.allSettled(jobs.map(({type,task})=>Promise.resolve().then(()=>dispatcher({repo,task,reviewType:type,candidate:structuredClone(candidate),phase:state.phase,provider:state.provider,files:[...files],timeoutMs:Math.min(120000,timeLeft)}))));
         // The transition lock is held until all children have settled, even after failure.
         gate(repo,state);
         if(!current(repo,state)||!inspectTask({repo,id}).snapshot_matches)throw new Error('snapshot divergente');
