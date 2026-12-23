@@ -9,7 +9,7 @@ import {initializeRelease,checkRelease,deployRelease,recordReleaseValidation,rec
 import {productStatus} from './lib/product-status.mjs';
 import {releasePreflight} from './lib/release-preflight.mjs';
 import {attachProject,attachedProject,listAttachedProjects} from './lib/project-attachment.mjs';
-import { initializeDesign,inspectDesign,designHash } from './lib/interface-design.mjs';
+import { initializeDesign,inspectDesign,designHash,promoteDesign } from './lib/interface-design.mjs';
 import {prepareActionPlan,sddDelegation,sddStatus} from './lib/sdd-workflow.mjs';
 import {completeSDDTask} from './lib/sdd-completion.mjs';
 import { interfaceRegistry } from './lib/interface-selection.mjs';
@@ -77,9 +77,10 @@ const help = `IntegraTech Toolkit — Node.js >=24.14.0
   capability-report --repo PATH --preparation-file PATH
   sdd-complete --id TASK_ID --run-id RUN_ID [--repo PATH]
   ui-capabilities
-  ui-design-hash [--repo PATH]
-  ui-design-init [--repo PATH]
-  ui-design-check [--repo PATH]
+  ui-design-hash [--proposal ID] [--repo PATH]
+  ui-design-init [--proposal ID] [--repo PATH]
+  ui-design-check [--proposal ID] [--repo PATH]
+  ui-design-promote --proposal ID --approval-file PATH [--repo PATH]
   ui-prepare [--repo PATH] [--dry-run]
   ui-recover [--repo PATH]
   ui-status [--repo PATH]
@@ -181,7 +182,7 @@ export async function main(argv, services = {}) {
   const allowed = {
     'graph-sync': ['repo', 'file', 'dry-run', 'accept-changes'],
     'graph-validate': ['repo', 'file'], 'graph-impact': ['repo', 'file', 'id'],
-    'ui-recover': ['repo'], 'ui-design-hash':['repo'],'ui-design-init':['repo'],'ui-design-check':['repo'],'ui-capabilities': [], 'ui-prepare': ['repo','dry-run'], 'ui-status': ['repo'], 'ui-generate': ['repo','dry-run'], 'ui-validate': ['repo','local'],'ui-source-record':['repo'],'ui-source-authorize':['repo','manifest-sha256','source-reference','approved-by'],
+    'ui-recover': ['repo'], 'ui-design-hash':['repo','proposal'],'ui-design-init':['repo','proposal'],'ui-design-check':['repo','proposal'],'ui-design-promote':['repo','proposal','approval-file'],'ui-capabilities': [], 'ui-prepare': ['repo','dry-run'], 'ui-status': ['repo'], 'ui-generate': ['repo','dry-run'], 'ui-validate': ['repo','local'],'ui-source-record':['repo'],'ui-source-authorize':['repo','manifest-sha256','source-reference','approved-by'],
     'product-status':['repo','id','stage','provider'],'release-preflight':['repo','plan-file'],
     'release-init':['repo','id'],'release-check':['repo','id','stage'],'release-deploy':['repo','id','stage','approval-file','dry-run'],'release-validate':['repo','id','stage','evidence-file'],'release-reconcile':['repo','id','receipt-file','evidence-file','dry-run'],
     'sdd-plan-check':['repo','plan-file'],'sdd-plan':['repo','dry-run'],'sdd-task':['repo','id'],'sdd-status':['repo'],'sdd-complete':['repo','id','run-id'],
@@ -204,7 +205,7 @@ export async function main(argv, services = {}) {
   };
   Object.assign(allowed,{'system-design-assess':['context-file','specification-file'],'architecture-assess':['repo','context-file','requirements-file'],'architecture-check':['repo','context-file','technology-file','decision-file'],'architecture-hash':['decision-file'],'architecture-status':['repo'],'architecture-baseline':['repo'],'architecture-complete':['repo']});
   allowed['create-project'].push('architecture-file');allowed['adopt-project'].push('architecture-file');
-  const projectCommands=['dotnet-source-check','system-design-assess','architecture-status','architecture-baseline','architecture-complete','product-status','release-preflight','release-init','release-check','release-deploy','release-validate','release-reconcile','dispatch','precheck','policy-check','loop-start','loop-advance','loop-freeze-oracles','loop-candidate','loop-validate','loop-native-review-prepare','loop-native-review-complete','loop-native-review-block','loop-review','loop-status','loop-transfer-writer','loop-recover-ephemeral-writer','loop-handoff','loop-recover','run-state','close-interrupted-run','specialist-prepare','specialist-status','consultation-record','consultation-check','coherence-snapshot','coherence-run','coherence-check','coherence-status','sdd-plan-check','sdd-plan','sdd-task','sdd-complete','sdd-status','capability-status','capability-report','graph-sync','graph-validate','graph-impact','ui-design-hash','ui-design-init','ui-design-check','ui-prepare','ui-recover','ui-status','ui-generate','ui-validate','ui-source-record','ui-source-authorize','technology-check'];
+  const projectCommands=['dotnet-source-check','system-design-assess','architecture-status','architecture-baseline','architecture-complete','product-status','release-preflight','release-init','release-check','release-deploy','release-validate','release-reconcile','dispatch','precheck','policy-check','loop-start','loop-advance','loop-freeze-oracles','loop-candidate','loop-validate','loop-native-review-prepare','loop-native-review-complete','loop-native-review-block','loop-review','loop-status','loop-transfer-writer','loop-recover-ephemeral-writer','loop-handoff','loop-recover','run-state','close-interrupted-run','specialist-prepare','specialist-status','consultation-record','consultation-check','coherence-snapshot','coherence-run','coherence-check','coherence-status','sdd-plan-check','sdd-plan','sdd-task','sdd-complete','sdd-status','capability-status','capability-report','graph-sync','graph-validate','graph-impact','ui-design-hash','ui-design-init','ui-design-check','ui-design-promote','ui-prepare','ui-recover','ui-status','ui-generate','ui-validate','ui-source-record','ui-source-authorize','technology-check'];
   for(const name of projectCommands)allowed[name].push('project');
   if (!Object.hasOwn(allowed, command) || Object.keys(options).some(key => !allowed[command].includes(key))) throw new Error('comando/opção desconhecido');
   const read = path => JSON.parse(readFileSync(resolve(path), 'utf8'));
@@ -274,9 +275,10 @@ export async function main(argv, services = {}) {
     case 'graph-sync': return syncGraph({ repo: resolve(options.repo ?? repoRoot), file: options.file, dryRun: options['dry-run'] ?? false, acceptChanges: options['accept-changes'] ?? false });
     case 'graph-validate': return validateGraph({ repo: resolve(options.repo ?? repoRoot), file: options.file });
     case 'graph-impact': if (!options.id) throw new Error('id obrigatório'); return graphImpact({ repo: resolve(options.repo ?? repoRoot), file: options.file, id: options.id });
-    case 'ui-design-hash': return designHash(resolve(options.repo??repoRoot));
-    case 'ui-design-init': return initializeDesign({repo:resolve(options.repo??repoRoot)});
-    case 'ui-design-check': return inspectDesign(resolve(options.repo??repoRoot))??{status:'not_required'};
+    case 'ui-design-hash': return designHash(resolve(options.repo??repoRoot),options.proposal);
+    case 'ui-design-init': return initializeDesign({repo:resolve(options.repo??repoRoot),proposal:options.proposal});
+    case 'ui-design-check': return inspectDesign(resolve(options.repo??repoRoot),options.proposal)??{status:'not_required'};
+    case 'ui-design-promote': return promoteDesign({repo:resolve(options.repo??repoRoot),proposal:options.proposal,approvalPath:options['approval-file']});
     case 'ui-capabilities': return interfaceRegistry();
     case 'ui-recover': return recoverInterface({repo:resolve(options.repo??repoRoot)});
     case 'ui-prepare': return prepareInterface({repo:resolve(options.repo??repoRoot),dryRun:options['dry-run']??false});

@@ -377,3 +377,61 @@ test('SDD preflight returns the actual missing React/Vite inputs before asking a
   assert.equal((await main(['sdd-plan-check','--repo',repo,'--plan-file',file])).status,'valid');
  }finally{rmSync(repo,{recursive:true,force:true})}
 });
+
+test('versioned UX draft and promotion preserve active design, require exact base and reject replay',async()=>{
+ const d=await import('../scripts/lib/interface-design.mjs');const repo=await fixture();
+ try{
+  approveBusiness(repo);
+  const active=join(repo,d.designPath),original=readFileSync(active);
+  const result=d.initializeDesign({repo,proposal:'next-ui'});
+  assert.equal(result.status,'draft');assert.deepEqual(readFileSync(active),original);
+  assert.equal(d.inspectDesign(repo).status,'approved');
+  assert.equal(d.inspectDesign(repo,'next-ui').status,'awaiting_approval');
+  const other=d.initializeDesign({repo,proposal:'stale-ui'});assert.equal(other.status,'draft');
+  const writer=join(repo,'.integratech/sdd-writer.json');writeFileSync(writer,'{}');assert.throws(()=>d.initializeDesign({repo,proposal:'blocked-ui'}),/escritor/);rmSync(writer);
+  const proposal=JSON.parse(readFileSync(join(repo,result.path)));
+  const approvalPath='references/interface-design-proposals/next-ui/approval.json';
+  const approval={schema_version:1,kind:'ux_design',decision:'approved',design_sha256:d.designHash(repo,'next-ui').design_sha256,approved_by:'Fixture owner',approved_at:'2026-11-11T00:00:00Z',source_reference:'references/ux-approval.md',proposal_id:'next-ui',base_design_sha256:result.base_design_sha256};
+  writeFileSync(join(repo,approvalPath),JSON.stringify({...approval,base_design_sha256:'0'.repeat(64)}));
+  assert.throws(()=>d.promoteDesign({repo,proposal:'next-ui',approvalPath}),/base|aceite/);
+  assert.deepEqual(readFileSync(active),original);
+  writeFileSync(join(repo,approvalPath),JSON.stringify(approval));
+  assert.equal(d.promoteDesign({repo,proposal:'next-ui',approvalPath}).status,'approved');
+  assert.equal(d.inspectDesign(repo).design_reference.proposal_id,'next-ui');
+  assert.throws(()=>d.promoteDesign({repo,proposal:'next-ui',approvalPath}),/base|promov|reconcil/);
+  assert.equal(proposal.status,'draft');
+  assert.throws(()=>d.promoteDesign({repo,proposal:'stale-ui',approvalPath}),/base/);
+  const pending=d.initializeDesign({repo,proposal:'pending-ui'});
+  writeFileSync(join(repo,'references/interface-design-proposals/pending-ui/promotion.json'),'{}');
+  assert.throws(()=>d.initializeDesign({repo,proposal:'after-pending'}),/pendente/);
+  assert.equal(pending.status,'draft');
+ }finally{rmSync(repo,{recursive:true,force:true});}
+});
+
+test('stale approved design remains historical while a new proposal targets current context and archives human evidence',async()=>{
+ const d=await import('../scripts/lib/interface-design.mjs');const repo=await fixture();
+ try{
+  approveBusiness(repo);
+  const path=join(repo,d.designPath),old=JSON.parse(readFileSync(path)),prior=old.context_sha256;
+  // Simulate a previously approved design bound to an earlier context.
+  old.context_sha256='a'.repeat(64);writeFileSync(path,JSON.stringify(old));
+  const previousApproval=join(repo,old.approval_reference),accepted=JSON.parse(readFileSync(previousApproval));
+  accepted.design_sha256=d.designDigest(old);writeFileSync(previousApproval,JSON.stringify(accepted));
+  const original=readFileSync(path);
+  assert.throws(()=>d.inspectDesign(repo),/contexto/);
+  const created=d.initializeDesign({repo,proposal:'new-context'});
+  const draftPath=join(repo,created.path),draft=JSON.parse(readFileSync(draftPath));
+  assert.equal(draft.context_sha256,prior);assert.equal(draft.design_reference,null);
+  assert.deepEqual(readFileSync(path),original);assert.throws(()=>d.inspectDesign(repo),/contexto/);
+  const revised={...old,status:'draft',approval_reference:null,context_sha256:draft.context_sha256,technology_sha256:draft.technology_sha256,profile_sha256:draft.profile_sha256,design_reference:{...old.design_reference,proposal_id:'new-context',revision:'new-context'}};
+  writeFileSync(draftPath,JSON.stringify(revised));
+  const approvalPath='references/interface-design-proposals/new-context/user-approval.json';
+  writeFileSync(join(repo,approvalPath),JSON.stringify({...accepted,design_sha256:d.designDigest(revised),proposal_id:'new-context',base_design_sha256:created.base_design_sha256}));
+  assert.equal(d.promoteDesign({repo,proposal:'new-context',approvalPath}).status,'approved');
+  // The promoted design uses archived bytes, not the mutable original source.
+  writeFileSync(join(repo,accepted.source_reference),'');
+  assert.equal(d.inspectDesign(repo).status,'approved');
+  writeFileSync(join(repo,'references/interface-design-proposals/new-context/accepted-source.txt'),'altered evidence');
+  assert.throws(()=>d.inspectDesign(repo),/aceite|referência|promoção/);
+ }finally{rmSync(repo,{recursive:true,force:true});}
+});
