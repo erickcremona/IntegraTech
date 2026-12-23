@@ -18,6 +18,9 @@ Antes de pedir aceite, valide a proposta por caminho explícito, relativo à rai
 npm run toolkit -- sdd-plan-check --plan-file references/proposta/business-plan-v2.json
 ```
 
+Se o preflight retornar `validation_advisory` com `ui_platform_oracle_partition_hint`, confira a condição no teste e explique ao usuário que o ambiente Linux não consegue comprovar APIs exclusivas do sistema alvo. Recomende separar as provas sem reduzir cobertura: registrar comandos, ambiente, arquivos, hashes e critérios obrigatórios de aceite no plano. Só depois apresente plano para aprovação; não afirme que um teste ignorado passou. [Validação por plataforma](loop-engenharia.md#perfil-web-isolado-linux-reactvite).
+
+
 A checagem usa as mesmas regras documentais do precheck de negócio: contexto, desenho (inclusive system design), ownership dos testes, consultas e vínculos por hash. Se estiver válida, retorna os hashes de contexto, plano, especificação e desenho usados na checagem. Não lê um aceite para a proposta, não ativa o plano, não materializa tarefas e não executa comandos de teste. Use os hashes para solicitar o aceite; depois, execute a checagem de negócio normal, que continua exigindo o aceite vigente. Segurança e demais revisões independentes não são substituídas por esse comando. Para a interface React/Vite selecionada, a proposta também precisa incluir em leitura (ou escrita já necessária e justificada) as entradas fixas do executor: índice, manifestos de dependências, configurações existentes de build/testes e recursos públicos. Se faltar algo, a CLI informa a tarefa e os caminhos fixos faltantes; o agente corrige o plano antes de pedir aceite, sem pedir ao usuário leigo que configure arquivos ou ampliar permissões de escrita. Outros perfis não recebem essa exigência; planos já aceitos não são reescritos.
 
 ## Após aprovação

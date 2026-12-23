@@ -274,12 +274,17 @@ function treeDigest(root,deadline,{links=false}={}){
  if(!rows.length)throw Error('ui_generated_inventory_invalid');
  return digest(JSON.stringify(rows));
 }
-export function parseUiNodeTap(output,path){
+export function inspectUiNodeTap(output,path){
+ const failed={count:0,reason_code:'ui_node_tests_failed'};
  const summary=output.match(/(?:^|\n)1\.\.(\d+)\n# tests (\d+)\n# suites (\d+)\n# pass (\d+)\n# fail (\d+)\n# cancelled (\d+)\n# skipped (\d+)\n# todo (\d+)\n# duration_ms [0-9.]+\n?$/);
- if(!summary||Number(summary[4])<1||Number(summary[5])!==0||Number(summary[6])!==0||Number(summary[7])!==0||Number(summary[8])!==0||Number(summary[4])!==Number(summary[2])||Number(summary[1])<1)return 0;
- if(output.split(/\r?\n/).some(line=>['# Subtest: '+path,'# Subtest: /candidate/'+path].includes(line)))return 0;
- return Number(summary[4]);
+ if(!summary||Number(summary[5])!==0||Number(summary[6])!==0||Number(summary[8])!==0||Number(summary[1])<1||Number(summary[1])>Number(summary[2])||Number(summary[4])+Number(summary[7])!==Number(summary[2]))return failed;
+ if(output.split(/\r?\n/).some(line=>['# Subtest: '+path,'# Subtest: /candidate/'+path].includes(line)))return failed;
+ // A well-formed skipped count is incomplete evidence, never approval.
+ if(Number(summary[7])>0)return {count:0,reason_code:'ui_node_tests_skipped'};
+ if(Number(summary[4])<1)return failed;
+ return {count:Number(summary[4]),reason_code:null};
 }
+export function parseUiNodeTap(output,path){return inspectUiNodeTap(output,path).count;}
 function readonlyStage(dir){
  for(const name of readdirSync(dir)){
   const file=join(dir,name),st=lstatSync(file);
@@ -442,9 +447,9 @@ export async function executeUi({source,staging,candidate,supplement,plan,deadli
   const nodeResults=[];
   for(const f of nodeFiles){
    r=runner(base,['--test','--test-reporter=tap','--test-isolation=process','/candidate/'+f.path],'/candidate');
-   const count=r.status==='passed'?parseUiNodeTap(r.stdout,f.path):0;
-   if(!count)return status('ui_node_tests_failed',r.status==='failed');
-   nodeResults.push({...f,test_count:count});
+   const observed=r.status==='passed'?inspectUiNodeTap(r.stdout,f.path):{count:0,reason_code:'ui_node_tests_failed'};
+   if(!observed.count)return status(observed.reason_code,r.status==='failed');
+   nodeResults.push({...f,test_count:observed.count});
   }
   const buildMounts=[...base,[dist,'/candidate/frontend/dist',true]];
   if(pkg.scripts.build.startsWith('tsc ')){r=runner(buildMounts,['/candidate/frontend/node_modules/typescript/bin/tsc','--noEmit']);if(r.status!=='passed')return status('ui_build_failed',r.status==='failed');}

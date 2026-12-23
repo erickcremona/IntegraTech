@@ -1,6 +1,6 @@
 import {architectureCurrent} from './architecture-inspection.mjs';
 import {linkedProject} from './project-locations.mjs';
-import {inspectSDDPlan,inspectUiPlanInputs} from './sdd-plan.mjs';
+import {inspectSDDPlan,inspectUiPlanInputs,inspectUiPlatformTestHints} from './sdd-plan.mjs';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -95,11 +95,16 @@ function checkPhase(repo, phase, draft = null) {
     const consulted = plan.consultation_paths.map(path => { const record = readDocument(repo, path); inspectConsultation(repo, record); return record.feature_id; });
     if (new Set(consulted).size !== consulted.length || plan.phases.some(phase => !consulted.includes(phase.id))) throw new Error('Cada fase funcional exige consulta atual do especialista.');
     if (plan.context_sha256 !== contextHash || new Set(plan.phases.map(p => p.id)).size !== plan.phases.length) throw new Error('plano divergente');
-    if (draft) return {
-      ...result(true, 'Proposta válida para solicitar aceite humano; nenhum plano foi ativado.'),
-      plan_sha256: sha256(planText), context_sha256: contextHash,
-      specification_sha256: sdd.specification_sha256, design_sha256: sdd.design_sha256
-    };
+    if (draft) {
+      const platformHints=inspectUiPlatformTestHints({repo,plan,selection:selectedInterface});
+      return {
+        ...result(true, platformHints.length?'Proposta estruturalmente válida; confirme os indícios de plataforma antes de pedir aceite. Nenhum plano foi ativado.':'Proposta válida para solicitar aceite humano; nenhum plano foi ativado.'),
+        plan_sha256: sha256(planText), context_sha256: contextHash,
+        specification_sha256: sdd.specification_sha256, design_sha256: sdd.design_sha256,
+        ...(platformHints.length?{validation_advisory:{reason_code:'ui_platform_oracle_partition_hint',tests:platformHints,
+          next_step:'Antes do aceite, confirme o indício. Separe o teste portável do teste nativo obrigatório; registre no plano a prova do sistema alvo vinculada ao mesmo candidato e aos hashes dos testes. Não conte um teste ignorado no Linux como executado, nem altere oráculos já congelados.'}}:{})
+      };
+    }
     const approval = validateContract('approval', JSON.parse(read(state.approval_path)));
     assertMeaningful(approval);
     if (approval.context_sha256 !== contextHash || approval.plan_sha256 !== sha256(planText)
