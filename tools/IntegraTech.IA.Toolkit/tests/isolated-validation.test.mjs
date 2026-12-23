@@ -472,7 +472,7 @@ test('isolated UI package contract pins reviewed public runner packages and reje
  const lock=JSON.parse(await (await import('node:fs/promises')).readFile(new URL('../fabrica/ui/react-vite/package-lock.json',import.meta.url),'utf8'));
  assert.equal(verifyUiPackage(pkg,lock),true);
  const changed=structuredClone(lock);changed.packages['node_modules/@playwright/test'].resolved='https://example.invalid/runner.tgz';assert.equal(verifyUiPackage(pkg,changed),false);
- const privateSource=structuredClone(lock);privateSource.packages['node_modules/react'].resolved='https://user:secret@registry.npmjs.org/react/-/react-19.3.1.tgz';assert.equal(verifyUiPackage(pkg,privateSource),false);
+ const privateSource=structuredClone(lock);const fakeUrl=new URL('https://registry.npmjs.org/react/-/react-19.3.1.tgz');fakeUrl.username='fixture';fakeUrl.password='synthetic';privateSource.packages['node_modules/react'].resolved=fakeUrl.href;assert.equal(verifyUiPackage(pkg,privateSource),false);
  assert.equal(verifyUiPackage({...pkg,scripts:{build:'sh custom.sh'}},lock),false);
  const missingIntegrity=structuredClone(lock);delete missingIntegrity.packages['node_modules/react-dom'].integrity;assert.equal(verifyUiPackage(pkg,missingIntegrity),false);
 });
@@ -541,6 +541,7 @@ test('trusted UI probe diagnostic reports only recognized fixed stages and bound
  const prefix='ui_browser_unavailable';
  assert.equal(trustedProbeReason({status:'failed',stdout:'warning\ntrusted_probe_failed:browser_launch\n'},prefix),prefix+'_browser_launch');
  assert.equal(trustedProbeReason({status:'failed',stderr:'trusted_probe_failed:browser_import\n',exit_code:2},prefix),prefix+'_browser_import');
+ assert.equal(trustedProbeReason({status:'failed',stdout:'trusted_probe_failed:browser_server_close\n',exit_code:13},prefix),prefix+'_browser_server_close');
  assert.equal(trustedProbeReason({status:'failed',stdout:'trusted_probe_failed:private_information\n',exit_code:13},prefix),prefix+'_exit_13');
  assert.equal(trustedProbeReason({status:'passed',stdout:'unexpected secret'},prefix),prefix+'_unexpected_output');
 });

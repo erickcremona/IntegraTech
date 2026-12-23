@@ -392,7 +392,7 @@ function dockerRun({source,staging,mounts,entry,args,deadline,uid,gid,journal,wo
 export function trustedProbeReason(result,prefix){
  const output=String(result.stdout??'')+'\n'+String(result.stderr??'');
  const matches=[...output.matchAll(/^trusted_probe_failed:([a-z_]{1,48})\s*$/gm)];
- const valid=new Set(['job','cgroup','readonly','host_inaccessible','external_network','loopback','temporary_home','dependencies_mount','npm_cache','npm_ci','npm_ci_erofs','npm_ci_eacces','npm_ci_ebusy','npm_ci_enotcached','npm_ci_eintegrity','npm_ci_enospc','npm_ci_etimedout','npm_ci_eai_again','npm_ci_enetunreach','browser_mount','browser_import','browser_launch','browser_version','browser_local_page']);
+ const valid=new Set(['job','cgroup','readonly','host_inaccessible','external_network','loopback','temporary_home','dependencies_mount','npm_cache','npm_ci','npm_ci_erofs','npm_ci_eacces','npm_ci_ebusy','npm_ci_enotcached','npm_ci_eintegrity','npm_ci_enospc','npm_ci_etimedout','npm_ci_eai_again','npm_ci_enetunreach','browser_mount','browser_import','browser_server_listen','browser_launch','browser_version','browser_local_page','browser_close','browser_server_close']);
  const stage=matches.find(m=>valid.has(m[1]))?.[1];
  if(stage)return prefix+'_'+stage;
  if(result.reason_code&&/^[a-z_]{1,60}$/.test(result.reason_code))return prefix+'_'+result.reason_code;

@@ -6,8 +6,11 @@ import {readFile,writeFile,access,mkdir,cp,unlink} from 'node:fs/promises';
 import {createServer,connect} from 'node:net';
 import {spawnSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
-let stage='job';
+let stage='job',completed=false;
 process.on('uncaughtException',()=>{console.log('trusted_probe_failed:'+stage);process.exitCode=2;});
+// Node can exit with an unsettled top-level await (code 13) without an
+// exception. Report only the last trusted stage, never exception content.
+process.on('beforeExit',()=>{if(!completed)console.log('trusted_probe_failed:'+stage);});
 const mode=process.argv[2],job=JSON.parse(await readFile('/job.json','utf8'));
 assert.ok(['restore','browser'].includes(mode));
 assert.equal(process.versions.node,'24.24.0');
@@ -53,13 +56,14 @@ if(mode==='restore'){
  stage='npm_ci';
  const result=spawnSync(process.execPath,['/usr/local/lib/node_modules/npm/bin/npm-cli.js','ci','--offline','--ignore-scripts','--no-audit','--no-fund','--registry','https://registry.npmjs.org'],{cwd:'/candidate/frontend',encoding:'utf8',timeout:120000,maxBuffer:2*1024*1024,killSignal:'SIGKILL',env:{...process.env,NPM_CONFIG_USERCONFIG:'/tmp/npm-user.conf',NPM_CONFIG_GLOBALCONFIG:'/tmp/npm-global.conf',NPM_CONFIG_CACHE:'/tmp/npm-cache',NPM_CONFIG_OFFLINE:'true',CI:'1'}});
  if(result.error||result.status!==0||result.signal){const codes=['EROFS','EACCES','EBUSY','ENOTCACHED','EINTEGRITY','ENOSPC','ETIMEDOUT','EAI_AGAIN','ENETUNREACH'];const code=codes.find(x=>(result.stderr??'').includes(x)||result.error?.code===x);console.log('trusted_probe_failed:npm_ci'+(code?'_'+code.toLowerCase():''));process.exitCode=2;}
- else console.log('restore_passed');
+ else {completed=true;console.log('restore_passed');}
 }else{
  stage='browser_mount';
  await assert.rejects(writeFile('/browsers/probe','invalid'),e=>['EROFS','EACCES','EPERM'].includes(e.code));
  await assert.rejects(writeFile('/candidate/frontend/node_modules/playwright-core/package.json','invalid'),e=>['EROFS','EACCES','EPERM'].includes(e.code));
  stage='browser_import';
  const {chromium}=await import(pathToFileURL('/candidate/frontend/node_modules/playwright-core/index.mjs'));
+ stage='browser_server_listen';
  const smoke=createServer(s=>s.end('HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 16\r\nConnection: close\r\n\r\n<h1>browser</h1>'));
  await new Promise((resolve,reject)=>smoke.listen(0,'127.0.0.1',resolve).once('error',reject));
  let browser;
@@ -74,6 +78,6 @@ if(mode==='restore'){
   const page=await browser.newPage();
   await page.goto('http://127.0.0.1:'+smoke.address().port,{timeout:10000});
   assert.equal(await page.locator('h1').textContent(),'browser');
- }finally{await browser?.close();await new Promise(resolve=>smoke.close(resolve));}
- console.log('browser_probe_passed');
+ }finally{stage='browser_close';await browser?.close();stage='browser_server_close';await new Promise(resolve=>smoke.close(resolve));}
+ completed=true;console.log('browser_probe_passed');
 }
