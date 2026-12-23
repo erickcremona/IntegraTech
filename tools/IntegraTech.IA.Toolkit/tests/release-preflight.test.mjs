@@ -212,3 +212,19 @@ test('a SmartScreen impediment is supported without requesting disabling protect
  assert.match(item.action,/sem desativar/i);
  assert.equal(f.check('target_device').status,'pending');
 });
+
+test('target-device guidance separates actual user launch from programmatic packaged smoke',t=>{
+ const f=fixture(t);f.strategy();
+ const digest=f.result().strategy_binding_sha256;
+ const path='qa-artifacts/release-preflight/build.json';
+ const sha=f.save(path,{schema_version:1,check_id:'artifact_build',strategy_binding_sha256:digest,observed_by:'Operador fictício',observed_at:'2024-01-01T00:00:00Z',statement:'Pacote extraído, runtime chamado diretamente, navegador headless em servidor.'});
+ f.plan.checks.artifact_build={status:'observed',evidence_path:path,evidence_sha256:sha};f.strategy();
+ assert.equal(f.check('artifact_build').status,'observed');
+ const target=f.check('target_device');
+ assert.equal(target.status,'pending');
+ assert.match(target.action,/iniciador distribuído/i);
+ assert.match(target.action,/navegador padrão/i);
+ assert.match(target.action,/pasta de dados/i);
+ assert.match(target.action,/conta comum/i);
+ assert.match(target.action,/não substitui/i);
+});
