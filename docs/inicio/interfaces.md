@@ -123,6 +123,27 @@ Para aprovar sem ressalvas, a revisão UX inclui `ux_assessment` com os sete cri
 
 Julgar aparência exige que o revisor realmente veja screenshots do resultado renderizado ou inspecione o protótipo. Caminhos de imagem e relatos textuais não dão visão ao dispatcher somente textual. Se o acesso visual ou a evidência de uso forem insuficientes, a revisão deve retornar `blocked`. O parecer registra problemas, correções esperadas e pontos a reobservar após o refinamento; build aprovado não substitui esse ciclo.
 
+### Imagens em pareceres independentes
+
+O dispatcher atual é **somente textual**. Quando o pacote explícito inclui PNG ou JPEG, o preflight bloqueia antes de consultar ou executar o provedor, sem consumir uma tentativa de revisão, e não remove imagens do pacote nem as transforma em texto. Esta limitação é de transporte de evidências, não um defeito observado na interface.
+
+- `review_visual_candidate_required`: falta vínculo ao candidato. Confirme o inventário e os hashes.
+- `review_visual_input_invalid`: arquivo visual fora dos limites, assinatura inicial ou hash divergentes, tipo de arquivo/link indevido ou entrada duplicada.
+- `review_visual_transport_unavailable`: o pacote inclui arquivos visuais vinculados, mas ainda não existe canal seguro habilitado.
+- `review_visual_provider_unsupported`: o provedor selecionado não tem transporte visual implementado neste fluxo; também não se presume suporte no Cursor.
+
+Na chamada do dispatcher vinculada ao candidato, o diagnóstico local retorna `visual_manifest` com status `inventory_only`, caminho relativo, SHA-256 dos bytes, tamanho e indício da assinatura de arquivo, candidato e provedor. Limites: oito imagens, 4 MiB por arquivo e 12 MiB agregados; arquivos regulares são verificados sem links ou hardlinks. Esse é **somente um inventário**: não decodifica o raster, não elimina metadados, não inspeciona os pixels, não prova ausência de segredos e não consulta o provedor. O loop registra o motivo do bloqueio, não um parecer. Não envie a imagem manualmente a um provedor nem omita o anexo para contornar esse gate; preserve o candidato.
+
+#### Proposta de contrato futuro (não implementado)
+
+Um transporte visual precisa de decisão e revisão de segurança próprias, antes de ser habilitado. Deve aceitar somente um tipo de entrada explícito para raster autorizado no ownership, inicialmente PNG/JPEG, nunca qualquer binário ou caminho da máquina. Em ambiente de decodificação separado e comprovado, verificar formato integral, limites de bytes/dimensões/pixels, entradas inválidas, animações e conteúdo excedente; reencodar raster canônico sem EXIF, XMP, perfis ou campos de texto/metadata. Nenhuma imagem deve ser entregue ao provedor diretamente no formato original. A limpeza de metadados não garante que os pixels (inclusive QR, dados pessoais ou conteúdo oculto) estejam seguros: exigir a inspeção da versão canônica e autorização humana específica para o envio, sem dados reais/sensíveis.
+
+Proposta de registro: `review_image_manifest` com versão do contrato, identidade da tarefa e candidato, finalidade/revisor/provedor, lista ordenada com caminho autorizado, SHA-256 original, SHA-256 canônico, formato, dimensões e tamanho canônico, digest do manifesto e versão do sanitizador. Uma autorização específica, obtida no canal autorizado e vinculada ao digest, aprova o conteúdo visual canônico para esse provedor/tarefa; o toolkit não pode fabricar essa autorização a partir de um sinal booleano do chamador, do aceite do design ou do plano. O digest do pacote de revisão incluirá o manifesto e a cadeia de autorização. Mudanças em qualquer conteúdo/identidade invalidam o envio; conferir inputs imediatamente antes e depois, usar staging privado temporário e eliminar cópias sem seguir links.
+
+Somente Codex com capacidade real verificada para anexar imagens (inclusive a opção `--image` na versão usada e uma prova multimodal autorizada com dados sintéticos) poderá receber argumentos de arquivos canônicos fixados, sem shell nem leitura arbitrária. Um flag de CLI não demonstra que o revisor recebeu ou viu a imagem; o parecer precisa indicar quais elementos visuais foram de fato inspecionados, com a identidade correta das evidências. Se visual, capacidades ou autorização faltarem, o gate continua bloqueado. Screenshots e recibos visuais não substituem testes E2E, acessibilidade ou isolamento.
+
+Regressões mínimas deste futuro contrato: path fora de ownership, symlink/hardlink ou mudança de bytes, extensão/assinatura falsa, raster truncado/malformado/decompressão excessiva, metadados não removidos, pixels não aprovados, erro no sanitizador, manifesto ou autorização divergentes, provedor sem suporte, troca do destino, timeout e visual não recebido. Até sua implementação e validação efetiva, nenhum envio multimodal é suportado pelo dispatcher.
+
 Playwright/axe e screenshots complementam testes de componentes e revisão humana. Validar manualmente leitor de tela, foco, teclado, zoom e uso real; estética, screenshot ou scanner isolado não provam usabilidade/conformidade. Dados reais de desempenho exigem método e amostragem apropriados.
 
 ## Rastreabilidade e manutenção

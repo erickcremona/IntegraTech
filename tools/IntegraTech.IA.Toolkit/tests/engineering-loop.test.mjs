@@ -417,3 +417,27 @@ test('summary preserves known inventory limits and explains why staged input cha
   assert.equal(changedSummary.validation.execution_started,true);assert.match(changedSummary.next_action,/entrada.*alterada/i);assert.equal(changed.attempts,1);
  }finally{rmSync(f.repo,{recursive:true,force:true});rmSync(f2.repo,{recursive:true,force:true});}
 });
+
+test('review preflight preserves attempts and delivery gate when candidate includes a raster', async () => {
+  const f=fixture();
+  try{
+    const image=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC','base64');
+    writeFileSync(join(f.repo,'src/mockup.png'),image);
+    const accepted=candidate(f);
+    const validated=await engineering.validateCandidate({...f,expectedRevision:accepted.revision,validator:observed});
+    let calls=0;
+    const blocked=await engineering.reviewCandidate({...f,expectedRevision:validated.revision,
+      providerProbe:async()=>{calls++; return {status:'available'};},
+      dispatcher:async()=>{calls++;return{status:'blocked'};}});
+    assert.equal(blocked.status,'review_blocked');
+    assert.equal(blocked.events.at(-1).type,'review_preflight_blocked');
+    assert.equal(blocked.events.at(-1).reason,'review_visual_transport_unavailable');
+    assert.equal(blocked.engineering.review_attempts.length,0);
+    assert.equal(blocked.engineering.operation,undefined);
+    assert.equal(calls,0);
+    assert.equal(engineering.engineeringStatus(f).delivery_valid,false);
+    const {taskRunSummary}=await import('../scripts/lib/task-run-summary.mjs');
+    const summary=taskRunSummary({repo:f.repo,state:engineering.engineeringStatus(f)});
+    assert.match(summary.next_action,/imagem/i);
+  }finally{rmSync(f.repo,{recursive:true,force:true});}
+});

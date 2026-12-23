@@ -10,7 +10,7 @@ import { precheck } from './governance.mjs';
 import { checkPolicy } from './policy.mjs';
 import { dispatch } from './dispatcher.mjs';
 import { checkProvider } from './providers.mjs';
-import { contained, assertNoLinks, assertSanitized } from './paths.mjs';
+import { contained, assertNoLinks, assertSanitized, reviewVisualDiagnostic } from './paths.mjs';
 import { inspectInterface } from './interface-profile.mjs';
 import { validateIsolated, VALIDATION_INVENTORY_LIMITS } from './isolated-validation.mjs';
 import { evaluateUxGate } from './ux-gate.mjs';
@@ -84,9 +84,9 @@ function load(repo, id, expectedRevision) {
   const { snapshot_matches, ...stored } = state;
   return stored;
 }
-function save(repo, state, type) {
+function save(repo, state, type, reason) {
   state.revision++;
-  state.events.push({ revision: state.revision, type, at: new Date().toISOString() });
+  state.events.push({ revision: state.revision, type, at: new Date().toISOString(), ...(reason?{reason}:{}) });
   validateAgainstSchema(loadSchema('task-run'), state);
   persist(taskPaths(repo, state.id), state);
   return state;
@@ -189,7 +189,11 @@ export async function validateCandidate({ repo, id, expectedRevision, validator 
         observed = { status: 'passed', validation_kind: 'documentation_snapshot', execution_mode: 'not_applicable', isolation: 'not_applicable', checks: [{ id: 'inventory', code: 0 }], environment: { platform: process.platform, runtime: process.version } };
       } else {
       const files = Object.fromEntries(state.engineering.files.filter(item => owns([...state.ownership.read, ...state.ownership.write], item.path)).map(item => [item.path, item.sha256]));
-      observed = await validator({ repo:sourceRoot(repo), files, profile: state.engineering.profile, timeoutMs, dotnetPackageSource, requestedTests:state.delegation.sdd?state.delegation.evidence_required:[], oracles: { root: contained(taskPaths(repo, id).dir, 'oracles'), files: Object.fromEntries((state.oracle_files ?? []).map(item => [item.path, item.sha256])) } });
+      // Legacy runs may have captured unrelated test files. Their historical
+      // oracle manifest must not be shortened or represented as executed.
+      if((state.oracle_files??[]).some(item=>!owns([...state.ownership.read,...state.ownership.write],item.path))){
+        observed={status:'blocked',reason_code:'oracle_outside_ownership',execution_started:false};
+      }else observed = await validator({ repo:sourceRoot(repo), files, profile: state.engineering.profile, timeoutMs, dotnetPackageSource, requiredUiChecks:extraChecks, requestedTests:state.delegation.sdd?state.delegation.evidence_required:[], oracles: { root: contained(taskPaths(repo, id).dir, 'oracles'), files: Object.fromEntries((state.oracle_files ?? []).map(item => [item.path, item.sha256])) } });
       }
       if (observed?.status==='passed' && state.engineering.profile==='dotnet-mstest-offline-v1' && !state.delegation.evidence_required.every(path=>observed.test_files?.some(row=>row.path===path&&row.sha256===state.engineering.files.find(f=>f.path===path)?.sha256&&Number.isSafeInteger(row.test_count)&&row.test_count>0))) observed={...observed,status:'blocked',reason_code:'requested_tests_not_observed'};
       gate(repo, state);
@@ -220,10 +224,18 @@ export async function reviewCandidate({ repo, id, expectedRevision, dispatcher =
     const removed = files.filter(path => !Object.hasOwn(hashes, path));
     if (removed.some(path => !state.baseline_files.some(item => item.path === path))) throw new Error('arquivo de revisão inexistente');
     const candidate = { sha256: state.engineering.candidate_sha256, hashes, removed };
-    const expectedPackageHash = fingerprint(files.map(path => ({ path, content: removed.includes(path) ? null : readFileSync(sourceFile(repo, path), 'utf8') })));
     // Dispatcher bounds and sanitizes its package. Never silently truncate a review.
     if (!files.length || files.length > 80) throw new Error('pacote deve conter de 1 a 80 arquivos; reduza o ownership de leitura');
     if (state.engineering.review_attempts?.length) throw new Error('revisão já tentada para este candidato; repetição bloqueada');
+    // An image cannot be silently converted to UTF-8 or omitted. Block
+    // before review reservations/provider invocation; this is a capability
+    // gap, not a failed review or an exhausted attempt.
+    const visual=reviewVisualDiagnostic(sourceRoot(repo),files,candidate,state.provider);
+    if(visual){
+      state.status='review_blocked';
+      return save(repo,state,'review_preflight_blocked',visual.reason_code);
+    }
+    const expectedPackageHash = fingerprint(files.map(path => ({ path, content: removed.includes(path) ? null : readFileSync(sourceFile(repo, path), 'utf8') })));
     state.engineering.reviews = [];
     state.status = 'reviewing';
     state.engineering.operation = { kind: 'review', started_at: new Date().toISOString(), pid: process.pid };

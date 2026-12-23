@@ -67,3 +67,9 @@ O resumo da tarefa aponta a fase e o hash do candidato, o motivo sanitizado e se
 Quando houver proposta de um perfil novo, como `node-focused-v1`, não o trate como suportado pela ausência de falha em testes locais. A evidência de cobertura deve corresponder à versão candidata e aos oráculos originais; mudanças ao scanner sintático devem ser revisadas com regressões de regex, templates aninhados e imports dinâmicos. A versão principal não contém esse perfil. Não migre validação de código não confiável para o host comum para liberar o gate.
 
 A prova real de manutenção do modelo está em um workflow .NET dedicado no repositório de origem; não instala SDK .NET nem baixa pacotes em novos produtos por padrão. O exemplo é fictício, e os pacotes públicos são preparados na etapa de CI antes da restauração local controlada.
+
+### Escopo dos oráculos de regressão e navegador
+
+O inventário da linha de base permanece completo para detectar alterações fora do escopo; a captura dos testes congelados, porém, respeita a união de leitura e escrita da tarefa aprovada. Uma execução antiga com oráculos de fora desse escopo fica bloqueada com `oracle_outside_ownership`; não altere seu manifesto para liberar a tarefa.
+
+O perfil `node-tests-v1` não executa Playwright via `node --test` em substituição a provas de UI. Specs convencionais de navegador em `frontend/tests`, testes browser da referência React/Vite ou arquivos de teste com dependências identificáveis de Playwright/axe exigem executor apropriado. O gate direto/indireto de UX também requer build/navegador/acessibilidade (ou prova nativa) independentemente do nome dos testes. Sem fonte de executor preparada, o loop informa `isolated_ui_executor_unavailable` sem iniciar o candidato. Falha após início efetivo permanece contabilizada. Não remova testes, não misture runners e não confunda um diagnóstico E2E local com entrega formal.
