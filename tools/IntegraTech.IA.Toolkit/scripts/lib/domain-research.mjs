@@ -37,6 +37,20 @@ export function publicHttps(value) {
 export function proxyEnvironment(env = process.env) {
   return env.HTTPS_PROXY || env.https_proxy || env.ALL_PROXY || env.all_proxy || null;
 }
+// This is only a local configuration check. Absence of a proxy does not
+// demonstrate public DNS, TLS or connectivity. Keep it aligned with the
+// same environment selection used by httpsRequest; never report its value.
+export function inspectResearchRoute(env = process.env) {
+  const blocked = Boolean(proxyEnvironment(env));
+  return {
+    status: blocked ? 'blocked' : 'not_checked',
+    reason_code: blocked ? 'research_proxy_unverified' : 'research_network_not_checked',
+    network: 'not_checked',
+    next_action: blocked
+      ? 'A coleta de fontes não pode usar proxy com política de destinos públicos não verificada. Continue a descoberta; antes de materializar, use um executor autorizado com DNS e HTTPS direto ou obtenha uma rota de pesquisa verificável. Preserve as proteções de rede e TLS.'
+      : 'Nenhum proxy relevante detectado. DNS, HTTPS e acesso às fontes ainda precisam ser verificados pela coleta oficial antes de materializar.'
+  };
+}
 export function resolvePublic(host, lookupHost = lookup) {
   return new Promise((resolve, reject) => lookupHost(host, { all: true, family: 4, verbatim: true }, (error, addresses) => {
     if (error) return reject(new Error(`Falha de DNS ao verificar ${host}.`));

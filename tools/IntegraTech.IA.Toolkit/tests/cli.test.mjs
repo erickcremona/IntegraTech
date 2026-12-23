@@ -148,3 +148,28 @@ test('sondagem da CLI usa somente ajuda local e sanitiza a causa de falha', asyn
     assert.doesNotMatch(JSON.stringify(report.providers), /privado@example\.com/);
   }
 });
+
+test('dependencies distingue a prontidão das ferramentas da rota de pesquisa, sem expor valores de proxy', async t => {
+  const { spawnSync } = await import('node:child_process');
+  const repo = fileURLToPath(new URL('../../../', import.meta.url));
+  const cli = fileURLToPath(new URL('../scripts/toolkit.mjs', import.meta.url));
+  const directEnv = { ...process.env };
+  for (const key of Object.keys(directEnv)) if (/^(https_proxy|all_proxy)$/i.test(key)) delete directEnv[key];
+  // Value is opaque to the diagnosis, without needing to inspect or resolve the proxy host.
+  const marker = 'fixture-route-private-value';
+  for (const key of ['HTTPS_PROXY','https_proxy','ALL_PROXY','all_proxy',null]) {
+    const env = {...directEnv, NO_PROXY:'public.example.org', ...(key ? {[key]: 'http://' + marker + '.invalid:8080'} : {})};
+    const run = spawnSync(process.execPath, [cli, 'dependencies','--repo',repo,'--provider','cursor'], {env,encoding:'utf8'});
+    if (['EPERM','EACCES'].includes(run.error?.code)) return t.skip('Host bloqueia subprocesso da CLI');
+    assert.ok(run.stdout,run.stderr);
+    const report = JSON.parse(run.stdout);
+    assert.equal(report.research_route.status, key ? 'blocked' : 'not_checked');
+    assert.equal(report.research_route.reason_code, key ? 'research_proxy_unverified' : 'research_network_not_checked');
+    assert.equal(report.research_route.network,'not_checked');
+    assert.notEqual(report.status,'blocked');
+    assert.doesNotMatch(JSON.stringify(report),new RegExp(marker));
+    assert.doesNotMatch(report.limitations.join(' '),/WPF|após plano/i);
+    assert.match(report.limitations.join(' '),/antes da materialização/i);
+    if (key) assert.match(report.research_route.next_action,/executor autorizado.*DNS.*HTTPS direto/i);
+  }
+});

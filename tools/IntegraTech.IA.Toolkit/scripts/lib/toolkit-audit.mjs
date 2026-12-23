@@ -65,6 +65,7 @@ Provedor: ${dependencies.provider_selection}. Ambiente: **${dependencies.status}
 - Validação dinâmica completa: ${dynamicStatus}
 - Dependências obrigatórias: ${dependencies.checks.filter(item => item.required).map(item => `${item.id}=${item.status}`).join(', ') || 'nenhuma no diagnóstico'}
 - Revisores: ${dependencies.providers.map(item => `${item.id}=${item.status}`).join(', ') || 'nenhum no diagnóstico'}
+- Rota de pesquisa: ${dependencies.research_route?.status ?? 'not_checked'}. ${dependencies.research_route?.next_action ?? 'Acesso às fontes não verificado.'}
 ${issues.map(issue => `- ${issue}\n`).join('')}
 Esta evidência é do toolkit na adoção, não do produto, credenciais ou provedores em execução.
 `;
@@ -140,6 +141,7 @@ ${issueText}
 - Provedores: ${dependencies.providers.map(item => `${item.id}=${item.status}`).join(', ')}.
 - Plugins externos: ${dependencies.plugins.status}; ${dependencies.plugins.note}
 - Autenticação: ${dependencies.authentication}.
+- Rota de pesquisa: ${dependencies.research_route?.status ?? 'not_checked'}. ${dependencies.research_route?.next_action ?? 'Acesso às fontes não verificado.'}
 ${dependencies.installation_requests.length ? `- Solicitações/sugestões de instalação:\n${dependencies.installation_requests.map(item => `  - ${item.dependency}${item.required ? ' (obrigatória)' : item.capability ? ` (opcional para ${item.capability})` : ' (opcional)'}: ${item.command ?? 'consulte a fonte oficial'} (${item.source ?? 'fonte oficial indisponível no catálogo local'})`).join('\n')}` : '- Nenhuma dependência obrigatória ausente detectada.'}
 
 ## Evidência e limites

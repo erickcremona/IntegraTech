@@ -135,7 +135,8 @@ test('validation-host separates local SDK/runtime probes from restore, CUA, desk
     assert.equal(dotnet.network,'not_checked');
     assert.equal(dotnet.isolation,'unverified');
     assert.equal(report.native_session.cua,'not_checked');
-    assert.equal(report.native_session.desktop_wpf,'not_checked');
+    assert.equal(report.native_session.desktop_ui,'not_checked');
+    assert.equal(Object.hasOwn(report.native_session,'desktop_wpf'),false);
     const mstest=report.profiles.find(p=>p.id==='dotnet-mstest-offline-v1');
     assert.equal(mstest.sdk_probe.status,'probe_passed');
     assert.equal(mstest.package_source.status,'not_checked');

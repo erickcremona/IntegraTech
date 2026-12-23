@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { release } from 'node:os';
 import { join } from 'node:path';
 import { selectedProviders } from './provider-selection.mjs';
+import { inspectResearchRoute } from './domain-research.mjs';
 import { MINIMUM_NODE_VERSION, nodeVersionSupported, resolveValidationDotnet, VALIDATION_INVENTORY_LIMITS } from './isolated-validation.mjs';
 export { MINIMUM_NODE_VERSION, nodeVersionSupported };
 
@@ -165,11 +166,12 @@ export function inspectHostDependencies({ repo, provider, runner = run, provider
   return {
     status, provider_selection: selected, checked_at: new Date().toISOString(),
     checks, providers: providerChecks, plugins: pluginStatus,
+    research_route: inspectResearchRoute(),
     missing_required: requiredMissing,
     unverified_required: requiredUnverified,
     installation_requests: installableMissing.map(item => ({ dependency: item.id, required: item.required, ...(item.capability ? { capability: item.capability } : {}), reason: item.reason ?? item.purpose ?? item.status, ...item.install })),
     authentication: 'not_checked',
-    limitations: ['Ready confirma apenas os pré-requisitos sondados; não confirma CUA, interface WPF, restore, rede ou isolamento.', 'Autenticação e sessão interativa dos provedores não são verificadas automaticamente.', 'Ferramentas de produto são verificadas após plano e decisão tecnológica aprovados, conforme a stack escolhida.']
+    limitations: ['Ready confirma apenas os pré-requisitos sondados; não confirma CUA, interface gráfica, restauração de dependências, rede ou isolamento. Consulte research_route separadamente.', 'Autenticação e sessão interativa dos provedores não são verificadas automaticamente.', 'Ferramentas indispensáveis do produto são verificadas após a escolha tecnológica contextual e antes da materialização.']
   };
 }
 
@@ -223,7 +225,7 @@ export function inspectValidationHost({ repo, provider, runner = run, dependenci
     host: { platform, os_release: release(), architecture: process.arch, node_version: process.versions.node },
     profiles,
     native_session: {
-      status:'not_checked',cua:'not_checked',desktop_wpf:'not_checked',
+      status:'not_checked',cua:'not_checked',desktop_ui:'not_checked',
       next_action:'Confirme uma vez no canal nativo com uma ação visual inofensiva. Se a sessão não responder, registre a mensagem e o ambiente; só repita após reconectar ou mudar de executor. Sem alternativa compatível, peça validação humana com evidência e mantenha o gate até a confirmação exigida.'
     },
     reviewers,
