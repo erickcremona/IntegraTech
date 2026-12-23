@@ -14,6 +14,7 @@ import { contained, assertNoLinks, assertSanitized, reviewVisualDiagnostic } fro
 import { inspectInterface } from './interface-profile.mjs';
 import { validateIsolated, VALIDATION_INVENTORY_LIMITS } from './isolated-validation.mjs';
 import { evaluateUxGate } from './ux-gate.mjs';
+import {validUiExecution,uiExecutionMatchesState,archiveUiAuthorization,verifyUiAuthorizationArchive,pendingUiDockerJournal} from './ui-isolated-linux.mjs';
 
 const limits = Object.freeze({ attempts: 3, corrections: 2, active_ms: 600000 });
 const profiles = ['node-tests-v1', 'dotnet-offline-v1','dotnet-mstest-offline-v1'];
@@ -77,6 +78,7 @@ function gate(repo, state) {
 }
 function load(repo, id, expectedRevision) {
   const state = inspectTask({ repo, id });
+  if(pendingUiDockerJournal(taskPaths(repo,id).dir))throw Error('encerramento Docker não comprovado; preserve journal e staging');
   if (state.revision !== expectedRevision) throw new Error('revisão divergente');
   if (!state.baseline_files || !state.delegation) throw new Error('registro legado: inicie nova tarefa com inventário');
   gate(repo, state);
@@ -141,14 +143,14 @@ function uiValidationChecks(repo,state){
 function validValidation(value, profile, extraChecks=[]) {
   if (value?.status === 'passed' && value.execution_mode === 'not_applicable' && value.isolation === 'not_applicable')
     return value.validation_kind === 'documentation_snapshot' && value.checks?.some(check => check.id === 'inventory' && check.code === 0);
-  return value?.status === 'passed' && value.execution_mode === 'host_controlled' && value.isolation === 'unverified'
+  return value?.status === 'passed' && (extraChecks.length?value.execution_mode==='isolated'&&value.isolation==='verified'&&validUiExecution(value.ui_execution):value.execution_mode==='host_controlled'&&value.isolation==='unverified')
     && Array.isArray(value.checks) && value.checks.length > 0 && value.checks.every(check => check.code === 0)
     && ['inventory', 'frozen_oracles', 'host_controls', profile,...extraChecks].every(id => value.checks.some(check => check.id === id && check.code === 0))
     && (profile!=='dotnet-mstest-offline-v1'||Array.isArray(value.test_files)&&value.test_files.length>0&&value.test_files.every(item=>Number.isSafeInteger(item.test_count)&&item.test_count>0))
     && value.environment && typeof value.environment.platform === 'string' && typeof value.environment.runtime === 'string';
 }
 function sanitizeValidation(result, profile, extraChecks=[]) {
-  const status = validValidation(result, profile, extraChecks) ? 'passed' : result?.status === 'failed' && result.execution_mode === 'host_controlled' ? 'failed' : 'blocked';
+  const status = validValidation(result, profile, extraChecks) ? 'passed' : result?.status === 'failed' && ['host_controlled','isolated'].includes(result.execution_mode) ? 'failed' : 'blocked';
   const checks = Array.isArray(result?.checks) ? result.checks.slice(0, 50).map(item => ({ id: /^[a-z0-9_-]{1,80}$/.test(item.id) ? item.id : 'criterion', code: Number.isInteger(item.code) ? item.code : null })) : [];
   const kinds=new Set(['test_failure','file_or_hook_failure','incomplete_oracles','timeout','output_limit','host_execution_unavailable']);
   const names=new Set(['AssertionError','TypeError','ReferenceError','SyntaxError','RangeError','URIError','AggregateError','Error','unknown']);
@@ -165,11 +167,12 @@ function sanitizeValidation(result, profile, extraChecks=[]) {
       ...(typeof item.requested_version==='string'&&item.requested_version.length<=64&&/^(?:[<>=\[\( ]*)\d+(?:\.\d+){0,3}(?:[-+][a-zA-Z0-9.-]+)?(?: *, *\d+(?:\.\d+){0,3}(?:[-+][a-zA-Z0-9.-]+)?)?[\]\)]?$/.test(item.requested_version)?{requested_version:item.requested_version}:{})}];
   }):[];
   if (result?.validation_kind === 'documentation_snapshot' && status === 'passed') return { status, validation_kind: result.validation_kind, test_files: [], reason_code: 'documentation_snapshot_current', isolation: 'not_applicable', execution_mode: 'not_applicable', checks, environment: { platform: process.platform, runtime: process.version } };
-  return { status, test_files:Array.isArray(result?.test_files)?result.test_files.filter(item=>typeof item.path==='string'&&typeof item.sha256==='string').slice(0,2048).map(item=>({path:item.path,sha256:item.sha256,...(Number.isSafeInteger(item.test_count)&&item.test_count>0?{test_count:item.test_count}:{})})):[], ...(typeof result?.execution_started==='boolean'?{execution_started:result.execution_started}:{}), ...(diagnostics.length?{diagnostics}:{}), ...(restoreDependencies.length?{restore_dependencies:restoreDependencies}:{}), ...(result?.reason_code==='inventory_limit'?{inventory_limits:VALIDATION_INVENTORY_LIMITS}:{}), reason_code: typeof result?.reason_code === 'string' && /^[a-z0-9_]{1,100}$/.test(result.reason_code) ? result.reason_code : status === 'blocked' ? 'validation_unavailable_or_candidate_changed' : 'criteria_observed', isolation: 'unverified', execution_mode: result?.execution_mode === 'host_controlled' ? 'host_controlled' : 'unknown', checks,
+  return { status, ...(status==='passed'&&extraChecks.length?{ui_execution:{backend:result.ui_execution.backend,...(result.ui_execution.image_id?{image_id:result.ui_execution.image_id}:{}),isolation:result.ui_execution.isolation,cache_sha256:result.ui_execution.cache_sha256,browser_sha256:result.ui_execution.browser_sha256,source_manifest_sha256:result.ui_execution.source_manifest_sha256,source_approval_sha256:result.ui_execution.source_approval_sha256,source_evidence_sha256:result.ui_execution.source_evidence_sha256,frozen_dependencies_sha256:result.ui_execution.frozen_dependencies_sha256,candidate_dependencies_sha256:result.ui_execution.candidate_dependencies_sha256,frozen_dist_sha256:result.ui_execution.frozen_dist_sha256,candidate_dist_sha256:result.ui_execution.candidate_dist_sha256,inputs_sha256:result.ui_execution.inputs_sha256,oracles_sha256:result.ui_execution.oracles_sha256,frozen_test_files:result.ui_execution.frozen_test_files.map(({path,kind,sha256,test_count})=>({path,kind,sha256,test_count})),candidate_test_files:result.ui_execution.candidate_test_files.map(({path,kind,sha256,test_count})=>({path,kind,sha256,test_count}))}}:{}), test_files:Array.isArray(result?.test_files)?result.test_files.filter(item=>typeof item.path==='string'&&typeof item.sha256==='string').slice(0,2048).map(item=>({path:item.path,sha256:item.sha256,...(Number.isSafeInteger(item.test_count)&&item.test_count>0?{test_count:item.test_count}:{})})):[], ...(typeof result?.execution_started==='boolean'?{execution_started:result.execution_started}:{}), ...(diagnostics.length?{diagnostics}:{}), ...(restoreDependencies.length?{restore_dependencies:restoreDependencies}:{}), ...(result?.reason_code==='inventory_limit'?{inventory_limits:VALIDATION_INVENTORY_LIMITS}:{}), reason_code: typeof result?.reason_code === 'string' && /^[a-z0-9_]{1,100}$/.test(result.reason_code) ? result.reason_code : status === 'blocked' ? 'validation_unavailable_or_candidate_changed' : 'criteria_observed', isolation: status==='passed'&&extraChecks.length?'verified':'unverified', execution_mode: ['host_controlled','isolated'].includes(result?.execution_mode)?result.execution_mode:'unknown', checks,
     environment: { platform: typeof result?.environment?.platform === 'string' && /^[a-zA-Z0-9._-]{1,100}$/.test(result.environment.platform) ? result.environment.platform : 'unknown', runtime: typeof result?.environment?.runtime === 'string' && /^[a-zA-Z0-9._-]{1,100}$/.test(result.environment.runtime) ? result.environment.runtime : 'unknown' } };
 }
 export async function validateCandidate({ repo, id, expectedRevision, validator = validateIsolated }) {
   const release = acquire(repo, id);
+  let preserveLock=false;
   try {
     const state = load(repo, id, expectedRevision);
     if (!['validation_pending', 'validation_blocked'].includes(state.status)) throw new Error('validação não permitida');
@@ -193,21 +196,25 @@ export async function validateCandidate({ repo, id, expectedRevision, validator 
       // oracle manifest must not be shortened or represented as executed.
       if((state.oracle_files??[]).some(item=>!owns([...state.ownership.read,...state.ownership.write],item.path))){
         observed={status:'blocked',reason_code:'oracle_outside_ownership',execution_started:false};
-      }else observed = await validator({ repo:sourceRoot(repo), files, profile: state.engineering.profile, timeoutMs, dotnetPackageSource, requiredUiChecks:extraChecks, requestedTests:state.delegation.sdd?state.delegation.evidence_required:[], oracles: { root: contained(taskPaths(repo, id).dir, 'oracles'), files: Object.fromEntries((state.oracle_files ?? []).map(item => [item.path, item.sha256])) } });
+      }else observed = await validator({ repo:sourceRoot(repo), files, profile: state.engineering.profile, timeoutMs, dotnetPackageSource, requiredUiChecks:extraChecks,uiFramework:extraChecks.length?inspectInterface(repo)?.selection?.framework:undefined, uiJournal:extraChecks.length?{root:taskPaths(repo,id).dir,run_id:id,candidate_sha256:state.engineering.candidate_sha256}:undefined, requestedTests:state.delegation.sdd||extraChecks.length?state.delegation.evidence_required:[], oracles: { root: contained(taskPaths(repo, id).dir, 'oracles'), files: Object.fromEntries((state.oracle_files ?? []).map(item => [item.path, item.sha256])) } });
       }
       if (observed?.status==='passed' && state.engineering.profile==='dotnet-mstest-offline-v1' && !state.delegation.evidence_required.every(path=>observed.test_files?.some(row=>row.path===path&&row.sha256===state.engineering.files.find(f=>f.path===path)?.sha256&&Number.isSafeInteger(row.test_count)&&row.test_count>0))) observed={...observed,status:'blocked',reason_code:'requested_tests_not_observed'};
+      if(observed?.status==='passed'&&extraChecks.length&&(!uiExecutionMatchesState(observed.ui_execution,state)||!state.delegation.evidence_required.every(path=>observed.test_files?.some(row=>row.path===path&&row.sha256===state.engineering.files.find(file=>file.path===path)?.sha256&&Number.isSafeInteger(row.test_count)&&row.test_count>0)))) observed={...observed,status:'blocked',reason_code:'ui_evidence_invalid'};
+      if(observed?.status==='passed'&&extraChecks.length)archiveUiAuthorization(sourceRoot(repo),taskPaths(repo,id).dir,observed.ui_execution);
       gate(repo, state);
       if (!current(repo, state) || !inspectTask({ repo, id }).snapshot_matches) observed = { status: 'blocked' };
     } catch { observed = { status: 'blocked' }; }
+    if(extraChecks.length&&(observed?.reason_code==='ui_cleanup_unconfirmed'||pendingUiDockerJournal(taskPaths(repo,id).dir))){preserveLock=true;observed={status:'blocked',reason_code:'ui_cleanup_unconfirmed',execution_started:true,execution_mode:'isolated'};}
     state.engineering.spent_ms += Math.ceil(performance.now() - started);
     const blockedBeforeExecution = observed?.status === 'blocked' && observed?.execution_started === false;
     if (blockedBeforeExecution) state.attempts = Math.max(0, state.attempts - 1);
-    delete state.engineering.operation;
+    if(!preserveLock)delete state.engineering.operation;
     const evidence = sanitizeValidation(observed, state.engineering.profile, extraChecks);
     state.engineering.validation = { ...evidence, candidate_sha256: state.engineering.candidate_sha256, oracle_sha256: fingerprint(state.oracle_files ?? []), profile_sha256: state.engineering.profile_sha256 };
+    if(preserveLock){state.status='validating';return save(repo,state,'operation_interrupted');}
     state.status = evidence.status === 'passed' ? state.engineering.required_reviews.length ? 'review_pending' : 'ready_for_delivery' : evidence.status === 'failed' ? 'correction_pending' : 'validation_blocked';
     return save(repo, state, 'validation_finished');
-  } finally { release(); }
+  } finally { if(!preserveLock)release(); }
 }
 export async function reviewCandidate({ repo, id, expectedRevision, dispatcher = dispatch, providerProbe = checkProvider, files: requestedFiles }) {
   const release = acquire(repo, id);
@@ -308,6 +315,7 @@ export function engineeringStatus({ repo, id }) {
     deliveryValid = state.status === 'ready_for_delivery' && state.snapshot_matches && current(repo, state)
       && state.engineering.validation.status === 'passed'
       && validValidation(state.engineering.validation, state.engineering.profile, uiValidationChecks(repo,state))
+      && (!uiValidationChecks(repo,state).length||uiExecutionMatchesState(state.engineering.validation.ui_execution,state)&&verifyUiAuthorizationArchive(taskPaths(repo,id).dir,state.engineering.validation.ui_execution))
       && state.engineering.validation.candidate_sha256 === state.engineering.candidate_sha256
       && state.engineering.validation.oracle_sha256 === fingerprint(state.oracle_files ?? [])
       && (state.oracle_files ?? []).every(item => fingerprint(readFileSync(contained(contained(taskPaths(repo, id).dir, 'oracles'), item.path))) === item.sha256)
