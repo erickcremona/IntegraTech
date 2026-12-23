@@ -291,3 +291,19 @@ test('accepted design records selected proposal as product standard and accepts 
   design.design_reference.usage_rules=['Novo padrão não aprovado'];writeFileSync(path,JSON.stringify(design));assert.throws(()=>inspectDesign(repo),/aceite UX/);
  }finally{rmSync(repo,{recursive:true,force:true});}
 });
+
+test('interface gerada é verificável pelo toolkit do próprio projeto renomeado',async()=>{
+ const {pathToFileURL}=await import('node:url');
+ const repo=await fixture();
+ try{
+  const {main}=await import(pathToFileURL(join(repo,'tools/InterfaceApp.IA.Toolkit/scripts/toolkit.mjs')));
+  const result=await main(['ui-status']);
+  assert.equal(result.status,'ready');
+  assert.equal(result.business_authorized,false);
+  const meta=JSON.parse(readFileSync(join(repo,'references/interface-profile.json'),'utf8'));
+  assert.equal(result.profile_sha256,meta.profile_sha256);
+  assert.notEqual(meta.skill_path,'tools/InterfaceApp.IA.Toolkit/fabrica/skills/interfaceapp-interface/SKILL.md');
+  assert.ok(existsSync(join(repo,'tools/InterfaceApp.IA.Toolkit/fabrica/skills/interfaceapp-interface/SKILL.md')));
+  assert.match(readFileSync(join(repo,meta.skill_path),'utf8'),/tools\/InterfaceApp\.IA\.Toolkit\/fabrica\/ui\/experience-quality\.md/);
+ }finally{rmSync(repo,{recursive:true,force:true});}
+});
