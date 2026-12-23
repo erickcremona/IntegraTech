@@ -535,3 +535,15 @@ test('pré-checagem avisa cedo sobre proxy sem bloquear descoberta nem escrever 
   assert.equal(existsSync(join(f.repo,'.scratch')),false);
   assert.equal(JSON.parse(readFileSync(join(f.repo,'project.json'),'utf8')).is_model,true);
 });
+
+test('adoção: a suíte de fallback de subprocessos funciona com o nome real do produto',options,async t=>{
+  const f=await fixture();
+  t.after(()=>rmSync(f.repo,{recursive:true,force:true}));
+  const name='ProjetoAdocaoReal';
+  assert.equal((await f.adoptProject({repo:f.repo,name,presentation:'worker',context:'Organizar planejamentos fictícios.'})).status,'adopted');
+  const {spawnSyncWithFileFallback}=await import('../scripts/lib/process-fallback.mjs');
+  const env={...process.env};delete env.NODE_TEST_CONTEXT;
+  const result=spawnSyncWithFileFallback(process.execPath,['--test','--test-isolation=none','--test-reporter=tap',join(f.repo,'tools',name+'.IA.Toolkit','tests','process-fallback.test.mjs')],{env,encoding:'utf8',timeout:20000});
+  assert.equal(result.status,0,result.stdout+'\n'+result.stderr);
+  assert.match(result.stdout,/# pass 5/);
+});
