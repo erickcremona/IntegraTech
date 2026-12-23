@@ -485,3 +485,36 @@ test('isolated Node TAP requires real positive leaf counts and rejects skips and
  assert.equal(parseUiNodeTap(tap.replace('# skipped 0','# skipped 1'),'tests/a.test.mjs'),0);
  assert.equal(parseUiNodeTap('# pass 1\n','tests/a.test.mjs'),0);
 });
+
+test('prepared Docker runtime rejects arbitrary inherited image environment including unrecognized secret fields',async()=>{
+ const {allowedRuntimeEnv}=await import('../scripts/lib/ui-isolated-linux.mjs');
+ const env=['PATH=/usr/local/bin:/usr/bin','NODE_VERSION=24.24.0','YARN_VERSION=1.22.22'];
+ assert.equal(allowedRuntimeEnv(env),true);
+ assert.equal(allowedRuntimeEnv([...env,'PASSWORD=private']),false);
+ assert.equal(allowedRuntimeEnv([...env,'AWS_ACCESS_KEY_ID=private']),false);
+ assert.equal(allowedRuntimeEnv([...env,'PATH=/override']),false);
+ assert.equal(allowedRuntimeEnv(env.map(x=>x.startsWith('NODE_VERSION=')?'NODE_VERSION=22.0.0':x)),false);
+});
+
+test('formal UI planning rejects candidate-only Playwright/axe tests without frozen browser and axe oracles',async()=>{
+ const {uiPlan}=await import('../scripts/lib/ui-isolated-linux.mjs');
+ const buffers=[['tests/unit.test.mjs',Buffer.from("import test from 'node:test'")],['frontend/tests/journey.spec.mjs',Buffer.from("import {test} from '@playwright/test'")],['frontend/tests/journey.a11y.spec.mjs',Buffer.from("import AxeBuilder from '@axe-core/playwright'")]];
+ const args={buffers,requestedTests:buffers.map(x=>x[0]),requiredUiChecks:['ui_build','ui_browser','ui_accessibility']};
+ assert.equal(uiPlan({...args,frozen:[buffers[0]]}).reason,'ui_frozen_oracles_missing');
+ assert.equal(uiPlan({...args,frozen:buffers}).reason,undefined);
+});
+
+test('operator UI source approval refuses candidate-only self assertion, altered digest, and synthetic scope in product mode',()=>fixture(async repo=>{
+ const {authorizeUiSource}=await import('../scripts/lib/ui-isolated-linux.mjs');
+ const {mkdir}=await import('node:fs/promises');
+ const root=join(repo,'qa-artifacts/ui-executor');await mkdir(join(root,'evidence'),{recursive:true});
+ const manifest=JSON.stringify({fixture:'synthetic manifest'}),hash=digest(manifest);
+ await writeFile(join(root,'source-manifest.json'),manifest);
+ await assert.rejects(async()=>authorizeUiSource({repo,manifestSha256:hash,sourceReference:'evidence/approval.json',approvedBy:'fixture'}));
+ await writeFile(join(root,'evidence/approval.json'),JSON.stringify({manifest_sha256:hash,scope:'synthetic_fixture',source_type:'synthetic_fixture_ci',reference:'fixture only'}));
+ assert.throws(()=>authorizeUiSource({repo,manifestSha256:hash,sourceReference:'evidence/approval.json',approvedBy:'fixture'}));
+ assert.throws(()=>authorizeUiSource({repo,manifestSha256:'a'.repeat(64),sourceReference:'evidence/approval.json',approvedBy:'fixture',scope:'synthetic_fixture'}),/changed/);
+ const approved=authorizeUiSource({repo,manifestSha256:hash,sourceReference:'evidence/approval.json',approvedBy:'fixture',scope:'synthetic_fixture'});
+ assert.equal(approved.status,'authorized');
+ assert.throws(()=>authorizeUiSource({repo,manifestSha256:hash,sourceReference:'evidence/approval.json',approvedBy:'fixture',scope:'synthetic_fixture'}));
+}));

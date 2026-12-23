@@ -204,7 +204,14 @@ test('UX medium findings remain delivery-visible as approved with remarks after 
   assert.equal(state.status,'validation_blocked');assert.equal(state.engineering.validation.reason_code,'ui_evidence_invalid');
   const rows=uiPaths.map(path=>({path,sha256:fingerprint(readFileSync(join(repo,path))),kind:path.includes('.a11y.')?'accessibility':'browser',test_count:1}));
   const pairs=files=>fingerprint(files.map(f=>[f.path,f.sha256]).sort(([a],[b])=>a.localeCompare(b,'en')));
-  const ui_execution={backend:'linux-docker-network-none-v1',image_id:'sha256:'+'b'.repeat(64),isolation:'verified',cache_sha256:'c'.repeat(64),browser_sha256:'d'.repeat(64),source_manifest_sha256:'a'.repeat(64),frozen_dependencies_sha256:'e'.repeat(64),candidate_dependencies_sha256:'f'.repeat(64),frozen_dist_sha256:'1'.repeat(64),candidate_dist_sha256:'2'.repeat(64),inputs_sha256:pairs(state.engineering.files.filter(f=>f.path.startsWith('frontend/'))),oracles_sha256:pairs(state.oracle_files),frozen_test_files:rows,candidate_test_files:rows};
+  // Synthetic local source/approval evidence: only these tests inject a
+  // simulated validator. The real executor requires actual CI preparation.
+  const sourceRoot=join(repo,'qa-artifacts/ui-executor');mkdirSync(join(sourceRoot,'evidence'),{recursive:true});
+  const manifest=JSON.stringify({fixture:'simulated source'}),manifestHash=fingerprint(manifest);
+  const source=JSON.stringify({manifest_sha256:manifestHash,scope:'synthetic_fixture'}),sourceHash=fingerprint(source);
+  const approval=JSON.stringify({manifest_sha256:manifestHash,source_reference:'evidence/fixture.json',evidence_sha256:sourceHash}),approvalHash=fingerprint(approval);
+  writeFileSync(join(sourceRoot,'source-manifest.json'),manifest);writeFileSync(join(sourceRoot,'source-approval.json'),approval);writeFileSync(join(sourceRoot,'evidence/fixture.json'),source);
+  const ui_execution={backend:'linux-docker-network-none-v1',image_id:'sha256:'+'b'.repeat(64),isolation:'verified',cache_sha256:'c'.repeat(64),browser_sha256:'d'.repeat(64),source_manifest_sha256:manifestHash,source_approval_sha256:approvalHash,source_evidence_sha256:sourceHash,frozen_dependencies_sha256:'e'.repeat(64),candidate_dependencies_sha256:'f'.repeat(64),frozen_dist_sha256:'1'.repeat(64),candidate_dist_sha256:'2'.repeat(64),inputs_sha256:pairs(state.engineering.files.filter(f=>f.path.startsWith('frontend/'))),oracles_sha256:pairs(state.oracle_files),frozen_test_files:rows,candidate_test_files:rows};
   state=await validateCandidate({repo,id:'ux-remarks',expectedRevision:state.revision,validator:async()=>({...baseObserved,execution_mode:'isolated',isolation:'verified',ui_execution,test_files:rows.map(({path,sha256,test_count})=>({path,sha256,test_count}))})});
   assert.equal(state.status,'review_pending');
   const dispatcher=async({repo,task,files,candidate})=>{

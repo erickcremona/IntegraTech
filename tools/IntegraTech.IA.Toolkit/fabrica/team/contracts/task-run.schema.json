@@ -140,6 +140,7 @@
             "enum": [
               "task_created",
               "gate_checked",
+              "oracles_frozen",
               "candidate_accepted",
               "validation_started",
               "validation_finished",
@@ -160,6 +161,8 @@
           "reason": {
             "type": "string"
           },
+          "oracle_append_sha256": {"type":"string","minLength":64},
+          "oracle_append_count": {"type":"integer","minimum":1},
           "at": {
             "type": "string",
             "minLength": 1
@@ -717,7 +720,7 @@
             },
             "ui_execution": {
               "type": "object", "additionalProperties": false,
-              "required": ["backend","isolation","image_id","cache_sha256","browser_sha256","source_manifest_sha256","inputs_sha256","oracles_sha256","frozen_dependencies_sha256","candidate_dependencies_sha256","frozen_dist_sha256","candidate_dist_sha256","frozen_test_files","candidate_test_files"],
+              "required": ["backend","isolation","image_id","cache_sha256","browser_sha256","source_manifest_sha256","source_approval_sha256","source_evidence_sha256","inputs_sha256","oracles_sha256","frozen_dependencies_sha256","candidate_dependencies_sha256","frozen_dist_sha256","candidate_dist_sha256","frozen_test_files","candidate_test_files"],
               "properties": {
                 "backend": {"type":"string","const":"linux-docker-network-none-v1"},
                 "image_id":{"type":"string","minLength":71},
@@ -725,6 +728,8 @@
                 "cache_sha256":{"type":"string","minLength":64},
                 "browser_sha256":{"type":"string","minLength":64},
                 "source_manifest_sha256":{"type":"string","minLength":64},
+                "source_approval_sha256":{"type":"string","minLength":64},
+                "source_evidence_sha256":{"type":"string","minLength":64},
                 "frozen_dependencies_sha256":{"type":"string","minLength":64},
                 "candidate_dependencies_sha256":{"type":"string","minLength":64},
                 "frozen_dist_sha256":{"type":"string","minLength":64},

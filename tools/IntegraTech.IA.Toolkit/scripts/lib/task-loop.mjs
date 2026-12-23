@@ -8,8 +8,9 @@ import { validateContract, validateAgainstSchema, loadSchema } from './contracts
 import { precheck, sha256 } from './governance.mjs';
 import { checkPolicy } from './policy.mjs';
 import { contained, assertNoLinks } from './paths.mjs';
-import { inventory, fingerprint, generatedOutput, owns } from './candidate.mjs';
+import { inventory, fingerprint, generatedOutput, owns, changes } from './candidate.mjs';
 import { atomicFileWrite } from './adoption-recovery.mjs';
+import {verifyOracleAppend} from './oracle-append.mjs';
 
 const safeId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value);
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -116,13 +117,14 @@ export function startTask({ repo, delegation, phase, provider }) {
   } finally { if (existsSync(paths.lock)) unlinkSync(paths.lock); }
 }
 
-export function inspectTask({ repo, id }) {
+export function inspectTask({ repo, id, allowPendingOracleAppend=false }) {
   const paths = taskPaths(repo, id);
   const state = JSON.parse(readFileSync(paths.state, 'utf8'));
   validateAgainstSchema(loadSchema('task-run'), state);
   if (state.id !== id || !Number.isInteger(state.revision) || !Array.isArray(state.events)
     || state.events.at(-1)?.revision !== state.revision) throw new Error('registro inválido');
   verifyArchitectureOracles(repo,state);
+  verifyOracleAppend(repo,state,{allowPending:allowPendingOracleAppend});
   return { ...state, snapshot_matches: snapshot(repo, { file_ownership: state.ownership }) === state.snapshot };
 }
 
@@ -161,6 +163,44 @@ export function advanceTask({ repo, id, expectedRevision, event }) {
   } finally { if (existsSync(lock)) unlinkSync(lock); }
 }
 
+// Freeze newly authored, explicitly planned tests before any production
+// changes. Never erase the original baseline or replace existing oracles.
+// The append journal is preserved and recoverable on the same revision.
+export function freezeTaskOracles({repo,id,expectedRevision}){
+ const paths=taskPaths(repo,id),lock=contained(paths.root,id+'.transition.lock');
+ writeFileSync(lock,JSON.stringify({id,pid:process.pid}),{flag:'wx'});
+ try{
+  const state=inspectTask({repo,id,allowPendingOracleAppend:true});
+  if(state.revision!==expectedRevision||state.phase!=='business'||!state.delegation.sdd||state.status!=='implementation_pending'||state.engineering||state.events.some(e=>e.type==='oracles_frozen'))throw Error('estado não permite anexar oráculos');
+  assertSDDTask({repo,delegation:state.delegation,phase:state.phase});
+  if(state.human_gate!=='none'||precheck(repo,state.phase).status!=='ready'||checkPolicy({repo,action:'implement',agent:state.assigned_agent,phase:state.phase}).status!=='allowed')throw Error('gate bloqueado para oráculos');
+  claimSDDWriter({repo,delegation:state.delegation,phase:state.phase});
+  const current=inventory(repo),changed=changes(state.baseline_files,current),declared=new Set(state.delegation.evidence_required);
+  if(!changed.length||changed.some(path=>!declared.has(path)||!owns(state.ownership.write,path)||!/\.(?:test|spec)\.(?:mjs|cjs|js)$/.test(path)||state.baseline_files.some(f=>f.path===path)||!current.some(f=>f.path===path)))throw Error('oráculos exigem apenas novos testes declarados, sem mudanças de produto');
+  const newOracles=current.filter(f=>changed.includes(f.path));
+  const manifest={schema_version:1,id,prior_revision:state.revision,baseline_sha256:fingerprint(state.baseline_files),prior_oracle_sha256:fingerprint(state.oracle_files),new_oracles:newOracles};
+  const journal=contained(paths.dir,'oracle-append.json'),text=JSON.stringify(manifest,null,2)+'\n';
+  if(existsSync(journal)){if(readFileSync(journal,'utf8')!==text)throw Error('journal de oráculos pendente diverge; preserve evidência');}
+  else atomicFileWrite(journal,text,{exclusive:true});
+  for(const row of state.oracle_files){
+   if(fingerprint(readFileSync(contained(contained(paths.dir,'oracles'),row.path)))!==row.sha256)throw Error('oráculo original alterado');
+  }
+  for(const file of newOracles){
+   const dest=contained(join(paths.dir,'oracles'),file.path);mkdirSync(resolve(dest,'..'),{recursive:true});
+   const bytes=readFileSync(sourceFile(repo,file.path));
+   if(fingerprint(bytes)!==file.sha256)throw Error('novo oráculo alterado durante captura');
+   if(existsSync(dest)){if(fingerprint(readFileSync(dest))!==file.sha256)throw Error('oráculo parcial diverge');}
+   else writeFileSync(dest,bytes,{flag:'wx'});
+  }
+  if(fingerprint(inventory(repo))!==fingerprint(current))throw Error('insumos alterados durante congelamento de oráculos');
+  const {snapshot_matches,...next}=state;
+  next.oracle_files=[...state.oracle_files,...newOracles].sort((a,b)=>a.path.localeCompare(b.path,'en'));
+  next.snapshot=snapshot(repo,state.delegation);next.revision++;
+  next.events.push({revision:next.revision,type:'oracles_frozen',at:new Date().toISOString(),oracle_append_sha256:fingerprint(text),oracle_append_count:newOracles.length});
+  validateAgainstSchema(loadSchema('task-run'),next);verifyOracleAppend(repo,next);persist(paths,next);return next;
+ }finally{if(existsSync(lock))unlinkSync(lock);}
+}
+
 export function recoverTask({ repo, id }) {
   const paths = taskPaths(repo, id);
   const transitionLock = contained(paths.root, `${id}.transition.lock`);
@@ -180,7 +220,7 @@ export function recoverTask({ repo, id }) {
   };
   if (existsSync(transitionLock)) {
     const lock = recoverDeadLock(transitionLock, 'transição');
-    const state = inspectTask({ repo, id });
+    const state = inspectTask({ repo, id, allowPendingOracleAppend:true });
     if (state.engineering?.operation) {
       if (state.engineering.operation.kind === 'review') throw new Error('revisão interrompida: encerramento dos descendentes não comprovado; bloqueio preservado');
       if (state.engineering.operation.pid !== lock.pid || !['validating', 'reviewing'].includes(state.status)) throw new Error('operação interrompida divergente');
@@ -196,7 +236,7 @@ export function recoverTask({ repo, id }) {
       persist(paths, state);
     }
     unlinkSync(transitionLock);
-    return inspectTask({ repo, id });
+    return inspectTask({ repo, id, allowPendingOracleAppend:true });
   }
   if (!existsSync(creationLock)) {
     if(existsSync(paths.state)||!existsSync(paths.dir))return inspectTask({repo,id});

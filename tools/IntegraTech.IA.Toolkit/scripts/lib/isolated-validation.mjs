@@ -395,7 +395,7 @@ export async function cleanupValidationStaging(staging,{remove=rm}={}){
  try{await remove(staging,{recursive:true,force:true,maxRetries:3,retryDelay:100});return true;}
  catch{return false;}
 }
-export async function validateIsolated({repo,files,profile,timeoutMs=120000,oracles,requestedTests=[],requiredUiChecks=[],uiFramework,symlinkProbe=symlinkCapability,dotnetPackageSource}={}) {
+export async function validateIsolated({repo,files,profile,timeoutMs=120000,oracles,requestedTests=[],requiredUiChecks=[],uiFramework,allowSyntheticFixture=false,symlinkProbe=symlinkCapability,dotnetPackageSource}={}) {
  const checks=[]; let staging, executionStarted=false;
  const blocked=(code,diagnostics=[])=>({...result('blocked','unverified',checks,code),execution_started:executionStarted,...(diagnostics.length?{diagnostics}: {}),...(code==='inventory_limit'?{inventory_limits:VALIDATION_INVENTORY_LIMITS}:{})});
  if(!['node-tests-v1','dotnet-offline-v1','dotnet-mstest-offline-v1'].includes(profile)) return blocked('unsupported_profile');
@@ -424,7 +424,7 @@ export async function validateIsolated({repo,files,profile,timeoutMs=120000,orac
   let uiSource;
   if(ui.required){
    if(dotnet||uiFramework!=='react-vite')return blocked('isolated_ui_executor_unavailable');
-   uiSource=await prepareUiSource({repo,deadline});
+   uiSource=await prepareUiSource({repo,deadline,allowSyntheticFixture});
    if(uiSource.status!=='ready')return blocked(uiSource.reason_code);
    if(ui.reason)return blocked(ui.reason);
   }
@@ -456,7 +456,7 @@ export async function validateIsolated({repo,files,profile,timeoutMs=120000,orac
    try {assertNoLinks(dotnetRoot);await safeSdkTree(dotnetRoot,deadline);}catch(error){return blocked(['timeout','dotnet_sdk_entry_limit','dotnet_sdk_link','dotnet_sdk_sensitive_path','dotnet_sdk_nonregular'].includes(error.message)?error.message:'dotnet_sdk_access_denied');}
   }
   checks.push({id:'inventory',code:0});
-  staging=await mkdtemp(join(tmpdir(),'integratech-validation-')); const candidate=join(staging,'candidate'); await mkdir(candidate);
+  staging=await mkdtemp(join(ui.required?uiSource.staging:tmpdir(),'integratech-validation-')); const candidate=join(staging,'candidate'); await mkdir(candidate);
   for(const [path,data] of buffers) {if(Date.now()>=deadline)return blocked('timeout');const dest=join(candidate,path);await mkdir(dirname(dest),{recursive:true});await writeFile(dest,data,{flag:'wx',mode:0o600});}
   const safeEnv=await validationEnvironment({staging,dotnetRoot});
   let localFeed, config, configBytes, feedSha256=createHash('sha256').update('[]').digest('hex');

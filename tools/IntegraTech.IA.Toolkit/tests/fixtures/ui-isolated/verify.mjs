@@ -6,7 +6,7 @@ import {resolve,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {inventory} from '../../../scripts/lib/candidate.mjs';
 import {validateIsolated} from '../../../scripts/lib/isolated-validation.mjs';
-import {recordUiSources} from '../../../scripts/lib/ui-isolated-linux.mjs';
+import {recordUiSources,authorizeUiSource} from '../../../scripts/lib/ui-isolated-linux.mjs';
 const [, ,action,folder]=process.argv;
 assert.ok(['--prepare','--record-source','--verify'].includes(action)&&folder);
 const repo=resolve(folder);
@@ -40,11 +40,14 @@ test('actual axe on the local Chrome rendered page',async({page})=>{
 });`);
  console.log('Synthetic fixture materialized; no model or real data.');
 }else if(action==='--record-source'){
- console.log(JSON.stringify(await recordUiSources(repo)));
+ const measured=await recordUiSources(repo);
+ const root=join(repo,'qa-artifacts/ui-executor');mkdirSync(join(root,'evidence'));
+ writeFileSync(join(root,'evidence/synthetic.json'),JSON.stringify({manifest_sha256:measured.sha256,scope:'synthetic_fixture',source_type:'synthetic_fixture_ci',reference:'Synthetic GitHub CI fixture only; not approval of product source.'}));
+ console.log(JSON.stringify(authorizeUiSource({repo,manifestSha256:measured.sha256,sourceReference:'evidence/synthetic.json',approvedBy:'CI synthetic fixture',scope:'synthetic_fixture'})));
 }else{
  const files=Object.fromEntries(inventory(repo).map(x=>[x.path,x.sha256]));
  const oracles={root:repo,files:Object.fromEntries(tests.map(path=>[path,files[path]]))};
- const result=await validateIsolated({repo,files,profile:'node-tests-v1',oracles,requestedTests:tests,requiredUiChecks:['ui_build','ui_browser','ui_accessibility'],uiFramework:'react-vite',timeoutMs:120000});
+ const result=await validateIsolated({repo,files,profile:'node-tests-v1',oracles,requestedTests:tests,requiredUiChecks:['ui_build','ui_browser','ui_accessibility'],uiFramework:'react-vite',allowSyntheticFixture:true,timeoutMs:120000});
  console.log(JSON.stringify(result,null,2));
  assert.equal(result.status,'passed',result.reason_code);
  assert.equal(result.execution_mode,'isolated');assert.equal(result.isolation,'verified');
@@ -54,4 +57,23 @@ test('actual axe on the local Chrome rendered page',async({page})=>{
  assert.ok(tests.every(path=>result.test_files.some(f=>f.path===path&&f.sha256===files[path]&&Number.isSafeInteger(f.test_count)&&f.test_count>0)));
  assert.equal(result.ui_execution.frozen_test_files.length,2);assert.equal(result.ui_execution.candidate_test_files.length,2);
  assert.deepEqual(Object.fromEntries(inventory(repo).map(x=>[x.path,x.sha256])),files);
+ // Adversarial preflight checks on this synthetic fixture only; do not start
+ // any candidate process with absent oracles or substituted source identity.
+ const options={repo,files,profile:'node-tests-v1',requestedTests:tests,requiredUiChecks:['ui_build','ui_browser','ui_accessibility'],uiFramework:'react-vite',allowSyntheticFixture:true,timeoutMs:120000};
+ const missing=await validateIsolated({...options,oracles:{root:repo,files:{[tests[0]]:files[tests[0]]}}});
+ assert.equal(missing.status,'blocked');assert.equal(missing.reason_code,'ui_frozen_oracles_missing');assert.equal(missing.execution_started,false);
+ const root=join(repo,'qa-artifacts/ui-executor'),manifestPath=join(root,'source-manifest.json'),manifest=readFileSync(manifestPath);
+ try{
+  writeFileSync(manifestPath,manifest.toString()+' ');
+  const altered=await validateIsolated({...options,oracles});
+  assert.equal(altered.status,'blocked');assert.equal(altered.reason_code,'ui_source_approval_required');assert.equal(altered.execution_started,false);
+ }finally{writeFileSync(manifestPath,manifest);}
+ const imagePath=join(root,'docker-image-id'),image=readFileSync(imagePath);
+ try{
+  writeFileSync(imagePath,'sha256:'+'0'.repeat(64)+'\n');
+  const unknown=await validateIsolated({...options,oracles});
+  assert.equal(unknown.status,'blocked');assert.equal(unknown.execution_started,false);
+ }finally{writeFileSync(imagePath,image);}
+ console.log('Synthetic negative preflight cases: frozen oracles, source manifest mutation, unknown Docker image all blocked before execution.');
+
 }

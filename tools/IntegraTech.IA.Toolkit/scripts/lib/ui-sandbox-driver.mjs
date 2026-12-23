@@ -11,11 +11,16 @@ assert.ok(['restore','browser'].includes(mode));
 assert.equal(process.versions.node,'24.24.0');
 assert.equal(process.getuid(),job.uid);assert.notEqual(process.getuid(),0);
 const proc=await readFile('/proc/self/status','utf8');
+const cgroup=async name=>(await readFile('/sys/fs/cgroup/'+name,'utf8')).trim();
+assert.equal(Number(await cgroup('memory.max')),3*1024*1024*1024);
+assert.equal(Number(await cgroup('memory.swap.max')),0);
+assert.ok(Number(await cgroup('pids.max'))>0&&Number(await cgroup('pids.max'))<=256);
+const [quota,period]=(await cgroup('cpu.max')).split(' ').map(Number);assert.ok(quota>0&&period>0&&quota<=2*period);
 assert.match(proc,/^CapEff:\s+0+$/m);assert.match(proc,/^CapBnd:\s+0+$/m);assert.match(proc,/^NoNewPrivs:\s+1$/m);
 for(const path of ['/candidate/frontend/package.json','/job.json','/runner/driver.mjs','/usr/share/probe','/etc/hosts'])
  await assert.rejects(writeFile(path,'invalid'),e=>['EROFS','EACCES','EPERM'].includes(e.code));
 await assert.rejects(access(job.checkout_path));await assert.rejects(access(job.sentinel));await assert.rejects(access('/var/run/docker.sock'));
-assert.deepEqual(Object.keys(process.env).filter(k=>/TOKEN|SECRET|CREDENTIAL|API_KEY|GITHUB_/i.test(k)),[]);
+assert.deepEqual(Object.keys(process.env).filter(k=>!['PATH','NODE_VERSION','YARN_VERSION','HOME','HOSTNAME','PLAYWRIGHT_BROWSERS_PATH','PWD','TERM'].includes(k)),[]);
 const networks=(await readFile('/proc/net/dev','utf8')).split('\n').filter(line=>line.includes(':')).map(line=>line.split(':')[0].trim());
 assert.deepEqual(networks,['lo']);
 await new Promise((resolve,reject)=>{
@@ -47,6 +52,9 @@ if(mode==='restore'){
  let browser;
  try{
   browser=await chromium.launch({headless:true,timeout:10000});
+  const descriptors=JSON.parse(await readFile('/candidate/frontend/node_modules/playwright-core/browsers.json','utf8'));
+  const expected=descriptors.browsers.find(b=>b.name==='chromium-headless-shell');
+  assert.ok(expected?.browserVersion);assert.equal(browser.version(),expected.browserVersion);
   const page=await browser.newPage();
   await page.goto('http://127.0.0.1:'+smoke.address().port,{timeout:10000});
   assert.equal(await page.locator('h1').textContent(),'browser');

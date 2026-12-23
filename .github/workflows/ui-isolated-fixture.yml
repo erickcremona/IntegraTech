@@ -1,9 +1,9 @@
 name: Verify isolated Linux UI validator
 on:
   push:
-    paths: ['.github/workflows/ui-isolated-fixture.yml', 'tools/IntegraTech.IA.Toolkit/scripts/lib/ui-*', 'tools/IntegraTech.IA.Toolkit/scripts/lib/isolated-validation.mjs', 'tools/IntegraTech.IA.Toolkit/tests/fixtures/ui-isolated/**', 'tools/IntegraTech.IA.Toolkit/fabrica/ui/react-vite/**']
+    paths: ['.github/workflows/ui-isolated-fixture.yml', 'tools/IntegraTech.IA.Toolkit/scripts/lib/ui-*', 'tools/IntegraTech.IA.Toolkit/scripts/lib/isolated-validation.mjs', 'tools/IntegraTech.IA.Toolkit/tests/fixtures/ui-isolated/**', 'tools/IntegraTech.IA.Toolkit/fabrica/ui/react-vite/**', 'tools/IntegraTech.IA.Toolkit/fabrica/ui/runtime/**']
   pull_request:
-    paths: ['.github/workflows/ui-isolated-fixture.yml', 'tools/IntegraTech.IA.Toolkit/scripts/lib/ui-*', 'tools/IntegraTech.IA.Toolkit/scripts/lib/isolated-validation.mjs', 'tools/IntegraTech.IA.Toolkit/tests/fixtures/ui-isolated/**', 'tools/IntegraTech.IA.Toolkit/fabrica/ui/react-vite/**']
+    paths: ['.github/workflows/ui-isolated-fixture.yml', 'tools/IntegraTech.IA.Toolkit/scripts/lib/ui-*', 'tools/IntegraTech.IA.Toolkit/scripts/lib/isolated-validation.mjs', 'tools/IntegraTech.IA.Toolkit/tests/fixtures/ui-isolated/**', 'tools/IntegraTech.IA.Toolkit/fabrica/ui/react-vite/**', 'tools/IntegraTech.IA.Toolkit/fabrica/ui/runtime/**']
 permissions:
   contents: read
 concurrency:
@@ -32,6 +32,17 @@ jobs:
             PLAYWRIGHT_BROWSERS_PATH="$root/browsers" node node_modules/playwright/cli.js install chromium --only-shell )
           rm -rf "$fixture/frontend/node_modules" "$root/npm-cache/_logs" "$root/npm-cache/_update-notifier-last-checked" "$root/browsers/.links" "$root/browsers/__dirlock"
           chmod -R a+rX "$root"
+          # Actual temporary filesystem limit probe, not a large host-disk write.
+          quota="$RUNNER_TEMP/ui-quota-probe"
+          mkdir "$quota"
+          sudo mount -t tmpfs -o "size=8m,mode=0700,uid=$(id -u),gid=$(id -g),nodev,nosuid" tmpfs "$quota"
+          trap 'sudo umount "$quota"' EXIT
+          if dd if=/dev/zero of="$quota/fill" bs=1M count=9 status=none; then echo "quota probe unexpectedly permitted overflow"; exit 1; fi
+          test "$(stat -c %s "$quota/fill")" -le 8388608
+          sudo umount "$quota"
+          trap - EXIT
+          mkdir "$root/staging"
+          sudo mount -t tmpfs -o "size=1536m,mode=0700,uid=$(id -u),gid=$(id -g),nodev,nosuid" tmpfs "$root/staging"
       - name: Prepare browser system dependencies in a disposable Docker image
         shell: bash
         run: |
@@ -40,19 +51,13 @@ jobs:
           image="$RUNNER_TEMP/ui-image"
           mkdir -p "$image"
           cp "$fixture/frontend/package.json" "$fixture/frontend/package-lock.json" "$image/"
-          cat > "$image/Dockerfile" <<'DOCKER'
-          ARG BASE
-          FROM ${BASE}
-          ARG BASE_DIGEST
-          LABEL org.integratech.ui.recipe="integratech-ui-node24.24-playwright1.65-official-runtime-v1" org.integratech.ui.base="${BASE_DIGEST}"
-          WORKDIR /deps
-          COPY package.json package-lock.json ./
-          RUN npm ci --ignore-scripts --no-audit --no-fund && node node_modules/playwright/cli.js install-deps chromium && rm -rf /deps /root/.npm
-          DOCKER
+          cp tools/IntegraTech.IA.Toolkit/fabrica/ui/runtime/Dockerfile "$image/Dockerfile"
+          recipe_sha="$(sha256sum "$image/Dockerfile" | cut -d' ' -f1)"
+          lock_sha="$(sha256sum "$image/package-lock.json" | cut -d' ' -f1)"
           docker pull node:24.24.0-bookworm
           base="$(docker image inspect --format '{{index .RepoDigests 0}}' node:24.24.0-bookworm)"
           [[ "$base" =~ @sha256:[a-f0-9]{64}$ ]]
-          docker build --build-arg BASE="$base" --build-arg BASE_DIGEST="${base##*@}" --tag integratech-ui-fixture:"$GITHUB_RUN_ID" "$image"
+          docker build --build-arg BASE="$base" --build-arg BASE_DIGEST="${base##*@}" --build-arg RECIPE_SHA256="$recipe_sha" --build-arg RUNTIME_LOCK_SHA256="$lock_sha" --tag integratech-ui-fixture:"$GITHUB_RUN_ID" "$image"
           docker image inspect --format '{{.Id}}' integratech-ui-fixture:"$GITHUB_RUN_ID" > "$fixture/qa-artifacts/ui-executor/docker-image-id"
       - name: Real validator; Node + isolated build/browser/axe; exact hashes and no skipped tests
         shell: bash
@@ -60,3 +65,9 @@ jobs:
           set -euo pipefail
           node tools/IntegraTech.IA.Toolkit/tests/fixtures/ui-isolated/verify.mjs --record-source "$RUNNER_TEMP/ui-fixture"
           node tools/IntegraTech.IA.Toolkit/tests/fixtures/ui-isolated/verify.mjs --verify "$RUNNER_TEMP/ui-fixture"
+      - name: Release dedicated fixture staging quota
+        if: always()
+        shell: bash
+        run: |
+          stage="$RUNNER_TEMP/ui-fixture/qa-artifacts/ui-executor/staging"
+          if mountpoint -q "$stage"; then sudo umount "$stage"; fi
