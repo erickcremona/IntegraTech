@@ -547,3 +547,23 @@ test('adoção: a suíte de fallback de subprocessos funciona com o nome real do
   assert.equal(result.status,0,result.stdout+'\n'+result.stderr);
   assert.match(result.stdout,/# pass 5/);
 });
+
+test('adoção: recomendações internas usam a skill realmente existente no produto',options,async t=>{
+ const {preparationFor}=await import('./domain-fixture.mjs');
+ const f=await fixture();t.after(()=>rmSync(f.repo,{recursive:true,force:true}));
+ const name='ProjetoCapacidades',preparation=preparationFor(fullContext);
+ const category=preparation.capability_recommendations.categories.find(c=>c.category==='skills');
+ category.outcome='recommend';category.item_ids=['planning-skill'];
+ const originalSkill=JSON.parse(readFileSync(join(f.repo,'project.json'))).slug+'-planejamento';
+ preparation.capability_recommendations.items.push({id:'planning-skill',category:'skills',name:originalSkill,decision:'recommend',scope:'toolkit_builtin',rationale:'Orientar a descoberta do produto',context_refs:['scope'],alternatives:['Condução sequencial'],risks:[],source_ids:[]});
+ assert.equal((await f.adoptProject({repo:f.repo,name,provider:'codex',presentation:'worker',context:fullContext,preparation})).status,'adopted');
+ const adopted=JSON.parse(readFileSync(join(f.repo,'references/domain-preparation.json')));
+ assert.deepEqual(adopted.sources,preparation.sources);
+ assert.equal(preparation.capability_recommendations.items[0].name,originalSkill);
+ const actualName=name.toLowerCase()+'-planejamento';
+ assert.equal(adopted.capability_recommendations.items[0].name,actualName);
+ assert.ok(existsSync(join(f.repo,'tools',name+'.IA.Toolkit','fabrica','skills',actualName,'SKILL.md')));
+ const {inspectCapabilityRecommendations}=await import(pathToFileURL(join(f.repo,'tools',name+'.IA.Toolkit','scripts/lib/capability-recommendations.mjs')));
+ assert.equal(inspectCapabilityRecommendations({repo:f.repo,preparation:adopted}).items[0].name,actualName);
+ assert.match(readFileSync(join(f.repo,'references/capability-recommendations.md'),'utf8'),new RegExp(actualName));
+});

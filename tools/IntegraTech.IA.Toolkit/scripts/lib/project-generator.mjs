@@ -40,6 +40,13 @@ export async function prepareProject({ name, provider = 'both', source = sourceR
   const manifest = JSON.parse(readFileSync(contained(source, `tools/${identity.name}.IA.Toolkit/fabrica/project-template.json`), 'utf8'));
   const slug = name.toLowerCase();
   const render = text => text.replaceAll(identity.name, name).replaceAll(identity.slug, slug);
+  // Internal IDs were checked against the source catalog. They must also
+  // resolve in the adopted catalog after renaming. Preserve the caller's
+  // preparation, all research receipts, external names and business facts.
+  preparation = structuredClone(preparation);
+  for (const item of preparation.capability_recommendations.items) {
+    if (item.scope === 'toolkit_builtin') item.name = render(item.name);
+  }
   const files = new Map();
   const readinessReport = existingReadiness ?? auditToolkit(source, { provider, hostDependencies });
   if (readinessReport.status === 'blocked') throw new Error(`auditoria estrutural bloqueou a criação: ${readinessReport.issues.join('; ')}`);
