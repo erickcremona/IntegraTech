@@ -855,3 +855,42 @@ test('native review write probe success blocks the reserved batch without replay
  assert.equal(readFileSync(probe,'utf8'),'unexpected write');assert.equal(engineeringStatus({repo:f.repo,id}).delivery_valid,false);
  assert.throws(()=>prepareNativeReview({repo:f.repo,id,expectedRevision:blocked.revision,approval}),/estado/i);
 });
+
+test('recuperação de escritor efêmero exige evidência terminal e aceite vinculados, sem reiniciar execução', {skip:process.platform!=='linux'}, async t=>{
+ const {cpSync,realpathSync}=await import('node:fs');
+ const {claimSDDWriter}=await import('../scripts/lib/sdd-workflow.mjs');
+ const f=fixture(t);prepareActionPlan(f);
+ const delegation=sddDelegation({repo:f.repo,id:'register-task'});
+ let state=startTask({repo:f.repo,delegation,phase:'business',provider:'codex'});
+ for(let i=0;i<2;i++)state=advanceTask({repo:f.repo,id:state.id,expectedRevision:state.revision,event:{type:'gate_checked'}});
+ f.save('src/request.mjs','export const value = 2;\n');
+ state=acceptCandidate({repo:f.repo,id:state.id,expectedRevision:state.revision,profile:'node-tests-v1'});
+ state=await validateCandidate({repo:f.repo,id:state.id,expectedRevision:state.revision,validator:async()=>({status:'passed',isolation:'unverified',execution_mode:'host_controlled',checks:['inventory','frozen_oracles','host_controls','node-tests-v1'].map(id=>({id,code:0})),test_files:[{path:'src/request.test.mjs',sha256:fingerprint(readFileSync(f.disk('src/request.test.mjs')))}],environment:{platform:'linux',runtime:'synthetic fixture'}})});
+ assert.equal(state.status,'review_pending');
+ const target=mkdtempSync(join(tmpdir(),'sdd-ephemeral-recovery-'));t.after(()=>rmSync(target,{recursive:true,force:true}));
+ cpSync(f.repo,target,{recursive:true});
+ const id=state.id,base=join(target,'qa-artifacts/loops',id),statePath=join(base,'state.json'),leasePath=join(target,'.integratech/sdd-writer.json');
+ const before=readFileSync(statePath),oldLease=readFileSync(leasePath),owner=JSON.parse(oldLease);
+ const evidence={schema_version:1,kind:'operator_verified_github_hosted_job',run_id:id,job_url:'https://github.com/example/fixture/actions/runs/123/job/456',artifact_url:'https://github.com/example/fixture/actions/runs/123/artifacts/789',source_commit:'a'.repeat(40),artifact_sha256:'b'.repeat(64),encrypted_backup_sha256:'c'.repeat(64),state_sha256:fingerprint(before),candidate_sha256:state.engineering.candidate_sha256,source_manager_sha256:owner.manager_sha256,source_lease_sha256:fingerprint(oldLease),platform:'linux',runner:'ubuntu-24.04',job_status:'completed',job_conclusion:'success',completed_at:'2026-01-01T12:00:00Z',observed_at:'2026-01-01T12:01:00Z',verified_by:'Synthetic fixture operator',source_terminated:true,exclusive_restore:true};
+ const approval={schema_version:1,mode:'ephemeral_writer_recovery_v1',approved_by:'Synthetic owner',source_reference:'Synthetic exact recovery approval',approved_at:'2026-01-01T12:02:00Z',run_id:id,revision:state.revision,state_sha256:fingerprint(before),candidate_sha256:state.engineering.candidate_sha256,target_manager_sha256:fingerprint(realpathSync.native(target)),evidence_sha256:fingerprint(evidence)};
+ const ep=join(tmpdir(),'recovery-evidence-'+fingerprint(target)+'.json'),ap=join(tmpdir(),'recovery-approval-'+fingerprint(target)+'.json');t.after(()=>{rmSync(ep,{force:true});rmSync(ap,{force:true});});
+ const run=async(e=evidence,a=approval)=>{writeFileSync(ep,JSON.stringify(e));writeFileSync(ap,JSON.stringify(a));return main(['loop-recover-ephemeral-writer','--repo',target,'--id',id,'--revision',String(state.revision),'--evidence-file',ep,'--approval-file',ap]);};
+ assert.throws(()=>claimSDDWriter({repo:target,delegation,phase:'business'}),/escritor/i);
+ for(const patch of [{source_terminated:false},{job_status:'in_progress'},{runner:'self-hosted'},{state_sha256:'0'.repeat(64)},{source_lease_sha256:'0'.repeat(64)},{exclusive_restore:false}]){
+  const e={...evidence,...patch};await assert.rejects(run(e,{...approval,evidence_sha256:fingerprint(e)}),/recuperação|evidência|estado|escritor/i);
+  assert.equal(readFileSync(leasePath).equals(oldLease),true);
+ }
+ await assert.rejects(run(evidence,{...approval,target_manager_sha256:'0'.repeat(64)}),/aprovação|destino/i);
+ const lock=join(target,'qa-artifacts/loops',id+'.transition.lock');writeFileSync(lock,'active');
+ await assert.rejects(run(),/EEXIST|lock|bloque/i);rmSync(lock);
+ const receipt=await run();assert.equal(receipt.status,'transferred');assert.equal(receipt.recovery.kind,evidence.kind);
+ assert.equal(readFileSync(statePath).equals(before),true);
+ assert.equal(engineeringStatus({repo:target,id}).status,'review_pending');
+ assert.equal(engineeringStatus({repo:target,id}).delivery_valid,false);
+ assert.equal(engineeringStatus({repo:target,id}).attempts,1);
+ assert.doesNotThrow(()=>claimSDDWriter({repo:target,delegation,phase:'business'}));
+ await assert.rejects(run(),/recuperação|escritor|transferência/i);
+ const lease=JSON.parse(readFileSync(leasePath)),rpath=join(base,lease.transfer_receipt),sourceLeaseArchive=rpath.replace(/\.json$/,'.source-lease.json');
+ assert.equal(readFileSync(sourceLeaseArchive).equals(oldLease),true);
+ writeFileSync(sourceLeaseArchive,'{}');assert.throws(()=>claimSDDWriter({repo:target,delegation,phase:'business'}),/recuperação|evidência|transferência/i);
+});
