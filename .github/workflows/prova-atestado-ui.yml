@@ -1,0 +1,11 @@
+name: Prove signed isolated UI validation (synthetic)
+on:
+  push:
+    branches: ['dot/prova-atestacao-ui']
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+jobs:
+  proof:
+    uses: ./.github/workflows/prova-atestado-ui-reusable.yml

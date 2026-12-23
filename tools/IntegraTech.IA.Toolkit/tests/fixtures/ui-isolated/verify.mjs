@@ -78,5 +78,6 @@ test('actual axe on the local Chrome rendered page',async({page})=>{
   assert.equal(unknown.status,'blocked');assert.equal(unknown.execution_started,false);
  }finally{writeFileSync(imagePath,image);}
  console.log('Synthetic negative preflight cases: frozen oracles, source manifest mutation, unknown Docker image all blocked before execution.');
+ if(process.env.SYNTHETIC_ATTESTATION_RESULT==='1'){writeFileSync(join(root,'fixture-result.json'),JSON.stringify({schema_version:1,scope:'synthetic_fixture',candidate_sha256:uiJournal.candidate_sha256,run_id:uiJournal.run_id,clean_journal:!pendingUiDockerJournal(journalRoot),result},null,2)+'\n',{flag:'wx'});}
 
 }

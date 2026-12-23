@@ -314,7 +314,7 @@
     "tools/IntegraTech.IA.Toolkit/tests/fixtures/dotnet-offline/tests/deep/Atendimento.Tests/Atendimento.Tests.csproj": "039b0f421d907cd0b8b10bb128bf0a13d9cf39ba1085b82601c99e4c7d42fe7b",
     "tools/IntegraTech.IA.Toolkit/tests/fixtures/dotnet-offline/tests/deep/Atendimento.Tests/AtendimentoTests.cs": "de04216e769fe1267d5cab6bab828fe22afd3cb31a549ab6172c6f492ef021c8",
     "tools/IntegraTech.IA.Toolkit/tests/fixtures/dotnet-offline/verify.mjs": "d288dd7f62047d06069fd34efe5ce162730bc57917c377f46a59f68c7ff57c49",
-    "tools/IntegraTech.IA.Toolkit/tests/fixtures/ui-isolated/verify.mjs": "5ee116b48358c968f182212dc8730f551535ef307c8c4a8696edaab458890089",
+    "tools/IntegraTech.IA.Toolkit/tests/fixtures/ui-isolated/verify.mjs": "4da201e23e5b463e382a684d8bf20bf3d0a40351ebaada70b96199ddd36d7130",
     "tools/IntegraTech.IA.Toolkit/tests/generation-fixture.mjs": "a53e7a635f2717f7b94696423f3ad7cd655873a0fd41e204ddbc2b5b170656c5",
     "tools/IntegraTech.IA.Toolkit/tests/generator.test.mjs": "21cf865520a5bf7ad49efab6b6454624cccf85ca3c54ffe5802b90e3cfa54592",
     "tools/IntegraTech.IA.Toolkit/tests/graph-sync.test.mjs": "e6db3d32a9679ce8c0ceca2959a7a4094ec752c07420534e32d9ed45d26e7e6e",
