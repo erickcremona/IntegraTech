@@ -95,9 +95,11 @@ jobs:
           SYNTHETIC_ATTESTATION_RESULT=1 node tools/IntegraTech.IA.Toolkit/tests/fixtures/ui-isolated/verify.mjs --verify "$RUNNER_TEMP/ui-fixture"
       - name: Sign actual synthetic executor result
         id: attest
-        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84b5f73e068dcc2a
+        uses: actions/attest@daf44fb950173508f38bd2406030372c1d1162b1
         with:
           subject-path: ${{ runner.temp }}/ui-fixture/qa-artifacts/ui-executor/fixture-result.json
+          predicate-type: https://github.com/erickcremona/IntegraTech/attestations/isolated-ui-fixture/v1
+          predicate-path: ${{ runner.temp }}/ui-fixture/qa-artifacts/ui-executor/fixture-result.json
       - name: Preserve signed bytes and bundle
         shell: bash
         env:
