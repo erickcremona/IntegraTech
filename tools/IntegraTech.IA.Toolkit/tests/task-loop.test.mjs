@@ -229,3 +229,36 @@ test('freezes only regression tests inside the authorized union of read/write ow
     assert.equal(existsSync(join(repo,'qa-artifacts/loops',result.id,'oracles',outside)),false);
   } finally {rmSync(repo,{recursive:true,force:true});}
 });
+
+test('loop-status diagnoses an unavailable historical run without recreating it',async()=>{
+ const repo=fixture();
+ try{
+  const id='sdd-known-history';
+  const result=await main(['loop-status','--repo',repo,'--id',id]);
+  assert.equal(result.status,'blocked');
+  assert.equal(result.reason_code,'loop_history_unavailable');
+  assert.equal(result.run_id,id);
+  assert.equal(result.attempts,null);
+  assert.equal(result.delivery_valid,false);
+  assert.equal(existsSync(join(repo,'qa-artifacts')),false);
+ }finally{rmSync(repo,{recursive:true,force:true});}
+});
+
+test('loss of an initialized loop record never resets its identity or attempt budget',async()=>{
+ const repo=fixture();
+ try{
+  const delegation=JSON.parse(readFileSync(join(repo,'task.json')));
+  const started=startTask({repo,delegation,phase:'toolkit',provider:'codex'});
+  const root=join(repo,'qa-artifacts','loops');
+  // Simulate backup omission of a single run directory with the history guard intact.
+  rmSync(join(root,started.id),{recursive:true,force:true});
+  await assert.rejects(main(['loop-status','--repo',repo,'--id','../unsafe']));
+  const result=await main(['loop-status','--repo',repo,'--id',started.id,'--full']);
+  assert.equal(result.reason_code,'loop_history_unavailable');
+  assert.equal(result.initialization_recorded,true);
+  assert.equal(result.attempts,null);
+  assert.throws(()=>recoverTask({repo,id:started.id}),/histórico.*indisponível/i);
+  assert.throws(()=>startTask({repo,delegation,phase:'toolkit',provider:'codex'}),/histórico.*indisponível/i);
+  assert.equal(existsSync(join(root,started.id)),false);
+ }finally{rmSync(repo,{recursive:true,force:true});}
+});
