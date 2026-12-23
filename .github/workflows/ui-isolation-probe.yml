@@ -1,0 +1,39 @@
+name: Probe isolated UI backend (synthetic, experimental)
+on:
+  push:
+    branches: [dot/prova-executor-ui-linux]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.24.0'
+      - name: Prepare only published synthetic fixture dependencies and official browser
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/ui-probe"
+          mkdir -p "$stage/fixture" "$stage/browsers"
+          cp -r tools/IntegraTech.IA.Toolkit/fabrica/ui/react-vite/. "$stage/fixture/"
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          ( cd "$stage/fixture"; npm ci --ignore-scripts --no-audit --no-fund
+            PLAYWRIGHT_BROWSERS_PATH="$stage/browsers" node node_modules/playwright/cli.js install --with-deps chromium --only-shell )
+          printf 'synthetic sentinel\n' > "$stage/host-sentinel"
+          chmod -R a+rX "$stage/fixture" "$stage/browsers"
+          ( cd "$stage/fixture"; find . -path './node_modules' -prune -o -type f -print0 | sort -z | xargs -0 sha256sum ) > "$stage/input-sha256"
+      - name: Test actual boundary then build/browser/axe fixture offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/ui-probe"
+          runtime="$(dirname "$(dirname "$(realpath "$(command -v node)")")")"
+          timeout 180 bash scripts/ui-isolation-probe/bwrap-launch.sh "$stage/fixture" "$runtime" "$stage/browsers" "$stage/host-sentinel" "$GITHUB_WORKSPACE/scripts/ui-isolation-probe/bwrap-build-probe.mjs"
+          ( cd "$stage/fixture"; sha256sum --check "$stage/input-sha256" )
