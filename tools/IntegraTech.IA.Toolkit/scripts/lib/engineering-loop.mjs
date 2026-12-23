@@ -1,5 +1,5 @@
 import {sourceRoot,sourceFile,linkedProject,interfaceSourcePath} from './project-locations.mjs';
-import {assertSDDTask,sddRequired,claimSDDWriter} from './sdd-workflow.mjs';
+import {assertSDDTask,sddRequired,claimSDDWriter,transferSDDWriter} from './sdd-workflow.mjs';
 import { inspectDesign } from './interface-design.mjs';
 import { existsSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import { resolve, relative, isAbsolute } from 'node:path';
@@ -347,4 +347,22 @@ export function handoffTask({ repo, id, expectedRevision, provider }) {
     state.provider = provider;
     return save(repo, state, 'provider_changed');
   } finally { release(); }
+}
+
+// Only a quiescent candidate at its currently authorized writer can move.
+// Approval binds the unchanged raw state, candidate and destination identity.
+export function transferCandidateWriter({repo,id,expectedRevision,targetRoot,approval}){
+ const release=acquire(repo,id);
+ try{
+  if(linkedProject(repo)||!existsSync(contained(repo,'.integratech/sdd-writer.json')))throw Error('escritor original indisponível');
+  const state=load(repo,id,expectedRevision);
+  if(state.phase!=='business'||!state.delegation.sdd||!['validation_pending','review_pending','validation_blocked','review_blocked'].includes(state.status)||state.engineering?.operation||!current(repo,state)||!inspectTask({repo,id}).snapshot_matches)throw Error('estado não permite transferência');
+  if(typeof targetRoot!=='string'||!isAbsolute(targetRoot)||resolve(targetRoot)!==targetRoot||/[\x00-\x1f\x7f]/.test(targetRoot))throw Error('destino absoluto canônico obrigatório');
+  const targetManagerSha=fingerprint(process.platform==='win32'?targetRoot.replace(/\\/g,'/').toLowerCase():targetRoot);
+  const stateSha=fingerprint(readFileSync(taskPaths(repo,id).state));
+  const keys=['schema_version','approved_by','source_reference','approved_at','run_id','revision','state_sha256','candidate_sha256','target_manager_sha256'];
+  if(!approval||JSON.stringify(Object.keys(approval).sort())!==JSON.stringify(keys.sort())||approval.schema_version!==1||approval.run_id!==id||approval.revision!==expectedRevision||approval.state_sha256!==stateSha||approval.candidate_sha256!==state.engineering.candidate_sha256||approval.target_manager_sha256!==targetManagerSha||typeof approval.approved_by!=='string'||!approval.approved_by.trim()||approval.approved_by.length>100||typeof approval.source_reference!=='string'||!approval.source_reference.trim()||approval.source_reference.length>1000||!Number.isFinite(Date.parse(approval.approved_at)))throw Error('aprovação de transferência não corresponde ao estado e destino');
+  assertSanitized(JSON.stringify(approval));
+  return transferSDDWriter({repo,id,stateSha,targetManagerSha,approval});
+ }finally{release();}
 }
