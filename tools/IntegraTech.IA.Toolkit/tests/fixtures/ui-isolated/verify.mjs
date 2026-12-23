@@ -1,0 +1,57 @@
+// Public synthetic backend fixture, no product/teacher data or model calls.
+// --prepare materializes fresh source only; --verify invokes the real validator.
+import assert from 'node:assert/strict';
+import {mkdirSync,writeFileSync,readFileSync,cpSync,existsSync} from 'node:fs';
+import {resolve,join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {inventory} from '../../../scripts/lib/candidate.mjs';
+import {validateIsolated} from '../../../scripts/lib/isolated-validation.mjs';
+import {recordUiSources} from '../../../scripts/lib/ui-isolated-linux.mjs';
+const [, ,action,folder]=process.argv;
+assert.ok(['--prepare','--record-source','--verify'].includes(action)&&folder);
+const repo=resolve(folder);
+const tests=['tests/domain.test.mjs','frontend/tests/journey.spec.mjs','frontend/tests/journey.a11y.spec.mjs'];
+if(action==='--prepare'){
+ assert.equal(existsSync(repo),false);
+ mkdirSync(join(repo,'frontend/tests'),{recursive:true});mkdirSync(join(repo,'tests'));
+ const fixture=fileURLToPath(new URL('../../../fabrica/ui/react-vite/',import.meta.url));
+ for(const file of ['package.json','package-lock.json','index.html','tsconfig.json'])cpSync(join(fixture,file),join(repo,'frontend',file));
+ cpSync(join(fixture,'src'),join(repo,'frontend/src'),{recursive:true});
+ writeFileSync(join(repo,tests[0]),"import test from 'node:test';import assert from 'node:assert/strict';test('synthetic domain',()=>assert.equal(2+2,4));");
+ const helper=`import {test,expect} from '@playwright/test';
+import {preview} from 'vite';
+let server;
+test.beforeAll(async()=>{server=await preview({preview:{host:'127.0.0.1',port:0,open:false}});});
+test.afterAll(async()=>{await new Promise((resolve,reject)=>server.httpServer.close(err=>err?reject(err):resolve()));});
+const url=()=> 'http://127.0.0.1:'+server.httpServer.address().port;
+`;
+ writeFileSync(join(repo,tests[1]),helper+`test('real neutral reference interaction',async({page})=>{
+ await page.goto(url());await expect(page.getByRole('heading',{level:1})).toHaveText('Um ponto de partida para a interface.');
+ await page.keyboard.press('Tab');await expect(page.getByRole('link',{name:'Ir para o conteúdo'})).toBeFocused();
+ await page.getByRole('radio',{name:'Erro',exact:true}).check();
+ await page.getByRole('button',{name:'Tentar novamente'}).click();
+ await expect(page.getByRole('heading',{name:'Demonstração concluída',exact:true})).toBeVisible();
+});`);
+ writeFileSync(join(repo,tests[2]),helper+`import AxeBuilder from '@axe-core/playwright';
+test('actual axe on the local Chrome rendered page',async({page})=>{
+ await page.goto(url());const axe=await new AxeBuilder({page}).analyze();
+ expect(axe.violations).toHaveLength(0);expect(axe.passes.length).toBeGreaterThan(0);
+ await test.info().attach('axe-results',{body:JSON.stringify(axe),contentType:'application/json'});
+});`);
+ console.log('Synthetic fixture materialized; no model or real data.');
+}else if(action==='--record-source'){
+ console.log(JSON.stringify(await recordUiSources(repo)));
+}else{
+ const files=Object.fromEntries(inventory(repo).map(x=>[x.path,x.sha256]));
+ const oracles={root:repo,files:Object.fromEntries(tests.map(path=>[path,files[path]]))};
+ const result=await validateIsolated({repo,files,profile:'node-tests-v1',oracles,requestedTests:tests,requiredUiChecks:['ui_build','ui_browser','ui_accessibility'],uiFramework:'react-vite',timeoutMs:120000});
+ console.log(JSON.stringify(result,null,2));
+ assert.equal(result.status,'passed',result.reason_code);
+ assert.equal(result.execution_mode,'isolated');assert.equal(result.isolation,'verified');
+ assert.equal(result.ui_execution.backend,'linux-docker-network-none-v1');assert.equal(result.ui_execution.isolation,'verified');
+ assert.equal(result.ui_execution.image_id,readFileSync(join(repo,'qa-artifacts/ui-executor/docker-image-id'),'utf8').trim());
+ assert.ok(['inventory','frozen_oracles','host_controls','node-tests-v1','ui_build','ui_browser','ui_accessibility'].every(id=>result.checks.some(check=>check.id===id&&check.code===0)));
+ assert.ok(tests.every(path=>result.test_files.some(f=>f.path===path&&f.sha256===files[path]&&Number.isSafeInteger(f.test_count)&&f.test_count>0)));
+ assert.equal(result.ui_execution.frozen_test_files.length,2);assert.equal(result.ui_execution.candidate_test_files.length,2);
+ assert.deepEqual(Object.fromEntries(inventory(repo).map(x=>[x.path,x.sha256])),files);
+}

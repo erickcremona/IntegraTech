@@ -414,3 +414,74 @@ test('validation permits only declared output directories; unexpected staged fil
   if(expected==='blocked'){assert.equal(result.reason_code,'staged_inventory_changed');assert.deepEqual(result.test_files,[]);assert.equal(result.staged_inventory_diagnostic.category,'unexpected_entry');assert.equal(result.staged_inventory_diagnostic.entry_id,digest('new-config.json').slice(0,16));assert.ok(!JSON.stringify(result).includes('new-config.json'));}
  }
 }));
+
+test('does not execute Playwright specs through node:test or attest UI when the isolated backend is unavailable',()=>fixture(async repo=>{
+ const {mkdir}=await import('node:fs/promises');
+ const nodeSource="import test from 'node:test';test('one',()=>{});";
+ const browserSource="import {test} from '@playwright/test';test('browser',async()=>{});";
+ await mkdir(join(repo,'frontend/tests'),{recursive:true});
+ await writeFile(join(repo,'node.test.mjs'),nodeSource);
+ await writeFile(join(repo,'frontend/tests/jornada.spec.mjs'),browserSource);
+ const files={'node.test.mjs':digest(nodeSource),'frontend/tests/jornada.spec.mjs':digest(browserSource)};
+ const cp=await import('node:child_process');const {syncBuiltinESMExports}=await import('node:module');const original=cp.default.spawn;
+ let called=false;cp.default.spawn=()=>{called=true;throw Error('must not start unsupported browser executor');};syncBuiltinESMExports();
+ try {
+  for(const requestedTests of [['node.test.mjs'],Object.keys(files)]){
+   const r=await actualValidateIsolated({repo,profile:'node-tests-v1',files,oracles:{root:repo,files},requestedTests});
+   assert.equal(r.status,'blocked');assert.equal(r.reason_code,'isolated_ui_executor_unavailable');
+   assert.equal(r.execution_started,false);assert.equal(r.checks.some(c=>/^ui_/.test(c.id)&&c.code===0),false);
+   assert.equal(called,false);
+  }
+ }finally{cp.default.spawn=original;syncBuiltinESMExports();}
+}));
+
+test('direct UI gate without a browser spec still requires an isolated build/browser/accessibility backend',()=>fixture(async repo=>{
+ const source="import test from 'node:test';test('persistence',()=>{});";
+ await writeFile(join(repo,'unit.test.mjs'),source);
+ const files={'unit.test.mjs':digest(source)};
+ const r=await actualValidateIsolated({repo,profile:'node-tests-v1',files,oracles:{root:repo,files},requiredUiChecks:['ui_build','ui_browser','ui_accessibility']});
+ assert.equal(r.status,'blocked');assert.equal(r.reason_code,'isolated_ui_executor_unavailable');assert.equal(r.execution_started,false);
+}));
+
+test('UI runner classification separates product Node, Playwright journey and axe test files', async()=>{
+ const {uiTestKind}=await import('../scripts/lib/ui-isolated-linux.mjs');
+ const pw=Buffer.from("import {test} from '@playwright/test';");
+ const axe=Buffer.from("import AxeBuilder from '@axe-core/playwright';");
+ assert.equal(uiTestKind('tests/runtime.test.mjs',Buffer.from("import test from 'node:test';")),'node');
+ assert.equal(uiTestKind('frontend/tests/turma.spec.mjs',pw),'browser');
+ assert.equal(uiTestKind('frontend/tests/turma.a11y.spec.mjs',axe),'accessibility');
+ assert.equal(uiTestKind('frontend/tests/unsupported.spec.ts',pw),'unsupported_browser');
+ assert.equal(uiTestKind('other/playwright.test.mjs',pw),'unsupported_browser');
+});
+test('Playwright evidence requires actual, nonzero, unskipped per-file results and successful axe reports',async()=>{
+ const {parseUiReport}=await import('../scripts/lib/ui-isolated-linux.mjs');
+ const axe={testEngine:{name:'axe-core',version:'4.14.0'},url:'http://127.0.0.1:1234/',violations:[],passes:[{id:'document-title',nodes:[{}]}]};
+ const make=(status='passed',attachment=axe)=>({stats:{expected:1,unexpected:0,flaky:0,skipped:0},errors:[],suites:[{file:'turma.a11y.spec.mjs',specs:[{file:'turma.a11y.spec.mjs',tests:[{status:'expected',results:[{status,attachments:[{name:'axe-results',contentType:'application/json',body:Buffer.from(JSON.stringify(attachment)).toString('base64')}]}]}]}]}]});
+ assert.equal(parseUiReport(make(),'turma.a11y.spec.mjs',true),1);
+ assert.equal(parseUiReport(make('skipped'),'turma.a11y.spec.mjs',true),0);
+ assert.equal(parseUiReport(make('passed',{...axe,violations:[{id:'color-contrast'}]}),'turma.a11y.spec.mjs',true),0);
+ assert.equal(parseUiReport(make('passed',{...axe,passes:[]}),'turma.a11y.spec.mjs',true),0);
+ assert.equal(parseUiReport(make('passed',{...axe,url:'https://external.invalid/'}),'turma.a11y.spec.mjs',true),0);
+ assert.equal(parseUiReport(make(),'other.a11y.spec.mjs',true),0);
+ assert.equal(parseUiReport({...make(),stats:{expected:0,unexpected:0,flaky:0,skipped:0}},'turma.a11y.spec.mjs',true),0);
+});
+
+test('isolated UI package contract pins reviewed public runner packages and rejects foreign sources or script changes', async()=>{
+ const {verifyUiPackage}=await import('../scripts/lib/ui-isolated-linux.mjs');
+ const pkg=JSON.parse(await (await import('node:fs/promises')).readFile(new URL('../fabrica/ui/react-vite/package.json',import.meta.url),'utf8'));
+ const lock=JSON.parse(await (await import('node:fs/promises')).readFile(new URL('../fabrica/ui/react-vite/package-lock.json',import.meta.url),'utf8'));
+ assert.equal(verifyUiPackage(pkg,lock),true);
+ const changed=structuredClone(lock);changed.packages['node_modules/@playwright/test'].resolved='https://example.invalid/runner.tgz';assert.equal(verifyUiPackage(pkg,changed),false);
+ const privateSource=structuredClone(lock);privateSource.packages['node_modules/react'].resolved='https://user:secret@registry.npmjs.org/react/-/react-19.3.1.tgz';assert.equal(verifyUiPackage(pkg,privateSource),false);
+ assert.equal(verifyUiPackage({...pkg,scripts:{build:'sh custom.sh'}},lock),false);
+ const missingIntegrity=structuredClone(lock);delete missingIntegrity.packages['node_modules/react-dom'].integrity;assert.equal(verifyUiPackage(pkg,missingIntegrity),false);
+});
+
+test('isolated Node TAP requires real positive leaf counts and rejects skips and empty file fallback',async()=>{
+ const {parseUiNodeTap}=await import('../scripts/lib/ui-isolated-linux.mjs');
+ const tap='# Subtest: saves draft\nok 1 - saves draft\n1..1\n# tests 1\n# suites 0\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 10\n';
+ assert.equal(parseUiNodeTap(tap,'tests/a.test.mjs'),1);
+ assert.equal(parseUiNodeTap(tap.replace('saves draft','/candidate/tests/a.test.mjs'),'tests/a.test.mjs'),0);
+ assert.equal(parseUiNodeTap(tap.replace('# skipped 0','# skipped 1'),'tests/a.test.mjs'),0);
+ assert.equal(parseUiNodeTap('# pass 1\n','tests/a.test.mjs'),0);
+});

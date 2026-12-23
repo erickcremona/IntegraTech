@@ -1,0 +1,55 @@
+// Trusted probe and package preparation only. Candidate source is NOT mounted
+// when this program runs. Candidate tsc/Vite/Node/Playwright are separate
+// containers whose output and exit status the outer controller observes.
+import assert from 'node:assert/strict';
+import {readFile,writeFile,access,mkdir,cp,unlink} from 'node:fs/promises';
+import {createServer,connect} from 'node:net';
+import {spawnSync} from 'node:child_process';
+import {pathToFileURL} from 'node:url';
+const mode=process.argv[2],job=JSON.parse(await readFile('/job.json','utf8'));
+assert.ok(['restore','browser'].includes(mode));
+assert.equal(process.versions.node,'24.24.0');
+assert.equal(process.getuid(),job.uid);assert.notEqual(process.getuid(),0);
+const proc=await readFile('/proc/self/status','utf8');
+assert.match(proc,/^CapEff:\s+0+$/m);assert.match(proc,/^CapBnd:\s+0+$/m);assert.match(proc,/^NoNewPrivs:\s+1$/m);
+for(const path of ['/candidate/frontend/package.json','/job.json','/runner/driver.mjs','/usr/share/probe','/etc/hosts'])
+ await assert.rejects(writeFile(path,'invalid'),e=>['EROFS','EACCES','EPERM'].includes(e.code));
+await assert.rejects(access(job.checkout_path));await assert.rejects(access(job.sentinel));await assert.rejects(access('/var/run/docker.sock'));
+assert.deepEqual(Object.keys(process.env).filter(k=>/TOKEN|SECRET|CREDENTIAL|API_KEY|GITHUB_/i.test(k)),[]);
+const networks=(await readFile('/proc/net/dev','utf8')).split('\n').filter(line=>line.includes(':')).map(line=>line.split(':')[0].trim());
+assert.deepEqual(networks,['lo']);
+await new Promise((resolve,reject)=>{
+ const conn=connect({host:'192.0.2.1',port:443});
+ const timer=setTimeout(()=>{conn.destroy();reject(Error('network probe inconclusive'));},3000);
+ conn.on('connect',()=>{clearTimeout(timer);conn.destroy();reject(Error('external network'));});
+ conn.on('error',error=>{clearTimeout(timer);if(['ENETUNREACH','EHOSTUNREACH','EACCES','EPERM'].includes(error.code))resolve();else reject(error);});
+});
+const server=createServer(s=>s.end('ok'));
+await new Promise((resolve,reject)=>server.listen(0,'127.0.0.1',resolve).once('error',reject));
+try{
+ await new Promise((resolve,reject)=>{let data='';const conn=connect({host:'127.0.0.1',port:server.address().port});conn.on('data',s=>data+=s);conn.on('end',()=>{assert.equal(data,'ok');resolve();});conn.on('error',reject);});
+}finally{await new Promise(resolve=>server.close(resolve));}
+await mkdir('/tmp/home',{recursive:true});
+if(mode==='restore'){
+ await assert.rejects(writeFile('/npm-source/probe','invalid'),e=>['EROFS','EACCES','EPERM'].includes(e.code));
+ await writeFile('/candidate/frontend/node_modules/.probe','temp');await unlink('/candidate/frontend/node_modules/.probe');
+ await writeFile('/tmp/npm-user.conf','');await writeFile('/tmp/npm-global.conf','');
+ await cp('/npm-source','/tmp/npm-cache',{recursive:true,dereference:false});
+ const result=spawnSync(process.execPath,['/usr/local/lib/node_modules/npm/bin/npm-cli.js','ci','--offline','--ignore-scripts','--no-audit','--no-fund','--registry','https://registry.npmjs.org'],{cwd:'/candidate/frontend',encoding:'utf8',timeout:120000,maxBuffer:2*1024*1024,killSignal:'SIGKILL',env:{...process.env,NPM_CONFIG_USERCONFIG:'/tmp/npm-user.conf',NPM_CONFIG_GLOBALCONFIG:'/tmp/npm-global.conf',NPM_CONFIG_CACHE:'/tmp/npm-cache',NPM_CONFIG_OFFLINE:'true',CI:'1'}});
+ if(result.error||result.status!==0||result.signal)process.exitCode=2;
+ else console.log('restore_passed');
+}else{
+ await assert.rejects(writeFile('/browsers/probe','invalid'),e=>['EROFS','EACCES','EPERM'].includes(e.code));
+ await assert.rejects(writeFile('/candidate/frontend/node_modules/playwright-core/package.json','invalid'),e=>['EROFS','EACCES','EPERM'].includes(e.code));
+ const {chromium}=await import(pathToFileURL('/candidate/frontend/node_modules/playwright-core/index.mjs'));
+ const smoke=createServer(s=>s.end('HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 16\r\nConnection: close\r\n\r\n<h1>browser</h1>'));
+ await new Promise((resolve,reject)=>smoke.listen(0,'127.0.0.1',resolve).once('error',reject));
+ let browser;
+ try{
+  browser=await chromium.launch({headless:true,timeout:10000});
+  const page=await browser.newPage();
+  await page.goto('http://127.0.0.1:'+smoke.address().port,{timeout:10000});
+  assert.equal(await page.locator('h1').textContent(),'browser');
+ }finally{await browser?.close();await new Promise(resolve=>smoke.close(resolve));}
+ console.log('browser_probe_passed');
+}

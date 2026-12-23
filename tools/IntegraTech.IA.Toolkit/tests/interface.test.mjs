@@ -190,11 +190,22 @@ test('UX medium findings remain delivery-visible as approved with remarks after 
  const repo=await fixture();
  try{
   approveBusiness(repo);generateInterface({repo});
-  const delegation={schema_version:1,task_id:'ux-remarks',objective:'Ajustar confirmação de salvamento',business_context:'Contexto registrado',technical_context:'React',scope:['frontend'],out_of_scope:[],assigned_agent:'ui-engineer',supporting_agents:[],required_inputs:[],expected_deliverables:['Confirmação'],constraints:[],file_ownership:{read:['frontend'],write:['frontend']},risks:[],acceptance_criteria:['O resultado do salvamento fica claro'],validation_commands:[],evidence_required:[],deadline_or_priority:'normal',human_gate:'none',experience_impact:{classification:'direct',rationale:'A alteração muda feedback visível após salvar.',affected_journeys:['Salvar cadastro']}};
+  // Synthetic loop test: distinct explicit browser/accessibility files and
+  // hashes model observed backend receipts, not a live browser run.
+  rmSync(join(repo,'frontend/tests/browser.test.mjs'));
+  const uiPaths=['frontend/tests/journey.spec.mjs','frontend/tests/journey.a11y.spec.mjs'];
+  for(const path of uiPaths)writeFileSync(join(repo,path),'// synthetic browser test fixture');
+  const delegation={schema_version:1,task_id:'ux-remarks',objective:'Ajustar confirmação de salvamento',business_context:'Contexto registrado',technical_context:'React',scope:['frontend'],out_of_scope:[],assigned_agent:'ui-engineer',supporting_agents:[],required_inputs:[],expected_deliverables:['Confirmação'],constraints:[],file_ownership:{read:['frontend'],write:['frontend']},risks:[],acceptance_criteria:['O resultado do salvamento fica claro'],validation_commands:[],evidence_required:uiPaths,deadline_or_priority:'normal',human_gate:'none',experience_impact:{classification:'direct',rationale:'A alteração muda feedback visível após salvar.',affected_journeys:['Salvar cadastro']}};
   startTask({repo,delegation,phase:'business',provider:'codex'});advanceTask({repo,id:'ux-remarks',expectedRevision:1,event:{type:'gate_checked'}});advanceTask({repo,id:'ux-remarks',expectedRevision:2,event:{type:'gate_checked'}});
   writeFileSync(join(repo,'frontend/src/App.tsx'),readFileSync(join(repo,'frontend/src/App.tsx'),'utf8')+'\n// visible feedback adjustment\n');
   let state=acceptCandidate({repo,id:'ux-remarks',expectedRevision:3,profile:'node-tests-v1'});
-  state=await validateCandidate({repo,id:'ux-remarks',expectedRevision:state.revision,validator:async()=>({status:'passed',isolation:'unverified',execution_mode:'host_controlled',checks:['inventory','frozen_oracles','host_controls','node-tests-v1','ui_build','ui_browser','ui_accessibility'].map(id=>({id,code:0})),environment:{platform:'synthetic',runtime:'test'}})});
+  const baseObserved={status:'passed',isolation:'unverified',execution_mode:'host_controlled',checks:['inventory','frozen_oracles','host_controls','node-tests-v1','ui_build','ui_browser','ui_accessibility'].map(id=>({id,code:0})),environment:{platform:'synthetic',runtime:'test'}};
+  state=await validateCandidate({repo,id:'ux-remarks',expectedRevision:state.revision,validator:async()=>({...baseObserved,execution_started:false})});
+  assert.equal(state.status,'validation_blocked');assert.equal(state.engineering.validation.reason_code,'ui_evidence_invalid');
+  const rows=uiPaths.map(path=>({path,sha256:fingerprint(readFileSync(join(repo,path))),kind:path.includes('.a11y.')?'accessibility':'browser',test_count:1}));
+  const pairs=files=>fingerprint(files.map(f=>[f.path,f.sha256]).sort(([a],[b])=>a.localeCompare(b,'en')));
+  const ui_execution={backend:'linux-docker-network-none-v1',image_id:'sha256:'+'b'.repeat(64),isolation:'verified',cache_sha256:'c'.repeat(64),browser_sha256:'d'.repeat(64),source_manifest_sha256:'a'.repeat(64),frozen_dependencies_sha256:'e'.repeat(64),candidate_dependencies_sha256:'f'.repeat(64),frozen_dist_sha256:'1'.repeat(64),candidate_dist_sha256:'2'.repeat(64),inputs_sha256:pairs(state.engineering.files.filter(f=>f.path.startsWith('frontend/'))),oracles_sha256:pairs(state.oracle_files),frozen_test_files:rows,candidate_test_files:rows};
+  state=await validateCandidate({repo,id:'ux-remarks',expectedRevision:state.revision,validator:async()=>({...baseObserved,execution_mode:'isolated',isolation:'verified',ui_execution,test_files:rows.map(({path,sha256,test_count})=>({path,sha256,test_count}))})});
   assert.equal(state.status,'review_pending');
   const dispatcher=async({repo,task,files,candidate})=>{
    const type=task.assigned_agent==='ux-accessibility-reviewer'?'ux_accessibility':task.assigned_agent==='code-reviewer'?'code':'security';

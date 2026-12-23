@@ -42,6 +42,10 @@ function nextAction(state) {
       if(reason.startsWith('dotnet_sdk_'))return 'Confira a instalação, versão e inventário seguro do SDK .NET no executor; não altere o produto. Repita a validação somente após uma mudança comprovada.';
       if(reason.startsWith('dotnet_feed_')||reason==='dotnet_restore_package_unavailable')return 'Confira a fonte local de pacotes e o hash aprovado no plano. Não use rede ou cache global automaticamente, nem repita sem reconciliar a causa.';
       if(reason==='no_tests'||reason==='requested_tests_invalid'||reason==='requested_tests_not_observed')return 'Confira o perfil e os projetos de teste declarados no plano, incluindo os oráculos congelados. Não marque testes ausentes como aprovados.';
+      if(reason==='isolated_ui_executor_unavailable'||reason==='ui_browser_unavailable'||reason==='ui_backend_probe')return 'O planejado exige compilação, navegador e acessibilidade em executor isolado. Confira o backend Linux e o Chromium preparado; validação local é apenas diagnóstico. Não remova testes para aprovar.';
+      if(reason==='ui_dependency_source_invalid'||reason==='ui_dependency_restore'||reason==='ui_dependency_source_changed')return 'Prepare novamente apenas dependências públicas do lockfile e navegador oficial em fonte local isolada, sem cache global. Confira os hashes e não altere o produto por falha do ambiente.';
+      if(reason==='ui_tests_not_declared'||reason==='unsupported_ui_test_runner'||reason==='ui_evidence_invalid')return 'Confira testes Playwright e de acessibilidade separados, explicitamente vinculados ao plano, e seus resultados reais. Replaneje se faltar teste ou executor compatível.';
+      if(reason==='oracle_outside_ownership')return 'A execução antiga capturou oráculos fora do escopo autorizado. Preserve a evidência histórica e reconcilie formalmente o escopo em vez de executar ou descartar arquivos alheios.';
       if(reason==='inventory_limit')return 'O limite do inventário de validação foi atingido. Confira os limites informados e o escopo; preserve os arquivos e não ignore evidências para forçar aprovação.';
       if(reason==='staged_inventory_changed')return 'Uma entrada temporária foi alterada durante a execução. Revise os testes e o candidato; preserve a tentativa observada e não repita automaticamente.';
       if(reason==='node_runtime_incompatible'||reason==='node_test_isolation_unavailable')return 'Confira a versão de Node e o recurso de execução exigido no executor antes de repetir a validação; não altere o produto por causa do ambiente.';
@@ -107,6 +111,7 @@ export function taskRunSummary({ repo, state }) {
       diagnostics: validation.diagnostics ?? [],
       restore_dependencies: validation.restore_dependencies ?? [],
       ...(validation.inventory_limits?{inventory_limits:validation.inventory_limits}:{}),
+      ...(validation.ui_execution?{ui_execution:{backend:validation.ui_execution.backend,isolation:validation.ui_execution.isolation,image_id:validation.ui_execution.image_id,source_manifest_sha256:validation.ui_execution.source_manifest_sha256,frozen_test_files:validation.ui_execution.frozen_test_files.length,candidate_test_files:validation.ui_execution.candidate_test_files.length}}:{}),
       checks: {
         passed: checks.filter(item => item.code === 0).length,
         failed: checks.filter(item => item.code !== 0 && item.code !== null).length,
