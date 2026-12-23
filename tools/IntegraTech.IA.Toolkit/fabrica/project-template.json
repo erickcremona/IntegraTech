@@ -188,6 +188,7 @@
     "tools/IntegraTech.IA.Toolkit/scripts/lib/interface-profile.mjs",
     "tools/IntegraTech.IA.Toolkit/scripts/lib/interface-selection.mjs",
     "tools/IntegraTech.IA.Toolkit/scripts/lib/isolated-validation.mjs",
+    "tools/IntegraTech.IA.Toolkit/scripts/lib/native-review.mjs",
     "tools/IntegraTech.IA.Toolkit/scripts/lib/oracle-append.mjs",
     "tools/IntegraTech.IA.Toolkit/scripts/lib/paths.mjs",
     "tools/IntegraTech.IA.Toolkit/scripts/lib/policy.mjs",
