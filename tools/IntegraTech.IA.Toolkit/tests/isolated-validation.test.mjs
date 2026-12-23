@@ -414,3 +414,31 @@ test('validation permits only declared output directories; unexpected staged fil
   if(expected==='blocked'){assert.equal(result.reason_code,'staged_inventory_changed');assert.deepEqual(result.test_files,[]);assert.equal(result.staged_inventory_diagnostic.category,'unexpected_entry');assert.equal(result.staged_inventory_diagnostic.entry_id,digest('new-config.json').slice(0,16));assert.ok(!JSON.stringify(result).includes('new-config.json'));}
  }
 }));
+
+test('does not execute Playwright specs through node:test or attest UI when the isolated backend is unavailable',()=>fixture(async repo=>{
+ const {mkdir}=await import('node:fs/promises');
+ const nodeSource="import test from 'node:test';test('one',()=>{});";
+ const browserSource="import {test} from '@playwright/test';test('browser',async()=>{});";
+ await mkdir(join(repo,'frontend/tests'),{recursive:true});
+ await writeFile(join(repo,'node.test.mjs'),nodeSource);
+ await writeFile(join(repo,'frontend/tests/jornada.spec.mjs'),browserSource);
+ const files={'node.test.mjs':digest(nodeSource),'frontend/tests/jornada.spec.mjs':digest(browserSource)};
+ const cp=await import('node:child_process');const {syncBuiltinESMExports}=await import('node:module');const original=cp.default.spawn;
+ let called=false;cp.default.spawn=()=>{called=true;throw Error('must not start unsupported browser executor');};syncBuiltinESMExports();
+ try {
+  for(const requestedTests of [['node.test.mjs'],Object.keys(files)]){
+   const r=await actualValidateIsolated({repo,profile:'node-tests-v1',files,oracles:{root:repo,files},requestedTests});
+   assert.equal(r.status,'blocked');assert.equal(r.reason_code,'isolated_ui_executor_unavailable');
+   assert.equal(r.execution_started,false);assert.equal(r.checks.some(c=>/^ui_/.test(c.id)&&c.code===0),false);
+   assert.equal(called,false);
+  }
+ }finally{cp.default.spawn=original;syncBuiltinESMExports();}
+}));
+
+test('direct UI gate without a browser spec still requires an isolated build/browser/accessibility backend',()=>fixture(async repo=>{
+ const source="import test from 'node:test';test('persistence',()=>{});";
+ await writeFile(join(repo,'unit.test.mjs'),source);
+ const files={'unit.test.mjs':digest(source)};
+ const r=await actualValidateIsolated({repo,profile:'node-tests-v1',files,oracles:{root:repo,files},requiredUiChecks:['ui_build','ui_browser','ui_accessibility']});
+ assert.equal(r.status,'blocked');assert.equal(r.reason_code,'isolated_ui_executor_unavailable');assert.equal(r.execution_started,false);
+}));

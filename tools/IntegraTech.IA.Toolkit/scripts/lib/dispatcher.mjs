@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { catalog, precheck, factoryRoot } from './governance.mjs';
 import { validateContract } from './contracts.mjs';
 import { buildInvocation, checkProvider, runProcess } from './providers.mjs';
-import { readReviewFile, assertNoLinks, assertSanitized, contained } from './paths.mjs';
+import { readReviewFile, assertNoLinks, assertSanitized, contained, reviewVisualDiagnostic } from './paths.mjs';
 import { checkPolicy, policyConfig } from './policy.mjs';
 import { scanText } from './secret-patterns.mjs';
 import { beginRun, eventRun, finishRun } from './runs.mjs';
@@ -45,6 +45,9 @@ export async function dispatch({ repo, provider, task, phase, files, timeoutMs =
     if (timeoutMs > policy.limits.max_review_time_ms) return blocked('Tempo solicitado excede a política.');
     const hash = text => createHash('sha256').update(text).digest('hex');
     if (candidate && (!/^[a-f0-9]{64}$/.test(candidate.sha256) || !Array.isArray(candidate.removed))) return blocked('Candidato inválido.');
+    assertSanitized(JSON.stringify(task));
+    const visual=reviewVisualDiagnostic(sourceRoot(repo),files,candidate,provider);
+    if(visual)return visual;
     const readPackage = () => files.map(name => {
       if (candidate?.removed.includes(name)) {
         if (existsSync(sourceFile(repo, name))) throw new Error('exclusão divergente');
@@ -58,7 +61,6 @@ export async function dispatch({ repo, provider, task, phase, files, timeoutMs =
     const bundle = JSON.stringify(contents);
     const packageHash = hash(bundle);
     if (Buffer.byteLength(bundle) > 1024 * 1024) return blocked('Pacote acima de 1 MiB.');
-    assertSanitized(JSON.stringify(task));
     assertSanitized(bundle);
     // Explicit review package only; no provider is asked to discover private files.
     const governance = readCanonical(new URL('governance.md', factoryRoot), 'utf8');

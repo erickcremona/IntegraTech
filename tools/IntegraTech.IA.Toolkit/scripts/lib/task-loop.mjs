@@ -8,7 +8,7 @@ import { validateContract, validateAgainstSchema, loadSchema } from './contracts
 import { precheck, sha256 } from './governance.mjs';
 import { checkPolicy } from './policy.mjs';
 import { contained, assertNoLinks } from './paths.mjs';
-import { inventory, fingerprint, generatedOutput } from './candidate.mjs';
+import { inventory, fingerprint, generatedOutput, owns } from './candidate.mjs';
 import { atomicFileWrite } from './adoption-recovery.mjs';
 
 const safeId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value);
@@ -84,7 +84,10 @@ export function startTask({ repo, delegation, phase, provider }) {
     }
     claimSDDWriter({repo,delegation,phase});
     const baselineFiles = inventory(repo);
-    const oracleFiles = baselineFiles.map(item=>({...item})).filter(item => /(^|\/)tests?\//i.test(item.path) || /\.(?:test|spec)\.(?:mjs|cjs|js)$/.test(item.path));
+    // Preserve the entire baseline for change detection, but never read/copy test
+    // sources from outside the task's authorized read/write boundary.
+    const roots=[...delegation.file_ownership.read,...delegation.file_ownership.write];
+    const oracleFiles = baselineFiles.map(item=>({...item})).filter(item => owns(roots,item.path) && (/(^|\/)tests?\//i.test(item.path) || /\.(?:test|spec)\.(?:mjs|cjs|js)$/.test(item.path)));
     taskArchitectureTransition(repo,delegation,baselineFiles);
     mkdirSync(paths.dir);
     for (const file of oracleFiles) {

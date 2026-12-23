@@ -394,7 +394,7 @@ export async function cleanupValidationStaging(staging,{remove=rm}={}){
  try{await remove(staging,{recursive:true,force:true,maxRetries:3,retryDelay:100});return true;}
  catch{return false;}
 }
-export async function validateIsolated({repo,files,profile,timeoutMs=120000,oracles,requestedTests=[],symlinkProbe=symlinkCapability,dotnetPackageSource}={}) {
+export async function validateIsolated({repo,files,profile,timeoutMs=120000,oracles,requestedTests=[],requiredUiChecks=[],symlinkProbe=symlinkCapability,dotnetPackageSource}={}) {
  const checks=[]; let staging, executionStarted=false;
  const blocked=(code,diagnostics=[])=>({...result('blocked','unverified',checks,code),execution_started:executionStarted,...(diagnostics.length?{diagnostics}: {}),...(code==='inventory_limit'?{inventory_limits:VALIDATION_INVENTORY_LIMITS}:{})});
  if(!['node-tests-v1','dotnet-offline-v1','dotnet-mstest-offline-v1'].includes(profile)) return blocked('unsupported_profile');
@@ -419,6 +419,13 @@ export async function validateIsolated({repo,files,profile,timeoutMs=120000,orac
   const frozen=await inventoryBytes(await realpath(oracles.root),frozenEntries,deadline);
   const originals=new Map(buffers);
   if(dotnet&&(!supportedSdkDeclarations(buffers)||!supportedSdkDeclarations(frozen)))return blocked('dotnet_sdk_declaration_unsupported');
+  // A browser test cannot be attested by the node:test host-controlled
+  // profile. No isolated UI backend is supported in this release.
+  const browserTest=([path,data])=>nodeTest(path)&&(
+   /(?:^|\/)frontend\/tests?\/(?:.*\/)?(?:browser\.test|[^/]+\.spec)\.(?:mjs|cjs|js)$/i.test(path)
+   || /['"](?:@playwright\/test|playwright(?:-core)?|@axe-core\/playwright)(?:\/[^'"]*)?['"]/.test(data.toString('utf8'))
+  );
+  if(requiredUiChecks.length||[...buffers,...frozen].some(browserTest))return blocked('isolated_ui_executor_unavailable');
   const frozenMap=new Map(frozen);
   const dotnetProjects=mstest?frozenEntries.map(([p])=>p).filter(p=>mstestProject(p,frozenMap.get(p))).sort():frozenEntries.map(([p])=>p).filter(architecture).sort();
   if(dotnet&&!dotnetProjects.length)return blocked('no_tests');
