@@ -59,6 +59,38 @@ jobs:
           [[ "$base" =~ @sha256:[a-f0-9]{64}$ ]]
           docker build --build-arg BASE="$base" --build-arg BASE_DIGEST="${base##*@}" --build-arg RECIPE_SHA256="$recipe_sha" --build-arg RUNTIME_LOCK_SHA256="$lock_sha" --tag integratech-ui-fixture:"$GITHUB_RUN_ID" "$image"
           docker image inspect --format '{{.Id}}' integratech-ui-fixture:"$GITHUB_RUN_ID" > "$fixture/qa-artifacts/ui-executor/docker-image-id"
+      - name: Diagnose container startup with the exact restore mount layout (synthetic only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture="$RUNNER_TEMP/ui-fixture"
+          root="$fixture/qa-artifacts/ui-executor"
+          stage="$root/staging/startup-reproduction"
+          mkdir -p "$stage/metadata/node_modules" "$stage/dependencies"
+          cp "$fixture/frontend/package.json" "$fixture/frontend/package-lock.json" "$stage/metadata/"
+          chmod a-w "$stage/metadata/"*.json
+          printf '%s\n' '{}' > "$stage/probe.json"
+          printf '%s\n' "console.log('synthetic startup reached')" > "$stage/driver.mjs"
+          chmod a-w "$stage/probe.json" "$stage/driver.mjs"
+          image="$(cat "$root/docker-image-id")"
+          name="integratech-ui-startup-diagnostic-$GITHUB_RUN_ID"
+          cd "$stage"
+          d() { env -i PATH=/usr/bin:/bin DOCKER_CONFIG=/nonexistent-integratech-local-docker-config /usr/bin/docker --host unix:///var/run/docker.sock "$@"; }
+          id="$(d create --pull never --name "$name" --network none --ipc private --read-only --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges --cgroupns private --pids-limit 256 --memory 3g --memory-swap 3g --cpus 2 --shm-size 256m --log-driver local --log-opt max-size=4m --log-opt max-file=1 --tmpfs /tmp:rw,nosuid,nodev,size=768m,mode=1777 --env HOME=/tmp/home --env PLAYWRIGHT_BROWSERS_PATH=/browsers --workdir /candidate/frontend --mount "type=bind,source=$stage/metadata,target=/candidate/frontend,readonly" --mount "type=bind,source=$stage/dependencies,target=/candidate/frontend/node_modules" --mount "type=bind,source=$root/npm-cache,target=/npm-source,readonly" --mount "type=bind,source=$stage/probe.json,target=/job.json,readonly" --mount "type=bind,source=$stage/driver.mjs,target=/runner/driver.mjs,readonly" --entrypoint /usr/local/bin/node "$image" /runner/driver.mjs restore)"
+          trap 'd rm -f "$id" >/dev/null' EXIT
+          set +e
+          d start -a "$id" >"$stage/startup.log" 2>&1
+          result=$?
+          set -e
+          # Only this public, synthetic fixed-input probe has raw diagnostics.
+          # The product validator must continue to return sanitized codes.
+          head -c 4096 "$stage/startup.log"
+          d container inspect "$id" --format 'Exit={{.State.ExitCode}} Error={{.State.Error}}'
+          test "$result" -eq 0
+          grep -Fx 'synthetic startup reached' "$stage/startup.log"
+          d rm -f "$id" >/dev/null
+          trap - EXIT
+          test -z "$(d ps -aq --filter "id=$id")"
       - name: Real validator; Node + isolated build/browser/axe; exact hashes and no skipped tests
         shell: bash
         run: |

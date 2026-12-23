@@ -93,7 +93,7 @@
     ".editorconfig": "61078c11afe148dd34389865c6b5ac56a1e5a279bf6f2eebb8e39a47f845bedd",
     ".gitattributes": "9c4f3810f10c05f79e56b1e61b1c69c6c73bed2ab7ff2e6e765d82b4137283ca",
     ".github/workflows/dotnet-offline-fixture.yml": "75151c33f647ddf809f7bc270e6717ecbea77994fcf8221039b733119561f016",
-    ".github/workflows/ui-isolated-fixture.yml": "63446156ead01dddc4091fe654b944b69aafb07e4fc9e35982099a07e6b21a0d",
+    ".github/workflows/ui-isolated-fixture.yml": "7ad26a72396d1e43d5f46137b519e2a3b5d04c68f97ee27dda3a0b37b165938a",
     ".github/workflows/validate.yml": "5e98e662fda8b7ded82c1b26ccf36dfe0f2274fb80fbf05dff5e611f0dcb3a2d",
     ".gitignore": "ed4bb48f17adbd850e85589e4cf1ec996919cdb35a9a75640d274735ed36126f",
     "AGENTS.md": "2d99363adf23a4adcd67b6c4cac382f7496486669f45aeabbf926eb13191005f",
