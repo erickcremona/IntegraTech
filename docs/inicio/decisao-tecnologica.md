@@ -17,6 +17,7 @@ Prepare os arquivos de trabalho em `.scratch/`, fora do Git. A cópia do modelo 
 - `context_sha256`: hash do contexto normalizado, obtido com o comando abaixo. Não use `hash --file`: este calcula bytes, enquanto o vínculo tecnológico normaliza os campos do contexto.
 - `drivers`: requisitos e restrições que orientam a escolha.
 - `options`: alternativas com `id`, `stack`, apresentação contextual opcional, `technologies`, `rationale`, `consequences` e `source_urls`. Registre alternativas plausíveis; quando só houver uma, justifique a restrição.
+- `required_tools` por alternativa: lista de ferramentas locais indispensáveis para a adoção, com `id`, `minimum_version` (versão numérica como 1.2.3) e `reason`. A opção selecionada deve declarar a lista (vazia somente com justificativa contextual). O agente verifica a versão, pede autorização para instalar somente as ferramentas faltantes dessa opção e revalida; a criação/adoção bloqueia se algum requisito não estiver pronto. Consulte [etapa zero](preparar-ambiente.md).
 - `selected_option`: id escolhido; registre também por que componentes como worker, banco ou fila ficaram fora.
 - `research`: fontes e resultados de consulta.
 - `validation`: como demonstrar que a proposta funciona.

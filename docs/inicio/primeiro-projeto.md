@@ -1,5 +1,7 @@
 # Do problema à primeira entrega
 
+Antes da adoção, o agente prepara e verifica seu computador seguindo a [etapa zero](preparar-ambiente.md). Você só precisa autorizar as instalações necessárias quando forem explicadas; não precisa executar comandos manualmente.
+
 Você não precisa conhecer os comandos do toolkit, editar JSON nem invocar cada especialista. Abra a pasta do projeto na sua ferramenta de IA e conduza o trabalho pela conversa.
 
 ## 1. Diga o nome e o problema

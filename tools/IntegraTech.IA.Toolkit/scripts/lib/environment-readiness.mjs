@@ -86,10 +86,10 @@ export async function diagnoseLocalSetup({ repo, provider, nodeVersion = process
     missing_skills: missingSkills, missing_agents: missingAgents,
     missing_entrypoints: missingEntrypoints, errors: configurationErrors };
   const instructions = [];
-  if (runtime.status === 'unsupported' || runtime.status === 'unknown') instructions.push(`Instale Node.js ${MINIMUM_NODE_VERSION} ou superior e reabra o terminal: https://nodejs.org/`);
-  if (tools.curl.status === 'missing') instructions.push('Instale curl pelo gerenciador de pacotes do seu sistema operacional ou use https://curl.se/download.html; pesquisa externa ficará bloqueada até então.');
+  if (runtime.status === 'unsupported' || runtime.status === 'unknown') instructions.push(`Use a etapa zero para preparar Node.js ${MINIMUM_NODE_VERSION} ou superior com autorização e repita o diagnóstico: https://nodejs.org/`);
+  if (tools.curl.status === 'missing') instructions.push('A etapa zero prepara curl após autorização, usando fonte oficial (https://curl.se/download.html); pesquisa externa fica bloqueada até a nova checagem.');
   if (tools.curl.status === 'unverified') instructions.push('A inspeção do curl não pôde ser concluída; não presuma que está ausente. Repita o diagnóstico em um ambiente que permita executar o comando.');
-  if (missingCoreSkills.length) instructions.push(`Skill(s) do núcleo ausente(s): ${missingCoreSkills.join(', ')}. Restaure os arquivos ausentes do toolkit local antes das tarefas que dependam dessa especialização.`);
+  if (missingCoreSkills.length) instructions.push(`Skill(s) do núcleo ausente(s): ${missingCoreSkills.join(', ')}. Use repair-core com fonte íntegra da mesma versão, faça prévia e repare após autorização antes das tarefas que dependam dessa especialização.`);
   if (missingSkills.length || missingAgents.length || missingEntrypoints.length) instructions.push(`Revise e simule a recuperação com: npm run toolkit -- install --provider ${providerSelection} --dry-run. Resolva qualquer conflito antes de executar sem --dry-run; personalizações são preservadas.`);
   if (configurationErrors.length) instructions.push('Confira project.json, o catálogo e a integridade da pasta tools/<Nome>.IA.Toolkit.');
   const status = runtime.status === 'ready' && adapterStatus === 'ready' && tools.curl.status === 'available' ? 'ready' : 'degraded';
@@ -104,7 +104,8 @@ export async function diagnoseLocalSetup({ repo, provider, nodeVersion = process
         ? `npm run toolkit -- install --provider ${providerSelection} --dry-run` : null,
       install_command: missingSkills.length || missingAgents.length || missingEntrypoints.length
         ? `npm run toolkit -- install --provider ${providerSelection}` : null,
-      instructions
+      instructions,
+      native_entry: 'docs/inicio/preparar-ambiente.md'
     },
     fallback: {
       missing_agent: 'O CTO pode executar diretamente com a skill canônica disponível.',

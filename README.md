@@ -37,7 +37,7 @@ No [GitHub do IntegraTech](https://github.com/erickcremona/IntegraTech), use **U
 
 ### 2. Abra a pasta no seu assistente de IA
 
-Escolha **Codex**, **Claude Code** ou **Cursor** e abra a pasta inteira. Informe ao agente qual ferramenta está utilizando, se ele não souber. O núcleo do toolkit precisa do Node.js (versão 24.14.0 ou superior) e de `curl` para pesquisa HTTPS. O agente ajuda a conferir os requisitos, sem instalar ferramentas nem cadastrar credenciais sem autorização. Não precisa instalar uma tecnologia específica do produto só para começar.
+Escolha **Codex**, **Claude Code** ou **Cursor** e abra a pasta inteira. Informe ao agente qual ferramenta está utilizando, se ele não souber. O agente começa pela **[etapa zero de preparação](docs/inicio/preparar-ambiente.md)**. Ele verifica o computador, explica o que falta e pede autorização antes de instalar as ferramentas básicas. Você não precisa instalá-las manualmente quando o ambiente permitir o preparo automático. A adoção só avança quando as dependências obrigatórias são verificadas. As ferramentas do seu produto são escolhidas e preparadas depois da descoberta, com sua autorização.
 
 ### 3. Envie uma mensagem simples
 

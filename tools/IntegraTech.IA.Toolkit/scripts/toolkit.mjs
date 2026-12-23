@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import {inspectProductTools} from './lib/product-tools.mjs';
 import {assessSystemDesign} from './lib/system-design.mjs';
 import {assessArchitecture,inspectArchitectureDecision,architectureDigest} from './lib/architecture-decision.mjs';
 import {architectureSourceSnapshot,architectureRead} from './lib/architecture-inspection.mjs';
@@ -374,7 +375,9 @@ export async function main(argv, services = {}) {
       const context = readContext(options['context-file']);
       const context_sha256 = technologyContextHash(context);
       if (!options['decision-file']) return { status: 'needs_research', context_sha256, next_step: 'Entender restrições e experiência da equipe, consultar fontes externas e registrar alternativas/decisão antes de gerar.' };
-      return inspectTechnologyDecision({ context, decision: readDecision(options['decision-file']), repo: resolve(options.repo ?? repoRoot) });
+      const repo=resolve(options.repo??repoRoot);
+      const decision=inspectTechnologyDecision({ context, decision: readDecision(options['decision-file']), repo });
+      return {...decision, environment:inspectProductTools(decision.selection,{repo})};
     }
     case 'onboarding': return onboarding({ repo: resolve(options.repo ?? repoRoot), name: options.name, context: readContext(options['context-file']) });
     case 'adoption-start': return await adoptProject({
