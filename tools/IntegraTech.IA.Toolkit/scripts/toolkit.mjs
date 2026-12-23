@@ -45,7 +45,7 @@ import { syncGraph } from './lib/traceability-sync.mjs';
 import { validateGraph, graphImpact } from './lib/traceability-graph.mjs';
 import { scanRepository } from './lib/secret-scan.mjs';
 import { acceptCandidate, validateCandidate, reviewCandidate, engineeringStatus, handoffTask, transferCandidateWriter, prepareNativeReview, completeNativeReview, blockNativeReview } from './lib/engineering-loop.mjs';
-import { startTask, inspectTask, advanceTask, recoverTask, freezeTaskOracles } from './lib/task-loop.mjs';
+import { startTask, inspectTask, advanceTask, recoverTask, freezeTaskOracles, missingTaskHistory } from './lib/task-loop.mjs';
 import { captureFeedback, listFeedback, exportFeedback, updateFeedback, importFeedback, closeAdoptionFeedback } from './lib/toolkit-feedback.mjs';
 import { diagnoseWindowsLaunchFailure } from './lib/windows-diagnostics.mjs';
 import { taskRunSummary, traceabilitySummary } from './lib/task-run-summary.mjs';
@@ -330,7 +330,10 @@ export async function main(argv, services = {}) {
     case 'eval': if (options.mode === 'local') return evaluateLocal(); if (options.mode === 'protocol') return evaluateProtocol({ provider: options.provider, live: options.live ?? false, trials: options.trials ? Number(options.trials) : 1 }); throw new Error('modo de avaliação inválido');
     case 'run-state': return inspectRun(resolve(options.repo ?? repoRoot), options.id);
     case 'loop-start': return withTraceability(startTask({ repo: resolve(options.repo ?? repoRoot), delegation: read(options.task), phase: options.phase, provider: options.provider }), true);
-    case 'loop-status': return lifecycleOutput(engineeringStatus({ repo: resolve(options.repo ?? repoRoot), id: options.id }));
+    case 'loop-status': {
+      const input={repo:resolve(options.repo??repoRoot),id:options.id};
+      return missingTaskHistory(input)??lifecycleOutput(engineeringStatus(input));
+    }
     case 'loop-freeze-oracles':
     case 'loop-native-review-prepare':
     case 'loop-native-review-complete':
