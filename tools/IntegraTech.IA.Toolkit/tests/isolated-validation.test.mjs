@@ -535,3 +535,12 @@ test('UI teardown journal remains pending until every Docker reservation and ID 
  await writeFile(join(dir,'22222222-3333-4444-8555-666666666666.closed.json'),'{}');
  assert.equal(pendingUiDockerJournal(repo),true);
 }));
+
+test('trusted UI probe diagnostic reports only recognized fixed stages and bounded exit codes',async()=>{
+ const {trustedProbeReason}=await import('../scripts/lib/ui-isolated-linux.mjs');
+ const prefix='ui_browser_unavailable';
+ assert.equal(trustedProbeReason({status:'failed',stdout:'warning\ntrusted_probe_failed:browser_launch\n'},prefix),prefix+'_browser_launch');
+ assert.equal(trustedProbeReason({status:'failed',stderr:'trusted_probe_failed:browser_import\n',exit_code:2},prefix),prefix+'_browser_import');
+ assert.equal(trustedProbeReason({status:'failed',stdout:'trusted_probe_failed:private_information\n',exit_code:13},prefix),prefix+'_exit_13');
+ assert.equal(trustedProbeReason({status:'passed',stdout:'unexpected secret'},prefix),prefix+'_unexpected_output');
+});

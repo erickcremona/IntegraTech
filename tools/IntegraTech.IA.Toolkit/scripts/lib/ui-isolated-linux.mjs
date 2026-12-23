@@ -370,7 +370,7 @@ function dockerRun({source,staging,mounts,entry,args,deadline,uid,gid,journal,wo
    const reason=executed.error?.code==='ETIMEDOUT'?'timeout':state.Running?'ui_container_running':state.OOMKilled?'ui_container_oom':/no such file or directory/i.test(detail)?'ui_container_file_missing':/permission denied|operation not permitted/i.test(detail)?'ui_container_permission':/read-only file system/i.test(detail)?'ui_container_readonly':/mount/i.test(detail)?'ui_container_mount':/failed to create task|failed to start|runtime create failed/i.test(detail)?'ui_container_start_failed':'ui_container_exit_mismatch';
    return blocked(reason,true);
   }
-  return {status:state.ExitCode===0?'passed':'failed',stdout:executed.stdout,execution_started:true};
+  return {status:state.ExitCode===0?'passed':'failed',stdout:executed.stdout,stderr:executed.stderr,exit_code:state.ExitCode,execution_started:true};
  }finally{
   // Creation timeout may still have created a stopped container. Resolve only
   // this unpredictable label, then remove our exact ID and confirm absence.
@@ -385,6 +385,20 @@ function dockerRun({source,staging,mounts,entry,args,deadline,uid,gid,journal,wo
   try{atomicFileWrite(contained(journalDir,identity+'.closed.json'),JSON.stringify({reservation_sha256:reservationHash,container_id:id,confirmed_absent:true,closed_at:new Date().toISOString()},null,2)+'\n',{exclusive:true});}
   catch{throw Error('ui_cleanup_unconfirmed');}
  }
+}
+// Probe output is never returned verbatim; include stage markers regardless of
+// line ordering or stream, and distinguish an unexplained exit from a
+// successful process that failed to produce the expected attestation.
+export function trustedProbeReason(result,prefix){
+ const output=String(result.stdout??'')+'\n'+String(result.stderr??'');
+ const matches=[...output.matchAll(/^trusted_probe_failed:([a-z_]{1,48})\s*$/gm)];
+ const valid=new Set(['job','cgroup','readonly','host_inaccessible','external_network','loopback','temporary_home','dependencies_mount','npm_cache','npm_ci','npm_ci_erofs','npm_ci_eacces','npm_ci_ebusy','npm_ci_enotcached','npm_ci_eintegrity','npm_ci_enospc','npm_ci_etimedout','npm_ci_eai_again','npm_ci_enetunreach','browser_mount','browser_import','browser_launch','browser_version','browser_local_page']);
+ const stage=matches.find(m=>valid.has(m[1]))?.[1];
+ if(stage)return prefix+'_'+stage;
+ if(result.reason_code&&/^[a-z_]{1,60}$/.test(result.reason_code))return prefix+'_'+result.reason_code;
+ if(/(?:cannot find module|ERR_MODULE_NOT_FOUND)/i.test(output))return prefix+'_module_missing';
+ if(result.status==='failed'&&Number.isInteger(result.exit_code)&&result.exit_code>=0&&result.exit_code<=255)return prefix+'_exit_'+result.exit_code;
+ return prefix+'_unexpected_output';
 }
 const node='/usr/local/bin/node';
 const outputs=['node_modules','dist','test-results','playwright-report'];
@@ -416,13 +430,13 @@ export async function executeUi({source,staging,candidate,supplement,plan,deadli
   // Restore sees only lock/package metadata, immutable public cache, and
   // one writable staging dependency directory; it never sees candidate code.
   let r=runner([[pkgDir,'/candidate/frontend'],[deps,'/candidate/frontend/node_modules',true],[source.cache,'/npm-source'],[job,'/job.json'],[probe,'/runner/driver.mjs']],['/runner/driver.mjs','restore']);
-  if(r.status!=='passed'||r.stdout.trim()!=='restore_passed'){const d=/^trusted_probe_failed:([a-z_]{1,48})$/.exec((r.stdout??'').trim());return status(d?'ui_dependency_restore_'+d[1]:r.reason_code&&/^[a-z_]{1,60}$/.test(r.reason_code)?'ui_dependency_restore_'+r.reason_code:'ui_dependency_restore');}
+  if(r.status!=='passed'||r.stdout.trim()!=='restore_passed')return status(trustedProbeReason(r,'ui_dependency_restore'));
   const depsHash=treeDigest(deps,deadline,{links:true});
   const base=[[root,'/candidate'],[deps,'/candidate/frontend/node_modules']];
   // The trusted browser probe runs with metadata only, before Vite/candidate
   // code and with verified readonly packages. It cannot be modified by tests.
   r=runner([[pkgDir,'/candidate/frontend'],[deps,'/candidate/frontend/node_modules'],[source.browsers,'/browsers'],[job,'/job.json'],[probe,'/runner/driver.mjs']],['/runner/driver.mjs','browser']);
-  if(r.status!=='passed'||r.stdout.trim()!=='browser_probe_passed'){const d=/^trusted_probe_failed:([a-z_]{1,48})$/.exec((r.stdout??'').trim());return status(d?'ui_browser_unavailable_'+d[1]:r.reason_code&&/^[a-z_]{1,60}$/.test(r.reason_code)?'ui_browser_unavailable_'+r.reason_code:'ui_browser_unavailable');}
+  if(r.status!=='passed'||r.stdout.trim()!=='browser_probe_passed')return status(trustedProbeReason(r,'ui_browser_unavailable'));
   // No host-controlled candidate code precedes UI validation. Node tests run
   // with immutable source and isolated loopback/storage in each container.
   const nodeResults=[];
