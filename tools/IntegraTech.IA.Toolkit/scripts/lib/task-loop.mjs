@@ -1,3 +1,4 @@
+import {pendingUiDockerJournal} from './ui-isolated-linux.mjs';
 import {taskArchitectureTransition,verifyArchitectureOracles} from './architecture-oracles.mjs';
 import {sourceRoot,sourceFile,linkedProject,ignoredSourcePath} from './project-locations.mjs';
 import {assertSDDTask,claimSDDWriter} from './sdd-workflow.mjs';
@@ -221,6 +222,7 @@ export function recoverTask({ repo, id }) {
   if (existsSync(transitionLock)) {
     const lock = recoverDeadLock(transitionLock, 'transição');
     const state = inspectTask({ repo, id, allowPendingOracleAppend:true });
+    if(pendingUiDockerJournal(paths.dir)||(state.engineering?.operation?.kind==='validation'&&state.engineering.required_reviews?.includes('ux_accessibility')))throw Error('validação UI interrompida: encerramento Docker não comprovado; preserve journal, staging e lock; reconciliação manual pelo operador');
     if (state.engineering?.operation) {
       if (state.engineering.operation.kind === 'review') throw new Error('revisão interrompida: encerramento dos descendentes não comprovado; bloqueio preservado');
       if (state.engineering.operation.pid !== lock.pid || !['validating', 'reviewing'].includes(state.status)) throw new Error('operação interrompida divergente');
@@ -238,6 +240,7 @@ export function recoverTask({ repo, id }) {
     unlinkSync(transitionLock);
     return inspectTask({ repo, id, allowPendingOracleAppend:true });
   }
+  if(pendingUiDockerJournal(paths.dir))throw Error('encerramento Docker não comprovado; preserve journal, staging e lock');
   if (!existsSync(creationLock)) {
     if(existsSync(paths.state)||!existsSync(paths.dir))return inspectTask({repo,id});
     writeFileSync(creationLock,JSON.stringify({id,pid:process.pid}),{flag:'wx'});

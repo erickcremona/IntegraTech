@@ -9,6 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {assertNoLinks,contained,assertSanitized} from './paths.mjs';
 import {owns} from './candidate.mjs';
 import {parseUiReport} from './ui-report.mjs';
+import {atomicFileWrite} from './adoption-recovery.mjs';
 export const DOCKER_BACKEND='linux-docker-network-none-v1';
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const executableDir=dirname(fileURLToPath(import.meta.url));
@@ -237,7 +238,7 @@ export function verifyUiAuthorizationArchive(loopDirectory,evidence){
 const pairDigest=rows=>digest(JSON.stringify(rows.map(r=>[r.path,r.sha256]).sort(([a],[b])=>a.localeCompare(b,'en'))));
 export function validUiExecution(value){
  if(value?.backend!==DOCKER_BACKEND||value.isolation!=='verified'||!/^sha256:[a-f0-9]{64}$/.test(value.image_id??'')||!['cache_sha256','browser_sha256','source_manifest_sha256','source_approval_sha256','source_evidence_sha256','inputs_sha256','oracles_sha256','frozen_dependencies_sha256','candidate_dependencies_sha256','frozen_dist_sha256','candidate_dist_sha256'].every(k=>/^[a-f0-9]{64}$/.test(value[k]??'')))return false;
- return Array.isArray(value.frozen_test_files)&&Array.isArray(value.candidate_test_files)&&['browser','accessibility'].every(kind=>value.candidate_test_files.some(x=>x.kind===kind))&&[...value.frozen_test_files,...value.candidate_test_files].every(x=>typeof x.path==='string'&&/^[a-f0-9]{64}$/.test(x.sha256??'')&&Number.isSafeInteger(x.test_count)&&x.test_count>0&&['browser','accessibility'].includes(x.kind));
+ return Array.isArray(value.frozen_test_files)&&Array.isArray(value.candidate_test_files)&&['browser','accessibility'].every(kind=>value.candidate_test_files.some(x=>x.kind===kind)&&value.frozen_test_files.some(x=>x.kind===kind))&&[...value.frozen_test_files,...value.candidate_test_files].every(x=>typeof x.path==='string'&&/^[a-f0-9]{64}$/.test(x.sha256??'')&&Number.isSafeInteger(x.test_count)&&x.test_count>0&&['browser','accessibility'].includes(x.kind));
 }
 export function uiExecutionMatchesState(value,state){
  if(!validUiExecution(value))return false;
@@ -287,8 +288,48 @@ function readonlyStage(dir){
   else throw Error('ui_generated_inventory_invalid');
  }
 }
+// A controller may die while Docker is still creating/running a container.
+// Reserve its identity outside the writable staging tree before contacting
+// Docker. An ambiguous, corrupt, orphaned or unclosed record is not absence.
+const uuidPattern=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+const hex64=/^[a-f0-9]{64}$/;
+export function pendingUiDockerJournal(runDir){
+ try{
+  const dir=contained(runDir,'ui-docker-journal');
+  if(!existsSync(dir))return false;
+  assertNoLinks(dir);
+  const names=readdirSync(dir);
+  if(names.length>1024)return true;
+  const ids=new Set();
+  for(const name of names){
+   const match=/^([a-f0-9-]+)\.(reserved|created|closed)\.json$/.exec(name);
+   if(!match||!uuidPattern.test(match[1]))return true;
+   ids.add(match[1]);
+  }
+  const read=(id,kind)=>{
+   const path=contained(dir,id+'.'+kind+'.json'),st=lstatSync(path);
+   if(!st.isFile()||st.nlink!==1||st.size>16384)throw Error('ui_cleanup_unconfirmed');
+   const bytes=readFileSync(path);
+   return {bytes,value:JSON.parse(bytes.toString('utf8'))};
+  };
+  for(const id of ids){
+   const reserved=read(id,'reserved'),created=read(id,'created'),closed=read(id,'closed'),r=reserved.value,c=created.value,k=closed.value;
+   if(r.schema_version!==1||typeof r.run_id!=='string'||!r.run_id||!hex64.test(r.candidate_sha256??'')||r.name!=='integratech-ui-'+id||r.label!=='org.integratech.ui-run='+id||!/^sha256:[a-f0-9]{64}$/.test(r.image_id??'')||typeof r.staging!=='string'||!isAbsolute(r.staging)||!Number.isFinite(Date.parse(r.created_at)))return true;
+   const hash=digest(reserved.bytes);
+   if(c.reservation_sha256!==hash||k.reservation_sha256!==hash||!hex64.test(c.container_id??'')||k.container_id!==c.container_id||k.confirmed_absent!==true||!Number.isFinite(Date.parse(k.closed_at)))return true;
+  }
+  return false;
+ }catch{return true;}
+}
+function validUiJournal(journal,staging){
+ if(!journal||typeof journal.root!=='string'||!isAbsolute(journal.root)||typeof journal.run_id!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(journal.run_id)||!hex64.test(journal.candidate_sha256??''))return false;
+ try{
+  assertNoLinks(journal.root);const root=realpathSync(journal.root),rel=relative(realpathSync(staging),root);
+  return lstatSync(root).isDirectory()&&(isAbsolute(rel)||rel==='..'||rel.startsWith('../'))&&!pendingUiDockerJournal(root);
+ }catch{return false;}
+}
 function noMountInjection(path){return !/[,\r\n]/.test(path);}
-function dockerRun({source,staging,mounts,entry,args,deadline,uid,gid,workingDir='/candidate/frontend'}){
+function dockerRun({source,staging,mounts,entry,args,deadline,uid,gid,journal,workingDir='/candidate/frontend'}){
  const identity=randomUUID(),name='integratech-ui-'+identity,label='org.integratech.ui-run='+identity;
  let id;
  boundedStaging(source.staging);
@@ -299,13 +340,18 @@ function dockerRun({source,staging,mounts,entry,args,deadline,uid,gid,workingDir
  create.push('--entrypoint',entry,source.manifest.image_id,...args);
  const inspect=()=>dockerCommand(['container','inspect',id,'--format','{{json .}}']);
  const list=()=>dockerCommand(['ps','-aq','--filter','label='+label],{maxBuffer:4096});
- let started=false;
+ let started=false,createUncertain=false,createdRecorded=false;
+ const pre=deadline-Date.now();if(pre<1)return blocked('timeout');
+ const journalDir=contained(journal.root,'ui-docker-journal');
+ mkdirSync(journalDir,{recursive:true});assertNoLinks(journalDir);
+ const reservation={schema_version:1,run_id:journal.run_id,candidate_sha256:journal.candidate_sha256,name,label,image_id:source.manifest.image_id,staging,created_at:new Date().toISOString()};
+ const reservationBytes=JSON.stringify(reservation,null,2)+'\n',reservationHash=digest(reservationBytes);
+ atomicFileWrite(contained(journalDir,identity+'.reserved.json'),reservationBytes,{exclusive:true});
  try{
-  const pre=deadline-Date.now();if(pre<1)return blocked('timeout');
   const created=dockerCommand(create,{cwd:staging,timeout:Math.min(10000,pre)});
-  if(created.error?.code==='ETIMEDOUT')throw Error('ui_cleanup_unconfirmed');
-  if(created.status!==0||created.error||!/^[a-f0-9]{64}$/.test(created.stdout.trim()))return blocked('isolated_ui_executor_unavailable');
+  if(created.status!==0||created.error||!/^[a-f0-9]{64}$/.test(created.stdout.trim())){createUncertain=true;throw Error('ui_cleanup_unconfirmed');}
   id=created.stdout.trim();
+  atomicFileWrite(contained(journalDir,identity+'.created.json'),JSON.stringify({reservation_sha256:reservationHash,container_id:id},null,2)+'\n',{exclusive:true});createdRecorded=true;
   const inspected=inspect();if(inspected.status!==0||inspected.error)return blocked('ui_backend_probe');
   const config=JSON.parse(inspected.stdout),host=config.HostConfig;
   const binds=config.Mounts.filter(m=>m.Type==='bind');
@@ -328,6 +374,11 @@ function dockerRun({source,staging,mounts,entry,args,deadline,uid,gid,workingDir
   if(ids.length>1||ids.some(value=>!/^[a-f0-9]{12,64}$/.test(value))||id&&ids.length&&!id.startsWith(ids[0]))throw Error('ui_cleanup_unconfirmed');
   if(ids.length){const removed=dockerCommand(['rm','-f',id??ids[0]]);if(removed.status!==0||removed.error)throw Error('ui_cleanup_unconfirmed');}
   alive=list();if(alive.status!==0||alive.error||alive.stdout.trim())throw Error('ui_cleanup_unconfirmed');
+  const queries=[dockerCommand(['ps','-aq','--filter','name=^/'+name+'$'],{maxBuffer:4096})];
+  if(id)queries.push(dockerCommand(['ps','-aq','--filter','id='+id],{maxBuffer:4096}));
+  if(createUncertain||!createdRecorded||queries.some(q=>q.status!==0||q.error||q.stdout.trim()))throw Error('ui_cleanup_unconfirmed');
+  try{atomicFileWrite(contained(journalDir,identity+'.closed.json'),JSON.stringify({reservation_sha256:reservationHash,container_id:id,confirmed_absent:true,closed_at:new Date().toISOString()},null,2)+'\n',{exclusive:true});}
+  catch{throw Error('ui_cleanup_unconfirmed');}
  }
 }
 const node='/usr/local/bin/node';
@@ -338,7 +389,8 @@ function prepareMounts(root,stage){
  const deps=join(stage,'dependencies'),dist=join(stage,'dist');mkdirSync(deps);mkdirSync(dist);
  return {deps,dist};
 }
-export async function executeUi({source,staging,candidate,supplement,plan,deadline,inputsHash,oraclesHash,nodeFrozen,nodeRequested}){
+export async function executeUi({source,staging,candidate,supplement,plan,deadline,inputsHash,oraclesHash,nodeFrozen,nodeRequested,journal}){
+ if(!validUiJournal(journal,staging))return blocked('ui_journal_required');
  let started=false;
  const originalSource=source;
  const uid=process.getuid(),gid=process.getgid();
@@ -354,18 +406,18 @@ export async function executeUi({source,staging,candidate,supplement,plan,deadli
   readonlyStage(pkgDir);
   const job=join(stage,'probe.json');writeFileSync(job,JSON.stringify({checkout_path:source.repo,sentinel,uid,backend:DOCKER_BACKEND}),{mode:0o444});
   const runner=(mounts,args,workdir='/candidate/frontend')=>{
-   const r=dockerRun({source,staging,mounts,entry:node,args,deadline,uid,gid,workingDir:workdir});started ||= r.execution_started===true;return r;
+   const r=dockerRun({source,staging,mounts,entry:node,args,deadline,uid,gid,journal,workingDir:workdir});started ||= r.execution_started===true;return r;
   };
   // Restore sees only lock/package metadata, immutable public cache, and
   // one writable staging dependency directory; it never sees candidate code.
   let r=runner([[pkgDir,'/candidate/frontend'],[deps,'/candidate/frontend/node_modules',true],[source.cache,'/npm-source'],[job,'/job.json'],[probe,'/runner/driver.mjs']],['/runner/driver.mjs','restore']);
-  if(r.status!=='passed'||r.stdout.trim()!=='restore_passed')return status('ui_dependency_restore');
+  if(r.status!=='passed'||r.stdout.trim()!=='restore_passed'){const d=/^trusted_probe_failed:([a-z_]{1,48})$/.exec((r.stdout??'').trim());return status(d?'ui_dependency_restore_'+d[1]:'ui_dependency_restore');}
   const depsHash=treeDigest(deps,deadline,{links:true});
   const base=[[root,'/candidate'],[deps,'/candidate/frontend/node_modules']];
   // The trusted browser probe runs with metadata only, before Vite/candidate
   // code and with verified readonly packages. It cannot be modified by tests.
   r=runner([[pkgDir,'/candidate/frontend'],[deps,'/candidate/frontend/node_modules'],[source.browsers,'/browsers'],[job,'/job.json'],[probe,'/runner/driver.mjs']],['/runner/driver.mjs','browser']);
-  if(r.status!=='passed'||r.stdout.trim()!=='browser_probe_passed')return status('ui_browser_unavailable');
+  if(r.status!=='passed'||r.stdout.trim()!=='browser_probe_passed'){const d=/^trusted_probe_failed:([a-z_]{1,48})$/.exec((r.stdout??'').trim());return status(d?'ui_browser_unavailable_'+d[1]:'ui_browser_unavailable');}
   // No host-controlled candidate code precedes UI validation. Node tests run
   // with immutable source and isolated loopback/storage in each container.
   const nodeResults=[];

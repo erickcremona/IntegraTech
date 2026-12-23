@@ -325,3 +325,31 @@ test('interface gerada é verificável pelo toolkit do próprio projeto renomead
   assert.match(readFileSync(join(repo,meta.skill_path),'utf8'),/tools\/InterfaceApp\.IA\.Toolkit\/fabrica\/ui\/experience-quality\.md/);
  }finally{rmSync(repo,{recursive:true,force:true});}
 });
+
+test('uncertain UI container teardown preserves the transition and blocks retry or PID-only recovery',async()=>{
+ const {generateInterface}=await import('../scripts/lib/interface-generator.mjs');
+ const {startTask,advanceTask,recoverTask}=await import('../scripts/lib/task-loop.mjs');
+ const {acceptCandidate,validateCandidate}=await import('../scripts/lib/engineering-loop.mjs');
+ const repo=await fixture(), id='ui-uncertain';
+ try{
+  approveBusiness(repo);generateInterface({repo});
+  const delegation={schema_version:1,task_id:id,objective:'Ajustar interface aprovada',business_context:'Contexto registrado',technical_context:'React',scope:['frontend'],out_of_scope:[],assigned_agent:'ui-engineer',supporting_agents:[],required_inputs:[],expected_deliverables:['Interface'],constraints:[],file_ownership:{read:['frontend'],write:['frontend']},risks:[],acceptance_criteria:['Navegação acessível'],validation_commands:[],evidence_required:[],deadline_or_priority:'normal',human_gate:'none',experience_impact:{classification:'direct',rationale:'A mudança altera navegação e feedback visível.'}};
+  startTask({repo,delegation,phase:'business',provider:'codex'});
+  advanceTask({repo,id,expectedRevision:1,event:{type:'gate_checked'}});
+  advanceTask({repo,id,expectedRevision:2,event:{type:'gate_checked'}});
+  writeFileSync(join(repo,'frontend/src/App.tsx'),readFileSync(join(repo,'frontend/src/App.tsx'),'utf8')+'\n// revised UI\n');
+  const accepted=acceptCandidate({repo,id,expectedRevision:3,profile:'node-tests-v1'});
+  const result=await validateCandidate({repo,id,expectedRevision:accepted.revision,validator:async()=>({status:'blocked',reason_code:'ui_cleanup_unconfirmed',execution_started:true})});
+  assert.equal(result.status,'validating');assert.equal(result.attempts,1);assert.equal(result.engineering.operation.kind,'validation');
+  const {taskPaths}=await import('../scripts/lib/task-loop.mjs');
+  const paths=taskPaths(repo,id), transition=join(paths.root,id+'.transition.lock');
+  assert.equal(existsSync(transition),true);
+  await assert.rejects(()=>validateCandidate({repo,id,expectedRevision:result.revision}));
+  assert.throws(()=>acceptCandidate({repo,id,expectedRevision:result.revision,profile:'node-tests-v1'}));
+  // Mimic a dead controller without terminating any process.
+  const state=JSON.parse(readFileSync(paths.state,'utf8'));state.engineering.operation.pid=2147483647;
+  writeFileSync(paths.state,JSON.stringify(state));writeFileSync(transition,JSON.stringify({id,pid:2147483647}));
+  assert.throws(()=>recoverTask({repo,id}),/encerramento Docker não comprovado/);
+  assert.equal(existsSync(transition),true);
+ }finally{rmSync(repo,{recursive:true,force:true});}
+});

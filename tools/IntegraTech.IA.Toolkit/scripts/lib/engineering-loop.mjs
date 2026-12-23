@@ -14,7 +14,7 @@ import { contained, assertNoLinks, assertSanitized } from './paths.mjs';
 import { inspectInterface } from './interface-profile.mjs';
 import { validateIsolated, VALIDATION_INVENTORY_LIMITS } from './isolated-validation.mjs';
 import { evaluateUxGate } from './ux-gate.mjs';
-import {validUiExecution,uiExecutionMatchesState,archiveUiAuthorization,verifyUiAuthorizationArchive} from './ui-isolated-linux.mjs';
+import {validUiExecution,uiExecutionMatchesState,archiveUiAuthorization,verifyUiAuthorizationArchive,pendingUiDockerJournal} from './ui-isolated-linux.mjs';
 
 const limits = Object.freeze({ attempts: 3, corrections: 2, active_ms: 600000 });
 const profiles = ['node-tests-v1', 'dotnet-offline-v1','dotnet-mstest-offline-v1'];
@@ -78,6 +78,7 @@ function gate(repo, state) {
 }
 function load(repo, id, expectedRevision) {
   const state = inspectTask({ repo, id });
+  if(pendingUiDockerJournal(taskPaths(repo,id).dir))throw Error('encerramento Docker não comprovado; preserve journal e staging');
   if (state.revision !== expectedRevision) throw new Error('revisão divergente');
   if (!state.baseline_files || !state.delegation) throw new Error('registro legado: inicie nova tarefa com inventário');
   gate(repo, state);
@@ -171,6 +172,7 @@ function sanitizeValidation(result, profile, extraChecks=[]) {
 }
 export async function validateCandidate({ repo, id, expectedRevision, validator = validateIsolated }) {
   const release = acquire(repo, id);
+  let preserveLock=false;
   try {
     const state = load(repo, id, expectedRevision);
     if (!['validation_pending', 'validation_blocked'].includes(state.status)) throw new Error('validação não permitida');
@@ -194,7 +196,7 @@ export async function validateCandidate({ repo, id, expectedRevision, validator 
       // oracle manifest must not be shortened or represented as executed.
       if((state.oracle_files??[]).some(item=>!owns([...state.ownership.read,...state.ownership.write],item.path))){
         observed={status:'blocked',reason_code:'oracle_outside_ownership',execution_started:false};
-      }else observed = await validator({ repo:sourceRoot(repo), files, profile: state.engineering.profile, timeoutMs, dotnetPackageSource, requiredUiChecks:extraChecks,uiFramework:extraChecks.length?inspectInterface(repo)?.selection?.framework:undefined, requestedTests:state.delegation.sdd||extraChecks.length?state.delegation.evidence_required:[], oracles: { root: contained(taskPaths(repo, id).dir, 'oracles'), files: Object.fromEntries((state.oracle_files ?? []).map(item => [item.path, item.sha256])) } });
+      }else observed = await validator({ repo:sourceRoot(repo), files, profile: state.engineering.profile, timeoutMs, dotnetPackageSource, requiredUiChecks:extraChecks,uiFramework:extraChecks.length?inspectInterface(repo)?.selection?.framework:undefined, uiJournal:extraChecks.length?{root:taskPaths(repo,id).dir,run_id:id,candidate_sha256:state.engineering.candidate_sha256}:undefined, requestedTests:state.delegation.sdd||extraChecks.length?state.delegation.evidence_required:[], oracles: { root: contained(taskPaths(repo, id).dir, 'oracles'), files: Object.fromEntries((state.oracle_files ?? []).map(item => [item.path, item.sha256])) } });
       }
       if (observed?.status==='passed' && state.engineering.profile==='dotnet-mstest-offline-v1' && !state.delegation.evidence_required.every(path=>observed.test_files?.some(row=>row.path===path&&row.sha256===state.engineering.files.find(f=>f.path===path)?.sha256&&Number.isSafeInteger(row.test_count)&&row.test_count>0))) observed={...observed,status:'blocked',reason_code:'requested_tests_not_observed'};
       if(observed?.status==='passed'&&extraChecks.length&&(!uiExecutionMatchesState(observed.ui_execution,state)||!state.delegation.evidence_required.every(path=>observed.test_files?.some(row=>row.path===path&&row.sha256===state.engineering.files.find(file=>file.path===path)?.sha256&&Number.isSafeInteger(row.test_count)&&row.test_count>0)))) observed={...observed,status:'blocked',reason_code:'ui_evidence_invalid'};
@@ -202,15 +204,17 @@ export async function validateCandidate({ repo, id, expectedRevision, validator 
       gate(repo, state);
       if (!current(repo, state) || !inspectTask({ repo, id }).snapshot_matches) observed = { status: 'blocked' };
     } catch { observed = { status: 'blocked' }; }
+    if(extraChecks.length&&(observed?.reason_code==='ui_cleanup_unconfirmed'||pendingUiDockerJournal(taskPaths(repo,id).dir))){preserveLock=true;observed={status:'blocked',reason_code:'ui_cleanup_unconfirmed',execution_started:true,execution_mode:'isolated'};}
     state.engineering.spent_ms += Math.ceil(performance.now() - started);
     const blockedBeforeExecution = observed?.status === 'blocked' && observed?.execution_started === false;
     if (blockedBeforeExecution) state.attempts = Math.max(0, state.attempts - 1);
-    delete state.engineering.operation;
+    if(!preserveLock)delete state.engineering.operation;
     const evidence = sanitizeValidation(observed, state.engineering.profile, extraChecks);
     state.engineering.validation = { ...evidence, candidate_sha256: state.engineering.candidate_sha256, oracle_sha256: fingerprint(state.oracle_files ?? []), profile_sha256: state.engineering.profile_sha256 };
+    if(preserveLock){state.status='validating';return save(repo,state,'operation_interrupted');}
     state.status = evidence.status === 'passed' ? state.engineering.required_reviews.length ? 'review_pending' : 'ready_for_delivery' : evidence.status === 'failed' ? 'correction_pending' : 'validation_blocked';
     return save(repo, state, 'validation_finished');
-  } finally { release(); }
+  } finally { if(!preserveLock)release(); }
 }
 export async function reviewCandidate({ repo, id, expectedRevision, dispatcher = dispatch, providerProbe = checkProvider, files: requestedFiles }) {
   const release = acquire(repo, id);

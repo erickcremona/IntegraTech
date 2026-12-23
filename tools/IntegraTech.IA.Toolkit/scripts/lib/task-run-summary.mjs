@@ -36,6 +36,9 @@ function nextAction(state) {
       ? 'Reavalie os gates com loop-advance --id <run_id> --revision <revision> --event gate_checked.'
       : 'Atenda ao gate humano registrado e reavalie os gates antes de avançar.';
     case 'implementation_pending': return 'Implemente somente os arquivos em ownership.write.';
+    case 'validating':
+      if(state.engineering?.validation?.reason_code==='ui_cleanup_unconfirmed')return 'A conclusão dos containers Docker não foi comprovada. Preserve o journal de identidades, staging, oráculos, tentativa e lock. O operador deve auditar as identidades exatas antes de uma reconciliação; não retome automaticamente nem remova o bloqueio.';
+      return 'A validação está em execução. Aguarde o término; se houver interrupção, preserve evidências e confira o executor antes da recuperação.';
     case 'validation_pending': return 'Execute a validação do candidato aprovado; não altere os oráculos originais.';
     case 'validation_blocked': {
       const reason=state.engineering?.validation?.reason_code??'';

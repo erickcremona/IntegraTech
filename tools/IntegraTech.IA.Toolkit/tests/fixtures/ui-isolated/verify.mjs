@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import {mkdirSync,writeFileSync,readFileSync,cpSync,existsSync} from 'node:fs';
 import {resolve,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {inventory} from '../../../scripts/lib/candidate.mjs';
+import {inventory,fingerprint} from '../../../scripts/lib/candidate.mjs';
 import {validateIsolated} from '../../../scripts/lib/isolated-validation.mjs';
-import {recordUiSources,authorizeUiSource} from '../../../scripts/lib/ui-isolated-linux.mjs';
+import {recordUiSources,authorizeUiSource,pendingUiDockerJournal} from '../../../scripts/lib/ui-isolated-linux.mjs';
 const [, ,action,folder]=process.argv;
 assert.ok(['--prepare','--record-source','--verify'].includes(action)&&folder);
 const repo=resolve(folder);
@@ -47,9 +47,12 @@ test('actual axe on the local Chrome rendered page',async({page})=>{
 }else{
  const files=Object.fromEntries(inventory(repo).map(x=>[x.path,x.sha256]));
  const oracles={root:repo,files:Object.fromEntries(tests.map(path=>[path,files[path]]))};
- const result=await validateIsolated({repo,files,profile:'node-tests-v1',oracles,requestedTests:tests,requiredUiChecks:['ui_build','ui_browser','ui_accessibility'],uiFramework:'react-vite',allowSyntheticFixture:true,timeoutMs:120000});
+ const journalRoot=join(repo,'qa-artifacts/ui-executor/fixture-journal');mkdirSync(journalRoot,{recursive:true});
+ const uiJournal={root:journalRoot,run_id:'synthetic-fixture',candidate_sha256:fingerprint(inventory(repo))};
+ const result=await validateIsolated({repo,files,uiJournal,profile:'node-tests-v1',oracles,requestedTests:tests,requiredUiChecks:['ui_build','ui_browser','ui_accessibility'],uiFramework:'react-vite',allowSyntheticFixture:true,timeoutMs:120000});
  console.log(JSON.stringify(result,null,2));
  assert.equal(result.status,'passed',result.reason_code);
+ assert.equal(pendingUiDockerJournal(journalRoot),false);
  assert.equal(result.execution_mode,'isolated');assert.equal(result.isolation,'verified');
  assert.equal(result.ui_execution.backend,'linux-docker-network-none-v1');assert.equal(result.ui_execution.isolation,'verified');
  assert.equal(result.ui_execution.image_id,readFileSync(join(repo,'qa-artifacts/ui-executor/docker-image-id'),'utf8').trim());
@@ -59,7 +62,7 @@ test('actual axe on the local Chrome rendered page',async({page})=>{
  assert.deepEqual(Object.fromEntries(inventory(repo).map(x=>[x.path,x.sha256])),files);
  // Adversarial preflight checks on this synthetic fixture only; do not start
  // any candidate process with absent oracles or substituted source identity.
- const options={repo,files,profile:'node-tests-v1',requestedTests:tests,requiredUiChecks:['ui_build','ui_browser','ui_accessibility'],uiFramework:'react-vite',allowSyntheticFixture:true,timeoutMs:120000};
+ const options={repo,files,uiJournal,profile:'node-tests-v1',requestedTests:tests,requiredUiChecks:['ui_build','ui_browser','ui_accessibility'],uiFramework:'react-vite',allowSyntheticFixture:true,timeoutMs:120000};
  const missing=await validateIsolated({...options,oracles:{root:repo,files:{[tests[0]]:files[tests[0]]}}});
  assert.equal(missing.status,'blocked');assert.equal(missing.reason_code,'ui_frozen_oracles_missing');assert.equal(missing.execution_started,false);
  const root=join(repo,'qa-artifacts/ui-executor'),manifestPath=join(root,'source-manifest.json'),manifest=readFileSync(manifestPath);

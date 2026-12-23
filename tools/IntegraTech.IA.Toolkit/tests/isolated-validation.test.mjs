@@ -518,3 +518,20 @@ test('operator UI source approval refuses candidate-only self assertion, altered
  assert.equal(approved.status,'authorized');
  assert.throws(()=>authorizeUiSource({repo,manifestSha256:hash,sourceReference:'evidence/approval.json',approvedBy:'fixture',scope:'synthetic_fixture'}));
 }));
+
+test('UI teardown journal remains pending until every Docker reservation and ID has verified absence',async()=>fixture(async repo=>{
+ const {pendingUiDockerJournal}=await import('../scripts/lib/ui-isolated-linux.mjs');
+ const dir=join(repo,'ui-docker-journal');await mkdir(dir);
+ const id='11111111-2222-4333-8444-555555555555', c='f'.repeat(64);
+ const reserve={schema_version:1,run_id:'fixture',candidate_sha256:'a'.repeat(64),name:'integratech-ui-'+id,label:'org.integratech.ui-run='+id,image_id:'sha256:'+'b'.repeat(64),staging:join(repo,'stage'),created_at:new Date().toISOString()};
+ const bytes=JSON.stringify(reserve,null,2)+'\n', hash=digest(bytes);
+ await writeFile(join(dir,id+'.reserved.json'),bytes);
+ assert.equal(pendingUiDockerJournal(repo),true);
+ await writeFile(join(dir,id+'.created.json'),JSON.stringify({reservation_sha256:hash,container_id:c}));
+ await writeFile(join(dir,id+'.closed.json'),JSON.stringify({reservation_sha256:'0'.repeat(64),container_id:c,confirmed_absent:true,closed_at:new Date().toISOString()}));
+ assert.equal(pendingUiDockerJournal(repo),true);
+ await writeFile(join(dir,id+'.closed.json'),JSON.stringify({reservation_sha256:hash,container_id:c,confirmed_absent:true,closed_at:new Date().toISOString()}));
+ assert.equal(pendingUiDockerJournal(repo),false);
+ await writeFile(join(dir,'22222222-3333-4444-8555-666666666666.closed.json'),'{}');
+ assert.equal(pendingUiDockerJournal(repo),true);
+}));

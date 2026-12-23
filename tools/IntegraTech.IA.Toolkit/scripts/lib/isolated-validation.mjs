@@ -7,7 +7,7 @@ import { join, dirname, isAbsolute, relative, resolve, delimiter } from 'node:pa
 import { assertNoLinks } from './paths.mjs';
 import { scanText } from './secret-scan.mjs';
 import { symlinkCapability } from './host-capabilities.mjs';
-import {uiPlan,prepareUiSource,executeUi,uiTestKind} from './ui-isolated-linux.mjs';
+import {uiPlan,prepareUiSource,executeUi,pendingUiDockerJournal,uiTestKind} from './ui-isolated-linux.mjs';
 const MAX_FILE = 2 * 1024 * 1024, MAX_TOTAL = 32 * 1024 * 1024, MAX_FILES = 2048;
 export const MINIMUM_NODE_VERSION='24.14.0';
 export function nodeVersionSupported(version){
@@ -395,8 +395,8 @@ export async function cleanupValidationStaging(staging,{remove=rm}={}){
  try{await remove(staging,{recursive:true,force:true,maxRetries:3,retryDelay:100});return true;}
  catch{return false;}
 }
-export async function validateIsolated({repo,files,profile,timeoutMs=120000,oracles,requestedTests=[],requiredUiChecks=[],uiFramework,allowSyntheticFixture=false,symlinkProbe=symlinkCapability,dotnetPackageSource}={}) {
- const checks=[]; let staging, executionStarted=false;
+export async function validateIsolated({repo,files,profile,timeoutMs=120000,oracles,requestedTests=[],requiredUiChecks=[],uiFramework,allowSyntheticFixture=false,uiJournal,symlinkProbe=symlinkCapability,dotnetPackageSource}={}) {
+ const checks=[]; let staging, executionStarted=false,preserveStaging=false;
  const blocked=(code,diagnostics=[])=>({...result('blocked','unverified',checks,code),execution_started:executionStarted,...(diagnostics.length?{diagnostics}: {}),...(code==='inventory_limit'?{inventory_limits:VALIDATION_INVENTORY_LIMITS}:{})});
  if(!['node-tests-v1','dotnet-offline-v1','dotnet-mstest-offline-v1'].includes(profile)) return blocked('unsupported_profile');
  if(!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>600000) return blocked('invalid_timeout');
@@ -427,6 +427,8 @@ export async function validateIsolated({repo,files,profile,timeoutMs=120000,orac
    uiSource=await prepareUiSource({repo,deadline,allowSyntheticFixture});
    if(uiSource.status!=='ready')return blocked(uiSource.reason_code);
    if(ui.reason)return blocked(ui.reason);
+   if(!uiJournal?.root)return blocked('ui_journal_required');
+   if(pendingUiDockerJournal(uiJournal.root))return blocked('ui_cleanup_unconfirmed');
   }
   const frozenMap=new Map(frozen);
   const dotnetProjects=mstest?frozenEntries.map(([p])=>p).filter(p=>mstestProject(p,frozenMap.get(p))).sort():frozenEntries.map(([p])=>p).filter(architecture).sort();
@@ -489,8 +491,9 @@ export async function validateIsolated({repo,files,profile,timeoutMs=120000,orac
    await verifyStagedInputs(candidate,merged,outputPaths,deadline);
    await verifyStagedInputs(supplement,originals,outputPaths,deadline);
    const hashes=map=>createHash('sha256').update(JSON.stringify([...map.entries()].sort(([a],[b])=>a.localeCompare(b,'en')).map(([p,b])=>[p,createHash('sha256').update(b).digest('hex')]))).digest('hex');
-   const browserResult=await executeUi({source:uiSource,staging,candidate,supplement,plan:ui,deadline,inputsHash:hashes(originals),oraclesHash:hashes(new Map(frozen)),nodeFrozen:tests.map(path=>({path,sha256:oracles.files[path]})),nodeRequested:requestedNodeTests.map(path=>({path,sha256:files[path]}))});
+   const browserResult=await executeUi({source:uiSource,staging,candidate,supplement,plan:ui,deadline,inputsHash:hashes(originals),oraclesHash:hashes(new Map(frozen)),nodeFrozen:tests.map(path=>({path,sha256:oracles.files[path]})),nodeRequested:requestedNodeTests.map(path=>({path,sha256:files[path]})),journal:uiJournal});
    executionStarted ||= browserResult.execution_started===true;
+   if(browserResult.reason_code==='ui_cleanup_unconfirmed'||pendingUiDockerJournal(uiJournal.root)){preserveStaging=true;executionStarted=true;return {...blocked('ui_cleanup_unconfirmed'),execution_mode:'isolated',test_files:[]};}
    for(const cwd of [candidate,supplement])await verifyStagedInputs(cwd,cwd===candidate?merged:originals,[...outputPaths,...uiOutputs],deadline);
    if(browserResult.status!=='passed')return {...result(browserResult.status,'unverified',checks,browserResult.reason_code),execution_mode:'isolated',execution_started:executionStarted,test_files:[]};
    const uiExecution=browserResult.evidence;
@@ -609,6 +612,6 @@ export async function validateIsolated({repo,files,profile,timeoutMs=120000,orac
   checks.push({id:profile,code:observed.timed?124:observed.overflow?125:observed.code===0&&observed.passedTests>0?0:observed.passedTests===0?2:1});
   const finalResult=result(observed.code===0&&observed.passedTests>0&&!observed.timed&&!observed.overflow?'passed':'failed','unverified',checks,observed.timed?'timeout':observed.overflow?'output_limit':observed.incomplete?'incomplete_oracles':undefined);
   return {...finalResult,execution_started:executionStarted,test_files:finalResult.status==='passed'?executed:[],...(observed.diagnostics?.length?{diagnostics:observed.diagnostics}:{})};
- } catch(error) {return {...blocked(['unsafe_inventory','invalid_inventory','inventory_limit','inventory_mismatch','secret_detected','timeout','staged_inventory_changed'].includes(error.message)?error.message:'host_execution_unavailable'),...(error.message==='staged_inventory_changed'?{test_files:[],...(error.staged_inventory_diagnostic?{staged_inventory_diagnostic:error.staged_inventory_diagnostic}:{})}: {})};}
- finally {if(staging&&!await cleanupValidationStaging(staging))return {...blocked('cleanup_failed'),test_files:[]};}
+ } catch(error) {if(uiJournal?.root&&pendingUiDockerJournal(uiJournal.root)){preserveStaging=true;executionStarted=true;return {...blocked('ui_cleanup_unconfirmed'),execution_mode:'isolated',test_files:[]};}return {...blocked(['unsafe_inventory','invalid_inventory','inventory_limit','inventory_mismatch','secret_detected','timeout','staged_inventory_changed'].includes(error.message)?error.message:'host_execution_unavailable'),...(error.message==='staged_inventory_changed'?{test_files:[],...(error.staged_inventory_diagnostic?{staged_inventory_diagnostic:error.staged_inventory_diagnostic}:{})}: {})};}
+ finally {if(staging&&!preserveStaging&&!await cleanupValidationStaging(staging))return {...blocked('cleanup_failed'),test_files:[]};}
 }
