@@ -586,3 +586,13 @@ test('CLI accepts the documented manifest-sha256 flag and checks the operator re
  assert.equal(result.status,'authorized');assert.equal(result.manifest_sha256,hash);
  await assert.rejects(main([...args,'--unknown-123','x']),/comando\/opção desconhecido/);
 }));
+
+test('isolated UI distinguishes actual skipped tests from failures and forged counters without accepting them', async()=>{
+ const {inspectUiNodeTap,parseUiNodeTap}=await import('../scripts/lib/ui-isolated-linux.mjs');
+ const skipped='TAP version 13\n1..2\n# tests 2\n# suites 0\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 1\n# todo 0\n# duration_ms 5\n';
+ assert.deepEqual(inspectUiNodeTap(skipped,'tests/a.test.mjs'),{count:0,reason_code:'ui_node_tests_skipped'});
+ assert.equal(parseUiNodeTap(skipped,'tests/a.test.mjs'),0);
+ assert.deepEqual(inspectUiNodeTap(skipped.replace('# fail 0','# fail 1'),'tests/a.test.mjs'),{count:0,reason_code:'ui_node_tests_failed'});
+ assert.deepEqual(inspectUiNodeTap(skipped.replace('# tests 2','# tests 1'),'tests/a.test.mjs'),{count:0,reason_code:'ui_node_tests_failed'});
+ assert.deepEqual(inspectUiNodeTap('# skipped 1\n','tests/a.test.mjs'),{count:0,reason_code:'ui_node_tests_failed'});
+});

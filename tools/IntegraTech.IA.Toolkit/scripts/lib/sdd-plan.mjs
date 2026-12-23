@@ -65,6 +65,29 @@ export function inspectUiPlanInputs({repo,plan,selection}) {
   });
 }
 
+/** Bounded, advisory inspection of existing declared test sources. This is a
+ * hint, not a JavaScript parser or proof of platform coverage; never read
+ * outside ownership, execute source, or modify an approved plan. */
+export function inspectUiPlatformTestHints({repo,plan,selection}) {
+  if(selection?.platform!=='web'||selection.framework!=='react-vite')return [];
+  const hints=[];
+  for(const task of plan.phases.flatMap(phase=>phase.tasks)){
+    if(!['direct','indirect'].includes(task.experience_impact?.classification)&&!task.test_paths.some(path=>/^frontend\/tests\/.+\.spec\.(?:mjs|js|cjs)$/.test(path)))continue;
+    for(const path of task.test_paths){
+      if(!owns([...task.read_files,...task.write_files],path)||!/\.(?:test|spec)\.(?:mjs|js|cjs)$/.test(path))continue;
+      try{
+        const full=sourceFile(repo,path);assertNoLinks(full);
+        const stat=lstatSync(full);if(!stat.isFile()||stat.size>limit)continue;
+        const bytes=readFileSync(full);if(bytes.length>limit)continue;
+        const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+        const match=text.match(/\bskip\s*:\s*process\.platform\s*!==?\s*(['"])(win32|darwin|freebsd|aix|sunos)\1/);
+        if(match)hints.push({task_id:task.id,path,executor:'linux',target_platform:match[2],reason_code:'platform_skip_hint'});
+      }catch{/* A missing/unreadable prospective test is not a platform claim. */}
+    }
+  }
+  return hints;
+}
+
 /** Inspect approved-plan inputs only. Validation commands and intended test paths are data, never execution evidence. */
 export function inspectSDDPlan({ repo, plan, contextHash }) {
   assertNoLinks(repo);

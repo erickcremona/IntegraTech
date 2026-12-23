@@ -233,3 +233,20 @@ test('preflight de React/Vite identifica insumos faltantes apenas na leitura, se
  assert.deepEqual(inspectUiPlanInputs({repo:f.repo,plan:f.plan,selection:{platform:'desktop',framework:'wpf'}}),[]);
  assert.deepEqual(inspectUiPlanInputs({repo:f.repo,plan:f.plan,selection:undefined}),[]);
 });
+
+test('preflight sinaliza oráculos condicionados à plataforma Linux sem alterar o plano ou ler fora do escopo', async t=>{
+ const f=fixture(t),task=f.plan.phases[0].tasks[0];
+ const {inspectUiPlatformTestHints}=await import('../scripts/lib/sdd-plan.mjs');
+ const selection={platform:'web',framework:'react-vite'};
+ task.experience_impact={classification:'direct',rationale:'Fluxo local'};
+ const windows='tests/windows.test.mjs',portable='tests/portable.test.mjs',future='tests/future.test.mjs';
+ f.save(windows,"import test from 'node:test'; test('Windows real',{skip:process.platform!=='win32'},()=>{});");
+ f.save(portable,"import test from 'node:test'; test('Linux real',{skip:process.platform!=='linux'},()=>{});");
+ f.save('outside/data.test.mjs',"test('outside',{skip:process.platform!=='win32'},()=>{});");
+ task.test_paths=[windows,portable,future,'outside/data.test.mjs'];
+ const before=JSON.stringify(f.plan);
+ const hints=inspectUiPlatformTestHints({repo:f.repo,plan:f.plan,selection});
+ assert.deepEqual(hints,[{task_id:task.id,path:windows,executor:'linux',target_platform:'win32',reason_code:'platform_skip_hint'}]);
+ assert.equal(JSON.stringify(f.plan),before);
+ assert.deepEqual(inspectUiPlatformTestHints({repo:f.repo,plan:f.plan,selection:{platform:'desktop',framework:'wpf'}}),[]);
+});
