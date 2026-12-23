@@ -72,7 +72,7 @@ sh tools/IntegraTech.IA.Toolkit/scripts/bootstrap.sh --run dependencies --provid
 sh tools/IntegraTech.IA.Toolkit/scripts/bootstrap.sh --verify
 ```
 
-PowerShell: `-Mode Run -Arguments @('doctor','--quick','--provider','codex')`, `-Mode Run -Arguments @('dependencies','--provider','codex')` e `-Mode Verify`. Se usar Claude, informe `claude`, e para Cursor, `cursor`. Com Node do sistema e npm disponíveis, os comandos tradicionais continuam válidos. Use o launcher novamente para reutilizar o Node portátil. A evidência de verify deve ser da cópia e do ambiente atuais. Não confunda a checagem inicial com o aceite da adoção.
+PowerShell: `-Mode Run -Arguments @('doctor','--quick','--provider','codex')`, `-Mode Run -Arguments @('dependencies','--provider','codex')` e `-Mode Verify`. Se usar Claude, informe `claude`, e para Cursor, `cursor`. Com Node do sistema e npm disponíveis, os comandos tradicionais continuam válidos. Use o launcher novamente para reutilizar o Node portátil. A evidência de verify deve ser da cópia e do ambiente atuais. Não confunda a checagem inicial com o aceite da adoção. Observe também `research_route` no diagnóstico de dependências: um proxy sem política verificável bloqueia a coleta oficial, não a conversa de descoberta. Providencie cedo um executor autorizado com DNS e HTTPS direto ou uma rota verificável; não desligue o proxy ou TLS para forçar a coleta. A ausência de proxy não prova conectividade.
 
 ## 5. Preparar a tecnologia do produto, depois da descoberta
 

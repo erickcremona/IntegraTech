@@ -515,3 +515,23 @@ test('adoção registra bloqueio de ambiente automaticamente, sem duplicar e sem
   assert.equal(readFileSync(path,'utf8'),before);
   assert.equal(JSON.parse(readFileSync(join(f.repo,result.feedback.path),'utf8')).records.length,1);
 });
+
+test('pré-checagem avisa cedo sobre proxy sem bloquear descoberta nem escrever arquivos', options, async t => {
+  const f = await fixture();
+  t.after(() => rmSync(f.repo, { recursive: true, force: true }));
+  const cli = join(root, prefix, 'scripts/toolkit.mjs');
+  const marker = 'fixture-route-private-value';
+  const env = {...process.env, HTTPS_PROXY:'http://'+marker+'.invalid:8080', NO_PROXY:'public.example.org'};
+  for (const key of Object.keys(env)) if (/^(https_proxy|all_proxy)$/i.test(key) && key!=='HTTPS_PROXY') delete env[key];
+  const result = spawnSync(process.execPath, [cli,'adoption-preflight','--repo',f.repo,'--provider','cursor'], { env, encoding:'utf8' });
+  if (['EPERM','EACCES'].includes(result.error?.code)) return t.skip('Host bloqueia subprocesso da CLI');
+  assert.equal(result.status,2,result.stderr);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.research_route.status,'blocked');
+  assert.equal(report.discovery_allowed,true);
+  assert.ok(report.blockers.some(item => item.id==='research_route' && item.reason_code==='research_proxy_unverified'));
+  assert.match(report.next_step,/continue a descoberta/i);
+  assert.doesNotMatch(result.stdout+result.stderr,new RegExp(marker));
+  assert.equal(existsSync(join(f.repo,'.scratch')),false);
+  assert.equal(JSON.parse(readFileSync(join(f.repo,'project.json'),'utf8')).is_model,true);
+});

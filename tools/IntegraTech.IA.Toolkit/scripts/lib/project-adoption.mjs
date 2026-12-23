@@ -169,7 +169,9 @@ async function runAdoption({ progress, repo, name, context, dryRun = false, insp
           &&Array.isArray(report.checks)&&report.checks.some(check=>check?.check==='secret_patterns'&&check.status==='blocked');
       }
     }catch{/* An unreadable diagnostic does not grant permission. */}
+    const researchRoute = readinessReport.dependencies.research_route;
     const blockers = [
+      ...(researchRoute?.status === 'blocked' ? [{id: 'research_route', status: 'blocked', reason_code: researchRoute.reason_code, reason: researchRoute.next_action}] : []),
       ...(gitBlocker ? [gitBlocker] : []),
       ...readinessReport.dependencies.checks.filter(item => item.required && item.status !== 'available')
         .map(({ id, status, reason }) => ({ id, status, reason: reason ?? null })),
@@ -179,6 +181,8 @@ async function runAdoption({ progress, repo, name, context, dryRun = false, insp
       ? 'Pré-checagem bloqueada. A descoberta pode continuar; veja as pendências no resultado.'
       : 'Pré-checagem concluída. Próximo passo: preparar a adoção.');
     return { status: blockers.length ? 'blocked' : 'ready_for_preparation', blockers,
+      discovery_allowed: true,
+      research_route: researchRoute ?? {status: 'not_checked', reason_code: 'research_network_not_checked', network: 'not_checked', next_action: 'A coleta oficial ainda precisa verificar o acesso às fontes antes de materializar.'},
       provider: selectedProvider, reviewers: readinessReport.dependencies.providers.map(({ id, status }) => ({ id, status })),
       model_verification: {
         status: readinessReport.verification ? 'current' : 'verification_required',
