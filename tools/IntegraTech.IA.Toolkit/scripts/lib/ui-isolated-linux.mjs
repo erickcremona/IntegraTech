@@ -364,7 +364,12 @@ function dockerRun({source,staging,mounts,entry,args,deadline,uid,gid,journal,wo
   const finished=inspect();
   if(finished.status!==0||finished.error)return blocked('ui_cleanup_unconfirmed',true);
   const state=JSON.parse(finished.stdout).State;
-  if(executed.error||state.Running||state.OOMKilled||executed.status!==state.ExitCode)return blocked(executed.error?.code==='ETIMEDOUT'?'timeout':'ui_executor_failed',true);
+  if(executed.error||state.Running||state.OOMKilled||executed.status!==state.ExitCode){
+   // Fixed categories only; Docker diagnostics may contain host paths.
+   const detail=String(executed.stderr??'')+' '+String(state.Error??'');
+   const reason=executed.error?.code==='ETIMEDOUT'?'timeout':state.Running?'ui_container_running':state.OOMKilled?'ui_container_oom':/no such file or directory/i.test(detail)?'ui_container_file_missing':/permission denied|operation not permitted/i.test(detail)?'ui_container_permission':/read-only file system/i.test(detail)?'ui_container_readonly':/mount/i.test(detail)?'ui_container_mount':/failed to create task|failed to start|runtime create failed/i.test(detail)?'ui_container_start_failed':'ui_container_exit_mismatch';
+   return blocked(reason,true);
+  }
   return {status:state.ExitCode===0?'passed':'failed',stdout:executed.stdout,execution_started:true};
  }finally{
   // Creation timeout may still have created a stopped container. Resolve only
@@ -411,13 +416,13 @@ export async function executeUi({source,staging,candidate,supplement,plan,deadli
   // Restore sees only lock/package metadata, immutable public cache, and
   // one writable staging dependency directory; it never sees candidate code.
   let r=runner([[pkgDir,'/candidate/frontend'],[deps,'/candidate/frontend/node_modules',true],[source.cache,'/npm-source'],[job,'/job.json'],[probe,'/runner/driver.mjs']],['/runner/driver.mjs','restore']);
-  if(r.status!=='passed'||r.stdout.trim()!=='restore_passed'){const d=/^trusted_probe_failed:([a-z_]{1,48})$/.exec((r.stdout??'').trim());return status(d?'ui_dependency_restore_'+d[1]:'ui_dependency_restore');}
+  if(r.status!=='passed'||r.stdout.trim()!=='restore_passed'){const d=/^trusted_probe_failed:([a-z_]{1,48})$/.exec((r.stdout??'').trim());return status(d?'ui_dependency_restore_'+d[1]:r.reason_code&&/^[a-z_]{1,60}$/.test(r.reason_code)?'ui_dependency_restore_'+r.reason_code:'ui_dependency_restore');}
   const depsHash=treeDigest(deps,deadline,{links:true});
   const base=[[root,'/candidate'],[deps,'/candidate/frontend/node_modules']];
   // The trusted browser probe runs with metadata only, before Vite/candidate
   // code and with verified readonly packages. It cannot be modified by tests.
   r=runner([[pkgDir,'/candidate/frontend'],[deps,'/candidate/frontend/node_modules'],[source.browsers,'/browsers'],[job,'/job.json'],[probe,'/runner/driver.mjs']],['/runner/driver.mjs','browser']);
-  if(r.status!=='passed'||r.stdout.trim()!=='browser_probe_passed'){const d=/^trusted_probe_failed:([a-z_]{1,48})$/.exec((r.stdout??'').trim());return status(d?'ui_browser_unavailable_'+d[1]:'ui_browser_unavailable');}
+  if(r.status!=='passed'||r.stdout.trim()!=='browser_probe_passed'){const d=/^trusted_probe_failed:([a-z_]{1,48})$/.exec((r.stdout??'').trim());return status(d?'ui_browser_unavailable_'+d[1]:r.reason_code&&/^[a-z_]{1,60}$/.test(r.reason_code)?'ui_browser_unavailable_'+r.reason_code:'ui_browser_unavailable');}
   // No host-controlled candidate code precedes UI validation. Node tests run
   // with immutable source and isolated loopback/storage in each container.
   const nodeResults=[];
