@@ -132,6 +132,36 @@ export async function verifyResearch({ context, preparation, request = httpsRequ
   }
 }
 
+// Read-only diagnostic: an available source is not a receipt or an adoption
+// approval. Audit the full selected list with the same guarded transport.
+export async function diagnoseResearch({ context, preparation, request = httpsRequest, offline = false }) {
+  inspectPreparation({ context, preparation });
+  if (preparation.sources.length > 12) throw new Error('Máximo de 12 fontes por levantamento; priorize cobertura relevante.');
+  const targets = preparation.sources.map(source => {
+    const host = publicHttps(source.url).hostname;
+    const required = source.required || preparation.coverage.some(c => c.source_ids.includes(source.id)) || preparation.synthesis.some(s => s.source_ids.includes(source.id)) || Boolean(preparation.capability_recommendations?.items?.some(item => item.source_ids.includes(source.id)));
+    if (source.receipt) inspectReceipts({ sources:[source], coverage:[], synthesis:[] });
+    return { source, id:source.id, host, required };
+  });
+  const sources = [];
+  for (const { source, ...target } of targets) {
+    if (offline) { sources.push({ ...target, status:'not_checked' }); continue; }
+    try {
+      const current = await consult(source, request);
+      const same = source.receipt && source.receipt.content_sha256 === current.content_sha256 && source.receipt.final_url === current.final_url;
+      const status = !source.receipt ? 'accessible' : same ? 'unchanged' : 'changed';
+      sources.push({ ...target, status, ...(status === 'changed' ? { reason_code:'source_changed' } : {}) });
+    } catch {
+      // Do not copy a transport exception, body, source path, credentials
+      // or query string into a report that may be shared.
+      sources.push({ ...target, status:'blocked', reason_code:'source_unavailable' });
+    }
+  }
+  const blocked = sources.some(source => source.required && ['blocked','changed'].includes(source.status));
+  return { status:offline ? 'inputs_valid' : blocked ? 'blocked' : 'observed', approval:false, network:offline ? 'not_checked' : 'attempted', sources,
+    next_step:offline ? 'Valide a rota de pesquisa e execute o diagnóstico online ou a coleta.' : blocked ? 'Restaure o acesso às fontes bloqueadas. Se mudaram, revise os achados contra a versão atual ou escolha uma publicação oficial equivalente. Depois gere novos comprovantes com research-collect.' : 'Execute research-collect e specialist-check para obter e revalidar os comprovantes; este diagnóstico não aprova a adoção.' };
+}
+
 export function verifyTechnologySources(decision, preparation) {
   const selection = decision.options.find(option => option.id === decision.selected_option);
   for (const reference of selection.source_urls) {

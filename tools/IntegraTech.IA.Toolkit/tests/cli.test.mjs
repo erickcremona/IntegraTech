@@ -173,3 +173,62 @@ test('dependencies distingue a prontidão das ferramentas da rota de pesquisa, s
     if (key) assert.match(report.research_route.next_action,/executor autorizado.*DNS.*HTTPS direto/i);
   }
 });
+
+test('pesquisa: configuração de capacidades incoerente é barrada antes da rede e sem saída parcial', async t => {
+  const {fullContext,preparationFor}=await import('./domain-fixture.mjs');
+  const repo=mkdtempSync(join(tmpdir(),'research-preflight-'));t.after(()=>rmSync(repo,{recursive:true,force:true}));
+  const context=join(repo,'context.json'),input=join(repo,'research.json'),output=join(repo,'collected.json');
+  const p=preparationFor();
+  p.capability_recommendations.categories[0].outcome='defer';
+  writeFileSync(context,JSON.stringify(fullContext));writeFileSync(input,JSON.stringify(p));
+  // Offline diagnosis must find the inconsistency without using transport.
+  let calls=0;
+  await assert.rejects(main(['research-diagnose','--context-file',context,'--preparation-file',input,'--offline'],{researchRequest:()=>{calls++;throw new Error('unexpected transport');}}),/Categoria plugins.*ausência/);
+  await assert.rejects(main(['research-collect','--context-file',context,'--preparation-file',input,'--output',output],{researchRequest:()=>{calls++;throw new Error('unexpected transport');}}),/Categoria plugins.*ausência/);
+  await assert.rejects(main(['specialist-check','--context-file',context,'--preparation-file',input],{researchRequest:()=>{calls++;throw new Error('unexpected transport');}}),/Categoria plugins.*ausência/);
+  const {existsSync}=await import('node:fs');
+  assert.equal(existsSync(output),false);
+  assert.equal(calls,0);
+});
+
+test('pesquisa: diagnóstico distingue indisponibilidade e mudança de conteúdo sem fabricar comprovantes', async t => {
+  const {fullContext,preparationFor}=await import('./domain-fixture.mjs');
+  const {readFileSync}=await import('node:fs');
+  const repo=mkdtempSync(join(tmpdir(),'research-diagnose-'));t.after(()=>rmSync(repo,{recursive:true,force:true}));
+  const context=join(repo,'context.json'),input=join(repo,'research.json');
+  const p=preparationFor();
+  p.sources[0].url='https://learn.microsoft.com/fixture-private-detail';
+  p.sources[0].receipt.final_url=p.sources[0].url;
+  const bytes=JSON.stringify(p);writeFileSync(input,bytes);writeFileSync(context,JSON.stringify(fullContext));
+  let calls=0;
+  const report=await main(['research-diagnose','--context-file',context,'--preparation-file',input],{researchRequest:async url=>{
+    calls++;if(url.includes('learn.microsoft.com'))throw new Error('private error body');
+    return {status:200,body:Buffer.from('different source bytes')};
+  }});
+  assert.equal(calls,2);assert.equal(report.status,'blocked');assert.equal(report.approval,false);
+  assert.deepEqual(report.sources.map(s=>[s.id,s.status]),[['technology','blocked'],['accessibility','changed']]);
+  assert.ok(!JSON.stringify(report).includes('private error body'));
+  assert.ok(!JSON.stringify(report).includes('fixture-private-detail'));
+  assert.equal(readFileSync(input,'utf8'),bytes);
+});
+
+test('pesquisa: prévia offline sem recibos não autoriza adoção nem impede coleta legítima',async t=>{
+  const {fullContext,preparationFor,researchRequest}=await import('./domain-fixture.mjs');
+  const {readFileSync,existsSync}=await import('node:fs');
+  const repo=mkdtempSync(join(tmpdir(),'research-offline-'));t.after(()=>rmSync(repo,{recursive:true,force:true}));
+  const context=join(repo,'context.json'),input=join(repo,'research.json'),output=join(repo,'receipts.json');
+  const p=preparationFor();
+  for(const source of p.sources)delete source.receipt;
+  const category=p.capability_recommendations.categories.find(c=>c.category==='tools');
+  category.outcome='recommend';category.item_ids=['tool-access'];
+  p.capability_recommendations.items.push({id:'tool-access',category:'tools',name:'Ferramenta de teste',decision:'recommend',scope:'developer_environment',rationale:'Validar interface com teste de acessibilidade',context_refs:['scope'],alternatives:['Revisão manual'],risks:[],source_ids:['accessibility']});
+  writeFileSync(context,JSON.stringify(fullContext));writeFileSync(input,JSON.stringify(p));
+  let calls=0;
+  const report=await main(['research-diagnose','--context-file',context,'--preparation-file',input,'--offline'],{researchRequest:()=>{calls++;return researchRequest();}});
+  assert.equal(report.status,'inputs_valid');assert.equal(report.approval,false);assert.equal(report.network,'not_checked');
+  assert.deepEqual(report.sources.map(s=>s.status),['not_checked','not_checked']);assert.equal(calls,0);assert.equal(existsSync(output),false);
+  const collected=await main(['research-collect','--context-file',context,'--preparation-file',input,'--output',output],{researchRequest:()=>{calls++;return researchRequest();}});
+  assert.equal(collected.status,'collected');assert.equal(calls,2);
+  const receipts=JSON.parse(readFileSync(output,'utf8'));assert.ok(receipts.sources.every(source=>source.receipt));
+  assert.equal((await main(['specialist-check','--context-file',context,'--preparation-file',output],{researchRequest})).status,'ready');
+});
