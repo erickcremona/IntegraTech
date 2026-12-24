@@ -79,6 +79,15 @@
       ],
       "guidance": "maui.md",
       "generator": null
+    },
+    {
+      "id": "electron",
+      "platform": "native",
+      "renderings": [
+        "native"
+      ],
+      "guidance": "electron.md",
+      "generator": null
     }
   ]
 }
