@@ -48,6 +48,7 @@ O aceite humano do desenho é distinto dos aceites técnico e de negócio. `ui-d
 | `angular` | Componentes, Material/CDK quando adequados, foco e acessibilidade | Não disponível |
 | `blazor` | SSR estático, Server, WebAssembly ou Auto | Não disponível |
 | `maui` | Controles e acessibilidade por plataforma nativa | Não disponível |
+| `electron` | Shell desktop, fronteiras de segurança, reuso de UI web e provas de instalação | Não disponível |
 
 Orientação não comprova execução em todas as versões: o perfil deve ser conferido contra a documentação da versão escolhida. Outras tecnologias podem ser recomendadas, mas exigem preparar um perfil próprio. O toolkit não troca a seleção por React para contornar um gerador ausente. React/Vite não é default da escolha.
 
@@ -184,3 +185,20 @@ Para `dotnet-mstest-offline-v1`, o feed local também aparece como `not_checked`
 Se a aplicação já tem uma referência visual, preserve o design ativo antes de preparar alternativas. Em projeto não vinculado, sem escritor SDD em uso, use `ui-design-init --proposal ID` para criar um rascunho em `references/interface-design-proposals/ID/design.json`. O identificador é único. Se contexto, tecnologia ou perfil mudaram, o rascunho é iniciado com os hashes atuais e sem aceitar a direção antiga como vigente: preserve o histórico e prepare novamente o briefing, as referências e o protótipo. Mantenha as novas imagens em caminhos novos e não sobrescreva as imagens aprovadas. `ui-design-hash --proposal ID` calcula o hash do conteúdo e `ui-design-check --proposal ID` confere briefing, referências, jornadas e protótipo, sem aprovar. Sem `--proposal`, os comandos mantêm o comportamento anterior.
 
 A pessoa responsável avalia a proposta e registra aceite humano real; use o contrato de aceite UX existente, acrescentando `proposal_id` e `base_design_sha256` informados na checagem. Somente então execute `ui-design-promote --proposal ID --approval-file PATH` (caminho relativo ao projeto). A promoção revalida o design ativo, proposta, protótipos e o aceite vinculado; mantém os bytes anteriores, o aceite original, uma cópia vinculada aos bytes arquivados da referência humana e recibos. Uma proposta já promovida, base modificada ou promoção interrompida não é repetida automaticamente. Preserve os registros e a reserva do escritor para reconciliação; uma promoção iniciada sem confirmação não libera a escrita automaticamente. A mudança de metadados não autoriza implementação, não altera checkpoints SDD nem dispensa replanejamento caso o inventário do plano materializado tenha mudado. A reserva local do escritor não é um lock distribuído; não edite projetos simultaneamente. Nenhuma checagem de documento substitui a revisão da interface renderizada.
+
+## Quando o produto ganha outra opção de frontend
+
+Adicionar uma opção não é substituir a experiência aprovada. Confirme se o usuário quer manter as anteriores e se a mesma base local/serviço deve ser reutilizada. Compare alternativas a partir da necessidade real, incluindo custo de distribuição, compatibilidade, operação e segurança. Mantenha o desenho e os dados preservados; escreva a decisão de evolução, escopo, compatibilidade e rollback antes de implementar. Um frontend separado pode reutilizar componentes e domínio, mas precisa também provar sua própria janela, distribuição, entrada e saída de dados.
+
+**Limite atual:** o contrato de tecnologia e o perfil de interface registram uma seleção primária. Ainda não existe schema de vários perfis ativos simultâneos, gerador de shell desktop ou executor isolado nativo Electron. Não troque artificialmente a seleção web por outra nem use o perfil web para atestar a janela desktop. Enquanto essa capacidade não existir, documente um candidato explícito de evolução e uma matriz por superfície no plano/decisão e preserve os gates atuais. Os agentes orientam e desenvolvem apenas no escopo autorizado; não declaram entrega formal se faltar o executor compatível. A nova orientação Electron é opcional, após pesquisa e escolha explícita, nunca stack padrão.
+
+| Evidência a separar | Exemplo de prova |
+|---|---|
+| Domínio compartilhado | Persistência, isolamento de dados e versão, migração/backup e regra de negócio |
+| Frontend existente | Regressão das jornadas, teclado, estados, layout e acessibilidade no executor adequado |
+| Frontend adicional | Mesmas jornadas prioritárias na janela real; caminhos, permissões e limites de segurança do novo host |
+| Interoperabilidade | Gravar em uma interface, abrir na outra, confirmar identidade, integridade, ausência de duplicação e concorrência/retomada |
+| Distribuição de cada opção | Artefato e hash, instalação sem pré-requisito não declarado, abertura, atualização/reinstalação, desinstalação sem apagar dados, rollback |
+| Limites | Sistema operacional/executor realmente observado versus Windows cliente/dispositivo, usuário padrão, diálogo nativo ou integração real não testados |
+
+No QA, se um teste de navegação bloqueada deixar o controlador aguardando um commit que não deve acontecer, investigue eventos do runtime e do controlador. Confirme também a URL/conteúdo efetivos, tentativas bloqueadas e ausência de requisições a uma origem sentinela local distinta. Não desative isolamento para fazer o controlador passar. Testes de browser e de componente podem ser reaproveitados; nenhum substitui a prova da janela/instalador. Registre observações separadas para um diálogo real e para um destino selecionado programaticamente pelo harness.
