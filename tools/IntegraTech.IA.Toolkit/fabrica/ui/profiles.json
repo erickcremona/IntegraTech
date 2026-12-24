@@ -88,6 +88,15 @@
       ],
       "guidance": "electron.md",
       "generator": null
+    },
+    {
+      "id": "android",
+      "platform": "native",
+      "renderings": [
+        "native"
+      ],
+      "guidance": "android.md",
+      "generator": null
     }
   ]
 }

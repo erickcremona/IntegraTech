@@ -49,6 +49,7 @@ O aceite humano do desenho é distinto dos aceites técnico e de negócio. `ui-d
 | `blazor` | SSR estático, Server, WebAssembly ou Auto | Não disponível |
 | `maui` | Controles e acessibilidade por plataforma nativa | Não disponível |
 | `electron` | Shell desktop, fronteiras de segurança, reuso de UI web e provas de instalação | Não disponível |
+| `android` | App nativo ou shell Android, SDK, APK, testes em emulador e dispositivo | Não disponível |
 
 Orientação não comprova execução em todas as versões: o perfil deve ser conferido contra a documentação da versão escolhida. Outras tecnologias podem ser recomendadas, mas exigem preparar um perfil próprio. O toolkit não troca a seleção por React para contornar um gerador ausente. React/Vite não é default da escolha.
 
