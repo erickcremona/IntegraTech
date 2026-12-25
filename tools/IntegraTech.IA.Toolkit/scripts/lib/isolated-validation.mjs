@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { constants, lstatSync, accessSync } from 'node:fs';
+import { constants, lstatSync, accessSync, existsSync } from 'node:fs';
 import { lstat, readdir, opendir, realpath, open, mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { tmpdir, platform } from 'node:os';
@@ -7,7 +7,7 @@ import { join, dirname, isAbsolute, relative, resolve, delimiter } from 'node:pa
 import { assertNoLinks } from './paths.mjs';
 import { scanText } from './secret-scan.mjs';
 import { symlinkCapability } from './host-capabilities.mjs';
-import {uiPlan,prepareUiSource,executeUi,pendingUiDockerJournal,uiTestKind} from './ui-isolated-linux.mjs';
+import {uiPlan,prepareUiSource,executeUi,pendingUiDockerJournal,uiTestKind,UI_REQUIRED_BUILD_INPUTS,UI_VITE_CONFIG_INPUTS} from './ui-isolated-linux.mjs';
 const MAX_FILE = 2 * 1024 * 1024, MAX_TOTAL = 32 * 1024 * 1024, MAX_FILES = 2048;
 export const MINIMUM_NODE_VERSION='24.14.0';
 export function nodeVersionSupported(version){
@@ -424,6 +424,13 @@ export async function validateIsolated({repo,files,profile,timeoutMs=120000,orac
   let uiSource;
   if(ui.required){
    if(dotnet||uiFramework!=='react-vite')return blocked('isolated_ui_executor_unavailable');
+   // The caller already filtered this inventory by the approved ownership.
+   // Check the effective source, not mere presence in the checkout: otherwise
+   // staging can be verified as complete yet lack the files required to build.
+   // Existence checks cover fixed Vite config names only; never copy or read
+   // bytes outside the effective inventory to repair incomplete ownership.
+   const required=[...UI_REQUIRED_BUILD_INPUTS,...UI_VITE_CONFIG_INPUTS.filter(path=>existsSync(join(root,path)))];
+   if(required.some(path=>!originals.has(path)))return {...blocked('ui_validation_inputs_missing'),execution_mode:'isolated'};
    uiSource=await prepareUiSource({repo,deadline,allowSyntheticFixture});
    if(uiSource.status!=='ready')return blocked(uiSource.reason_code);
    if(ui.reason)return blocked(ui.reason);
