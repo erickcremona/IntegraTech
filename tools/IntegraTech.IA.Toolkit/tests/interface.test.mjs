@@ -50,6 +50,11 @@ test('generation prepares only selected interface skill and provider adapters wi
   assert.ok(JSON.parse(readFileSync(join(repo,'references/traceability-graph.json'))).nodes.some(node=>node.source.path==='references/interface-profile.json'));
   assert.equal(JSON.parse(readFileSync(join(repo,'references/project-state.json'))).interface_profile_path,'references/interface-profile.json');
   assert.ok(readFileSync(join(repo,meta.skill_path),'utf8').includes('WCAG'));
+  const guidance=readFileSync(join(repo,meta.skill_path),'utf8');
+  assert.match(guidance,/área efetiva de toque/);
+  assert.match(guidance,/especificidade.*CSS/);
+  assert.match(guidance,/arquivo produzido.*reprodução/s);
+  assert.match(guidance,/Pedir nova proposta/);
   assert.equal(ui.prepareInterface({repo,dryRun:true}).status,'unchanged');
  }finally{rmSync(repo,{recursive:true,force:true});}
 });

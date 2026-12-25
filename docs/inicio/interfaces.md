@@ -203,3 +203,9 @@ Adicionar uma opção não é substituir a experiência aprovada. Confirme se o 
 | Limites | Sistema operacional/executor realmente observado versus Windows cliente/dispositivo, usuário padrão, diálogo nativo ou integração real não testados |
 
 No QA, se um teste de navegação bloqueada deixar o controlador aguardando um commit que não deve acontecer, investigue eventos do runtime e do controlador. Confirme também a URL/conteúdo efetivos, tentativas bloqueadas e ausência de requisições a uma origem sentinela local distinta. Não desative isolamento para fazer o controlador passar. Testes de browser e de componente podem ser reaproveitados; nenhum substitui a prova da janela/instalador. Registre observações separadas para um diálogo real e para um destino selecionado programaticamente pelo harness.
+
+### Responsividade e recursos criativos
+
+Quando aplicável, valide cada superfície com a matriz de jornadas em telas estreitas, orientação paisagem, fontes ampliadas e conteúdo longo, medindo dimensões e áreas de toque realmente renderizadas. Um estilo declarado não garante o resultado: regras mais específicas podem prevalecer. Registre todos os achados independentes por tela sem ocultar overflow nem relaxar o teste. Navegue pelos controles reais de retorno das subetapas; clique no menu ativo pode não remontar a tela.
+
+Para recursos assistidos por IA ou edição/exportação de mídia, mantenha propostas separadas do trabalho ativo, permita editar, recusar e solicitar outras, aplique somente com decisão do usuário e revalide uma saída modificada. Teste a reprodução/abertura do arquivo real, cancelamento, recuperação, formato e seletor de destino próprio da superfície. Não declare resultado salvo apenas por progresso/preview. Consulte a seção de evidência de responsividade e criação no guia de qualidade da experiência de interface. Essas orientações são condicionais ao escopo, não uma escolha tecnológica obrigatória.
