@@ -96,7 +96,7 @@ O IntegraTech ajuda a organizar esses passos, mas publicação externa, compras,
 - O agente deve usar somente os arquivos necessários; dados reais, documentos privados, segredos e credenciais não devem ser enviados a uma IA externa sem autorização específica. Detecção de padrões não garante anonimização perfeita.
 - Testes e revisões ficam vinculados à versão examinada. O toolkit diferencia teste real, simulação e etapa não verificada.
 - Revisões via IA podem consumir a franquia ou gerar custo conforme seu provedor. O toolkit não controla o faturamento externo e não transforma assinatura em créditos de API.
-- O modo de validação local usa as permissões do ambiente. Não presume isolamento do sistema operacional nem compatibilidade universal.
+- O modo de validação local usa as permissões do ambiente. Não presume isolamento do sistema operacional nem compatibilidade universal. O perfil web isolado compatível admite a preparação explícita de Chromium oficial shell ou completo headless, conforme as capacidades da jornada; as fontes e as provas obrigatórias precisam ser conferidas.
 
 [Capacidades e limites comprovados](docs/inicio/confiabilidade.md) · [Privacidade e segurança](SECURITY.md)
 

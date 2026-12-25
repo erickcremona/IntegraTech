@@ -146,17 +146,41 @@ function inspectImage(id){
  if(image.Id!==id||image.Os!=='linux'||image.Config?.Volumes&&Object.keys(image.Config.Volumes).length||!allowedRuntimeEnv(image.Config?.Env)||labels['org.integratech.ui.recipe']!==sourceRecipe||labels['org.integratech.ui.recipe-sha256']!==recipeSha()||labels['org.integratech.ui.runtime-lock-sha256']!==runtimeLockSha()||!/^sha256:[a-f0-9]{64}$/.test(labels['org.integratech.ui.base']??''))throw Error('ui_dependency_source_invalid');
  return {base_image_digest:labels['org.integratech.ui.base'],recipe:sourceRecipe,recipe_sha256:recipeSha(),runtime_lock_sha256:runtimeLockSha()};
 }
+// Full Chromium is an explicit, pinned alternative in the same backend.
+// A shell-only or mixed tree keeps the legacy shell behavior: it never
+// falls back to a full browser when the shell is absent/unavailable at launch.
+// Only the new full-only mode adds fields to the authorization manifest.
+const fullBrowserDescriptor=Object.freeze({name:'chromium',revision:'1254',browserVersion:'158.0.8127.18',executable:'chromium-1254/chrome-linux64/chrome'});
+export function selectUiBrowserSource(names){
+ if(!Array.isArray(names)||!names.every(name=>typeof name==='string'&&/^(?:chromium_headless_shell|chromium|ffmpeg)-\d+$/.test(name))||new Set(names).size!==names.length)throw Error('ui_dependency_source_invalid');
+ if(names.some(name=>name.startsWith('chromium_headless_shell-')))return {};
+ if(!names.includes('chromium-'+fullBrowserDescriptor.revision)||!names.every(name=>name==='chromium-'+fullBrowserDescriptor.revision||name==='ffmpeg-1013'))throw Error('ui_dependency_source_invalid');
+ return {browser_distribution:'chromium-full-v1',browser_descriptor:fullBrowserDescriptor};
+}
+export function validFullBrowserFile(stat){
+ return stat.isFile()&&stat.nlink===1&&stat.size>0&&stat.size<=512*1024*1024&&(stat.mode&0o111)!==0;
+}
+export function uiBrowserUse(manifest){
+ if(manifest.browser_distribution===undefined&&manifest.browser_descriptor===undefined)return {headless:true};
+ if(manifest.browser_distribution!=='chromium-full-v1'||JSON.stringify(manifest.browser_descriptor)!==JSON.stringify(fullBrowserDescriptor))throw Error('ui_dependency_source_invalid');
+ return {headless:true,channel:'chromium'};
+}
+export function uiBrowserConfig(manifest){
+ const use=uiBrowserUse(manifest);
+ return "export default {testDir:'/candidate/frontend/tests',timeout:120000,retries:0,workers:1,forbidOnly:true,use:"+(use.channel?"{headless:true,channel:'chromium'}":"{headless:true}")+",outputDir:'/tmp/test-results'};";
+}
 async function computeSourceManifest(repo,deadline){
  const root=contained(repo,'qa-artifacts/ui-executor'),cache=contained(root,'npm-cache'),browsers=contained(root,'browsers');
  if(!existsSync(cache)||!existsSync(browsers))throw Error('isolated_ui_executor_unavailable');
  if(readdirSync(cache).some(name=>name!=='_cacache')||!existsSync(join(cache,'_cacache')))throw Error('ui_dependency_source_invalid');
- if(!readdirSync(browsers).every(name=>/^(?:chromium_headless_shell|chromium|ffmpeg)-\d+$/.test(name)))throw Error('ui_dependency_source_invalid');
+ const browserSelection=selectUiBrowserSource(readdirSync(browsers));
+ if(browserSelection.browser_descriptor&&!validFullBrowserFile(lstatSync(contained(browsers,browserSelection.browser_descriptor.executable))))throw Error('ui_dependency_source_invalid');
  const idFile=contained(root,'docker-image-id');if(!existsSync(idFile)||lstatSync(idFile).size>128)throw Error('isolated_ui_executor_unavailable');
  const image_id=readFileSync(idFile,'utf8').trim();if(!/^sha256:[a-f0-9]{64}$/.test(image_id))throw Error('ui_dependency_source_invalid');
  const image=inspectImage(image_id);
  const pkg=readFileSync(contained(repo,'frontend/package.json')),lock=readFileSync(contained(repo,'frontend/package-lock.json'));
  if(!verifyUiPackage(JSON.parse(pkg),JSON.parse(lock)))throw Error('ui_package_contract');
- return {schema_version:1,backend:DOCKER_BACKEND,source_preparation:'explicit_public_lockfile_and_official_playwright',image_id,...image,package_sha256:digest(pkg),lock_sha256:digest(lock),cache_sha256:await sourceDigest(cache,deadline),browser_sha256:await sourceDigest(browsers,deadline)};
+ return {schema_version:1,backend:DOCKER_BACKEND,source_preparation:'explicit_public_lockfile_and_official_playwright',image_id,...image,package_sha256:digest(pkg),lock_sha256:digest(lock),cache_sha256:await sourceDigest(cache,deadline),browser_sha256:await sourceDigest(browsers,deadline),...browserSelection};
 }
 // Explicit operator/CI recording of prepared public sources. This is local
 // observed identity, not an externally authenticated provenance attestation.
@@ -410,7 +434,7 @@ function dockerRun({source,staging,mounts,entry,args,deadline,uid,gid,journal,wo
 export function trustedProbeReason(result,prefix){
  const output=String(result.stdout??'')+'\n'+String(result.stderr??'');
  const matches=[...output.matchAll(/^trusted_probe_failed:([a-z_]{1,48})\s*$/gm)];
- const valid=new Set(['job','cgroup','readonly','host_inaccessible','external_network','loopback','temporary_home','dependencies_mount','npm_cache','npm_ci','npm_ci_erofs','npm_ci_eacces','npm_ci_ebusy','npm_ci_enotcached','npm_ci_eintegrity','npm_ci_enospc','npm_ci_etimedout','npm_ci_eai_again','npm_ci_enetunreach','browser_mount','browser_import','browser_server_listen','browser_launch','browser_version','browser_local_page','browser_close','browser_server_close']);
+ const valid=new Set(['browser_executable','browser_capture','job','cgroup','readonly','host_inaccessible','external_network','loopback','temporary_home','dependencies_mount','npm_cache','npm_ci','npm_ci_erofs','npm_ci_eacces','npm_ci_ebusy','npm_ci_enotcached','npm_ci_eintegrity','npm_ci_enospc','npm_ci_etimedout','npm_ci_eai_again','npm_ci_enetunreach','browser_mount','browser_import','browser_server_listen','browser_launch','browser_version','browser_local_page','browser_close','browser_server_close']);
  const stage=matches.find(m=>valid.has(m[1]))?.[1];
  if(stage)return prefix+'_'+stage;
  if(result.reason_code&&/^[a-z_]{1,60}$/.test(result.reason_code))return prefix+'_'+result.reason_code;
@@ -434,6 +458,7 @@ export async function executeUi({source,staging,candidate,supplement,plan,deadli
  const sentinel=join(staging,'host-only-sentinel');writeFileSync(sentinel,'synthetic sentinel only');
  const probe=join(executableDir,'ui-sandbox-driver.mjs');
  const status=(reason,productFailure=false)=>({status:productFailure?'failed':'blocked',reason_code:reason,execution_started:started});
+ const cfg=join(staging,'playwright.config.mjs');
  const run=(root,files,nodeFiles,label)=>{
   const stage=join(staging,'ui-'+label);mkdirSync(stage);
   const {deps,dist}=prepareMounts(root,stage),pkgDir=join(stage,'metadata');mkdirSync(pkgDir);mkdirSync(join(pkgDir,'node_modules'));
@@ -441,7 +466,7 @@ export async function executeUi({source,staging,candidate,supplement,plan,deadli
   const pkg=JSON.parse(readFileSync(join(pkgDir,'package.json'))),lock=readFileSync(join(pkgDir,'package-lock.json'));
   if(!verifyUiPackage(pkg,JSON.parse(lock))||digest(lock)!==source.manifest.lock_sha256||digest(readFileSync(join(pkgDir,'package.json')))!==source.manifest.package_sha256)return status('ui_dependency_source_changed');
   readonlyStage(pkgDir);
-  const job=join(stage,'probe.json');writeFileSync(job,JSON.stringify({checkout_path:source.repo,sentinel,uid,backend:DOCKER_BACKEND}),{mode:0o444});
+  const job=join(stage,'probe.json');writeFileSync(job,JSON.stringify({checkout_path:source.repo,sentinel,uid,backend:DOCKER_BACKEND,...(source.manifest.browser_distribution?{browser_distribution:source.manifest.browser_distribution,browser_descriptor:source.manifest.browser_descriptor}:{})}),{mode:0o444});
   const runner=(mounts,args,workdir='/candidate/frontend',browserReport=false)=>{
    const r=dockerRun({source,staging,mounts,entry:node,args,deadline,uid,gid,journal,workingDir:workdir,browserReport});started ||= r.execution_started===true;return r;
   };
@@ -469,8 +494,6 @@ export async function executeUi({source,staging,candidate,supplement,plan,deadli
   r=runner(buildMounts,['/candidate/frontend/node_modules/vite/bin/vite.js','build','--configLoader','runner']);
   if(r.status!=='passed'||!existsSync(join(dist,'index.html')))return status('ui_build_failed',r.status==='failed');
   const distHash=treeDigest(dist,deadline);
-  const cfg=join(stage,'playwright.config.mjs');
-  writeFileSync(cfg,"export default {testDir:'/candidate/frontend/tests',timeout:120000,retries:0,workers:1,forbidOnly:true,use:{headless:true},outputDir:'/tmp/test-results'};",{mode:0o444});
   const browserResults=[];
   const testMounts=[...base,[dist,'/candidate/frontend/dist'],[source.browsers,'/browsers'],[cfg,'/runner/playwright.config.mjs']];
   for(const f of files){
@@ -486,6 +509,7 @@ export async function executeUi({source,staging,candidate,supplement,plan,deadli
  };
  try{
   source=await snapshotUiInputs(originalSource,staging,deadline);
+  writeFileSync(cfg,uiBrowserConfig(source.manifest),{flag:'wx',mode:0o444});
   const frozen=run(candidate,plan.frozenUi,nodeFrozen,'frozen');if(frozen.status!=='passed')return frozen;
   const current=run(supplement,plan.candidateUi,nodeRequested,'candidate');if(current.status!=='passed')return current;
   const again=await prepareUiSource({repo:originalSource.repo,deadline,allowSyntheticFixture:source.allowSyntheticFixture});

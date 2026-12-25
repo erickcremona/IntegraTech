@@ -2,7 +2,7 @@
 // when this program runs. Candidate tsc/Vite/Node/Playwright are separate
 // containers whose output and exit status the outer controller observes.
 import assert from 'node:assert/strict';
-import {readFile,writeFile,access,mkdir,cp,unlink} from 'node:fs/promises';
+import {readFile,writeFile,access,mkdir,cp,unlink,lstat,readlink,readdir} from 'node:fs/promises';
 import {createServer,connect} from 'node:net';
 import {createServer as createHttpServer} from 'node:http';
 import {spawnSync} from 'node:child_process';
@@ -64,23 +64,87 @@ if(mode==='restore'){
  await assert.rejects(writeFile('/candidate/frontend/node_modules/playwright-core/package.json','invalid'),e=>['EROFS','EACCES','EPERM'].includes(e.code));
  stage='browser_import';
  const {chromium}=await import(pathToFileURL('/candidate/frontend/node_modules/playwright-core/index.mjs'));
+ const full=job.browser_distribution==='chromium-full-v1';
+ assert.ok(full||job.browser_distribution===undefined&&job.browser_descriptor===undefined);
+ const descriptors=JSON.parse(await readFile('/candidate/frontend/node_modules/playwright-core/browsers.json','utf8'));
+ const expected=descriptors.browsers.find(b=>b.name===(full?'chromium':'chromium-headless-shell'));
+ let actualExecutable;
+ if(full){
+  stage='browser_executable';
+  // Playwright is pinned by the verified lock. The operator-selected
+  // descriptor must match the installed official package and immutable tree,
+  // not a channel provided by candidate code or a host-installed executable.
+  assert.deepEqual(job.browser_descriptor,{name:'chromium',revision:'1254',browserVersion:'158.0.8127.18',executable:'chromium-1254/chrome-linux64/chrome'});
+  assert.equal(expected?.revision,job.browser_descriptor.revision);
+  assert.equal(expected?.browserVersion,job.browser_descriptor.browserVersion);
+  actualExecutable='/browsers/'+job.browser_descriptor.executable;
+  assert.equal(chromium.executablePath(),actualExecutable);
+  const executable=await lstat(actualExecutable);
+  assert.ok(executable.isFile()&&executable.nlink===1&&executable.size>0&&(executable.mode&0o111)!==0);
+ }
  stage='browser_server_listen';
- const html='<h1>browser</h1>',sockets=new Set();
- const smoke=createHttpServer((_req,res)=>{res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Length':Buffer.byteLength(html),'Connection':'close'});res.end(html);});
+ const html='<h1>browser</h1>'+(full?'<button>Capture synthetic input</button>':''),sockets=new Set();
+ const smoke=createHttpServer((_req,res)=>{res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Length':Buffer.byteLength(html),'Connection':'close',...(full?{'Permissions-Policy':'microphone=(self), camera=()'}:{})});res.end(html);});
  smoke.on('connection',socket=>{sockets.add(socket);socket.once('close',()=>sockets.delete(socket));});
  await new Promise((resolve,reject)=>smoke.listen(0,'127.0.0.1',resolve).once('error',reject));
  let browser;
  try{
   stage='browser_launch';
-  browser=await chromium.launch({headless:true,timeout:10000});
+  browser=await chromium.launch({headless:true,timeout:10000,...(full?{channel:'chromium',args:['--use-fake-device-for-media-stream']}:{})});
   stage='browser_version';
-  const descriptors=JSON.parse(await readFile('/candidate/frontend/node_modules/playwright-core/browsers.json','utf8'));
-  const expected=descriptors.browsers.find(b=>b.name==='chromium-headless-shell');
   assert.ok(expected?.browserVersion);assert.equal(browser.version(),expected.browserVersion);
+  if(full){
+   stage='browser_executable';
+   // The trusted controller is the sole launcher here. Observe the actual
+   // browser child in the container PID namespace, not just a filename or
+   // a version string from a process which could be the legacy shell.
+   const children=[];
+   for(const pid of (await readdir('/proc')).filter(x=>/^\d+$/.test(x))){
+    try{
+     const status=await readFile('/proc/'+pid+'/status','utf8');
+     if(Number(status.match(/^PPid:\s+(\d+)$/m)?.[1])===process.pid)
+      children.push(await readlink('/proc/'+pid+'/exe'));
+    }catch{} // ephemeral processes can disappear; missing proof blocks
+   }
+   assert.ok(children.includes(actualExecutable));
+  }
   stage='browser_local_page';
-  const page=await browser.newPage();
-  await page.goto('http://127.0.0.1:'+smoke.address().port,{timeout:10000});
+  const page=await browser.newPage(),origin='http://127.0.0.1:'+smoke.address().port;
+  await page.goto(origin,{timeout:10000});
   assert.equal(await page.locator('h1').textContent(),'browser');
+  if(full){
+   stage='browser_capture';
+   // A synthetic input is requested ONLY by this trusted local smoke,
+   // with permission and a real click. No fake recorder, remote media,
+   // physical microphone, or product test substitution.
+   await page.context().grantPermissions(['microphone'],{origin});
+   await page.evaluate(()=>{
+    window.captureResult=new Promise((resolve,reject)=>{
+     document.querySelector('button').addEventListener('click',async()=>{
+      let stream;
+      try{
+       stream=await navigator.mediaDevices.getUserMedia({audio:true,video:false});
+       const track=stream.getAudioTracks()[0];
+       if(stream.getAudioTracks().length!==1||stream.getVideoTracks().length!==0||track?.readyState!=='live')throw Error();
+       const result=await new Promise((resolve,reject)=>{
+        const recorder=new MediaRecorder(stream);let bytes=0,started=false;
+        const timeout=setTimeout(()=>{if(recorder.state!=='inactive')recorder.stop();reject(Error());},5000);
+        recorder.addEventListener('start',()=>{started=true;},{once:true});
+        recorder.addEventListener('error',()=>{clearTimeout(timeout);reject(Error());},{once:true});
+        recorder.addEventListener('dataavailable',event=>{bytes+=event.data.size;if(bytes>0&&recorder.state==='recording')recorder.stop();});
+        recorder.addEventListener('stop',()=>{clearTimeout(timeout);resolve({bytes,started,inactive:recorder.state==='inactive'});},{once:true});
+        recorder.start(100);
+       });
+       stream.getTracks().forEach(t=>t.stop());
+       resolve({...result,released:track.readyState==='ended'});
+      }catch(error){stream?.getTracks().forEach(t=>t.stop());reject(error);}
+     },{once:true});
+    });
+   });
+   await page.locator('button').click({timeout:5000});
+   const result=await page.evaluate(()=>Promise.race([window.captureResult,new Promise((_,reject)=>setTimeout(()=>reject(Error()),7000))]));
+   assert.equal(result.started,true);assert.equal(result.inactive,true);assert.equal(result.released,true);assert.ok(result.bytes>0);
+  }
  }catch(error){console.log('trusted_probe_failed:'+stage);throw error;}
  finally{
   stage='browser_close';

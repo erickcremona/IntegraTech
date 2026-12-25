@@ -11,6 +11,11 @@ concurrency:
   cancel-in-progress: true
 jobs:
   verify-ui:
+    name: Verify UI (${{ matrix.browser }})
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [shell, full]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -25,11 +30,15 @@ jobs:
         run: |
           set -euo pipefail
           fixture="$RUNNER_TEMP/ui-fixture"
-          node tools/IntegraTech.IA.Toolkit/tests/fixtures/ui-isolated/verify.mjs --prepare "$fixture"
+          node tools/IntegraTech.IA.Toolkit/tests/fixtures/ui-isolated/verify.mjs --prepare "$fixture" "${{ matrix.browser }}"
           root="$fixture/qa-artifacts/ui-executor"
           mkdir -p "$root/npm-cache" "$root/browsers"
           ( cd "$fixture/frontend"; npm ci --cache "$root/npm-cache" --ignore-scripts --no-audit --no-fund
-            PLAYWRIGHT_BROWSERS_PATH="$root/browsers" node node_modules/playwright/cli.js install chromium --only-shell )
+            if [ "${{ matrix.browser }}" = full ]; then
+              PLAYWRIGHT_BROWSERS_PATH="$root/browsers" node node_modules/playwright/cli.js install chromium --no-shell
+            else
+              PLAYWRIGHT_BROWSERS_PATH="$root/browsers" node node_modules/playwright/cli.js install chromium --only-shell
+            fi )
           rm -rf "$fixture/frontend/node_modules" "$root/npm-cache/_logs" "$root/npm-cache/_update-notifier-last-checked" "$root/browsers/.links" "$root/browsers/__dirlock"
           chmod -R a+rX "$root"
           # Actual temporary filesystem limit probe, not a large host-disk write.
@@ -95,8 +104,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          node tools/IntegraTech.IA.Toolkit/tests/fixtures/ui-isolated/verify.mjs --record-source "$RUNNER_TEMP/ui-fixture"
-          node tools/IntegraTech.IA.Toolkit/tests/fixtures/ui-isolated/verify.mjs --verify "$RUNNER_TEMP/ui-fixture"
+          node tools/IntegraTech.IA.Toolkit/tests/fixtures/ui-isolated/verify.mjs --record-source "$RUNNER_TEMP/ui-fixture" "${{ matrix.browser }}"
+          node tools/IntegraTech.IA.Toolkit/tests/fixtures/ui-isolated/verify.mjs --verify "$RUNNER_TEMP/ui-fixture" "${{ matrix.browser }}"
       - name: Release dedicated fixture staging quota
         if: always()
         shell: bash

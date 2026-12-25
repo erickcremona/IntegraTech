@@ -7,8 +7,8 @@ import {fileURLToPath} from 'node:url';
 import {inventory,fingerprint} from '../../../scripts/lib/candidate.mjs';
 import {validateIsolated} from '../../../scripts/lib/isolated-validation.mjs';
 import {recordUiSources,authorizeUiSource,pendingUiDockerJournal} from '../../../scripts/lib/ui-isolated-linux.mjs';
-const [, ,action,folder]=process.argv;
-assert.ok(['--prepare','--record-source','--verify'].includes(action)&&folder);
+const [, ,action,folder,browserMode='shell']=process.argv;
+assert.ok(['--prepare','--record-source','--verify'].includes(action)&&folder&&['shell','full'].includes(browserMode));
 const repo=resolve(folder);
 const tests=['tests/domain.test.mjs','frontend/tests/journey.spec.mjs','frontend/tests/journey.a11y.spec.mjs'];
 if(action==='--prepare'){
@@ -25,13 +25,46 @@ test.beforeAll(async()=>{server=await preview({preview:{host:'127.0.0.1',port:0,
 test.afterAll(async()=>{await new Promise((resolve,reject)=>server.httpServer.close(err=>err?reject(err):resolve()));});
 const url=()=> 'http://127.0.0.1:'+server.httpServer.address().port;
 `;
+ const microphone=browserMode==='full'?`
+test.use({launchOptions:{args:['--use-fake-device-for-media-stream']}});
+test('actual synthetic microphone through the selected local browser',async({page,context})=>{
+ await page.goto(url());
+ await context.grantPermissions(['microphone'],{origin:url()});
+ // A fixture-only button creates a real user gesture; browser and
+ // MediaRecorder remain native. No physical microphone or external input.
+ await page.evaluate(()=>{
+  const button=document.createElement('button');button.textContent='Synthetic microphone verification';document.body.append(button);
+  window.syntheticCapture=new Promise((resolve,reject)=>button.addEventListener('click',async()=>{
+   let stream;
+   try{
+    stream=await navigator.mediaDevices.getUserMedia({audio:true,video:false});
+    const tracks=stream.getAudioTracks();
+    if(tracks.length!==1||stream.getVideoTracks().length!==0||tracks[0].readyState!=='live')throw Error('audio stream not observed');
+    const result=await new Promise((resolve,reject)=>{
+     const recorder=new MediaRecorder(stream);let bytes=0,started=false;
+     const timeout=setTimeout(()=>{if(recorder.state!=='inactive')recorder.stop();reject(Error('synthetic recording timed out'));},5000);
+     recorder.addEventListener('start',()=>{started=true;},{once:true});
+     recorder.addEventListener('error',()=>{clearTimeout(timeout);reject(Error('recording failed'));},{once:true});
+     recorder.addEventListener('dataavailable',e=>{bytes+=e.data.size;if(bytes>0&&recorder.state==='recording')recorder.stop();});
+     recorder.addEventListener('stop',()=>{clearTimeout(timeout);resolve({bytes,started,inactive:recorder.state==='inactive'});},{once:true});
+     recorder.start(100);
+    });
+    stream.getTracks().forEach(track=>track.stop());
+    resolve({...result,released:tracks[0].readyState==='ended'});
+   }catch(error){stream?.getTracks().forEach(track=>track.stop());reject(error);}
+  },{once:true}));
+ });
+ await page.getByRole('button',{name:'Synthetic microphone verification'}).click();
+ const result=await page.evaluate(()=>window.syntheticCapture);
+ expect(result.started).toBe(true);expect(result.inactive).toBe(true);expect(result.released).toBe(true);expect(result.bytes).toBeGreaterThan(0);
+});`:'';
  writeFileSync(join(repo,tests[1]),helper+`test('real neutral reference interaction',async({page})=>{
  await page.goto(url());await expect(page.getByRole('heading',{level:1})).toHaveText('Um ponto de partida para a interface.');
  await page.keyboard.press('Tab');await expect(page.getByRole('link',{name:'Ir para o conteúdo'})).toBeFocused();
  await page.getByRole('radio',{name:'Erro',exact:true}).check();
  await page.getByRole('button',{name:'Tentar novamente'}).click();
  await expect(page.getByRole('heading',{name:'Demonstração concluída',exact:true})).toBeVisible();
-});`);
+});`+microphone);
  writeFileSync(join(repo,tests[2]),helper+`import AxeBuilder from '@axe-core/playwright';
 test('actual axe on the local Chrome rendered page',async({page})=>{
  await page.goto(url());const axe=await new AxeBuilder({page}).analyze();
@@ -41,6 +74,7 @@ test('actual axe on the local Chrome rendered page',async({page})=>{
  console.log('Synthetic fixture materialized; no model or real data.');
 }else if(action==='--record-source'){
  const measured=await recordUiSources(repo);
+ assert.equal(measured.manifest.browser_distribution,browserMode==='full'?'chromium-full-v1':undefined);
  const root=join(repo,'qa-artifacts/ui-executor');mkdirSync(join(root,'evidence'));
  writeFileSync(join(root,'evidence/synthetic.json'),JSON.stringify({manifest_sha256:measured.sha256,scope:'synthetic_fixture',source_type:'synthetic_fixture_ci',reference:'Synthetic GitHub CI fixture only; not approval of product source.'}));
  console.log(JSON.stringify(authorizeUiSource({repo,manifestSha256:measured.sha256,sourceReference:'evidence/synthetic.json',approvedBy:'CI synthetic fixture',scope:'synthetic_fixture'})));
@@ -59,6 +93,7 @@ test('actual axe on the local Chrome rendered page',async({page})=>{
  assert.ok(['inventory','frozen_oracles','host_controls','node-tests-v1','ui_build','ui_browser','ui_accessibility'].every(id=>result.checks.some(check=>check.id===id&&check.code===0)));
  assert.ok(tests.every(path=>result.test_files.some(f=>f.path===path&&f.sha256===files[path]&&Number.isSafeInteger(f.test_count)&&f.test_count>0)));
  assert.equal(result.ui_execution.frozen_test_files.length,2);assert.equal(result.ui_execution.candidate_test_files.length,2);
+ for(const rows of [result.ui_execution.frozen_test_files,result.ui_execution.candidate_test_files])assert.equal(rows.find(row=>row.path===tests[1]).test_count,browserMode==='full'?2:1);
  assert.deepEqual(Object.fromEntries(inventory(repo).map(x=>[x.path,x.sha256])),files);
  // Adversarial preflight checks on this synthetic fixture only; do not start
  // any candidate process with absent oracles or substituted source identity.

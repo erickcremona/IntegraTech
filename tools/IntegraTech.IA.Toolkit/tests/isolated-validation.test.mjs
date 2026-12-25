@@ -508,6 +508,33 @@ test('bounded browser attachment capture transports a valid pretty JSON report a
  assert.equal(inspectUiBrowserResult({status:'passed',stdout:captured.stdout.slice(0,-5)},file,false).count,0);
 });
 
+test('SIMULATED UI source mode is pinned for full-only, legacy shell for mixed, and rejects ambiguous full-only input',async()=>{
+ const {selectUiBrowserSource,uiBrowserUse,uiBrowserConfig,validFullBrowserFile}=await import('../scripts/lib/ui-isolated-linux.mjs');
+ const full=['chromium-1254','ffmpeg-1013'];
+ const selected=selectUiBrowserSource(full);
+ assert.deepEqual(selected,{browser_distribution:'chromium-full-v1',browser_descriptor:{name:'chromium',revision:'1254',browserVersion:'158.0.8127.18',executable:'chromium-1254/chrome-linux64/chrome'}});
+ assert.deepEqual(uiBrowserUse(selected),{headless:true,channel:'chromium'});
+ assert.deepEqual(uiBrowserUse({}),{headless:true});
+ assert.equal(uiBrowserConfig(selected),"export default {testDir:'/candidate/frontend/tests',timeout:120000,retries:0,workers:1,forbidOnly:true,use:{headless:true,channel:'chromium'},outputDir:'/tmp/test-results'};");
+ assert.equal(uiBrowserConfig({}),"export default {testDir:'/candidate/frontend/tests',timeout:120000,retries:0,workers:1,forbidOnly:true,use:{headless:true},outputDir:'/tmp/test-results'};");
+ // The selected full descriptor is exact, not an arbitrary path or flags.
+ for(const bad of [{browser_distribution:'unknown'}, {browser_descriptor:selected.browser_descriptor},
+   {...selected,browser_descriptor:{...selected.browser_descriptor,executable:'/tmp/chrome'}},
+   {...selected,browser_descriptor:{...selected.browser_descriptor,revision:'9999'}},
+   {...selected,browser_descriptor:{...selected.browser_descriptor,browserVersion:'999.0'}},
+   {...selected,browser_descriptor:{...selected.browser_descriptor,flags:['--no-sandbox']}}])
+   assert.throws(()=>uiBrowserUse(bad),/ui_dependency_source_invalid/);
+ const stat={isFile:()=>true,nlink:1,mode:0o755,size:12345};
+ assert.equal(validFullBrowserFile(stat),true);
+ for(const bad of [{mode:0o644},{nlink:2},{size:0},{isFile:()=>false}])
+   assert.equal(validFullBrowserFile({...stat,...bad}),false);
+ for(const bad of [[],['ffmpeg-1013'],['chromium-9999'],['chromium-1254','chromium-9999'],['chromium-1254','ffmpeg-9999'],['chromium-1254','.links']])
+   assert.throws(()=>selectUiBrowserSource(bad),/ui_dependency_source_invalid/);
+ // Legacy mixed trees always use shell, with no implicit fallback to full.
+ assert.deepEqual(selectUiBrowserSource([...full,'chromium_headless_shell-1254']),{});
+ assert.deepEqual(selectUiBrowserSource(['chromium_headless_shell-1254','ffmpeg-1013']),{});
+});
+
 test('isolated UI package contract pins reviewed public runner packages and rejects foreign sources or script changes', async()=>{
  const {verifyUiPackage}=await import('../scripts/lib/ui-isolated-linux.mjs');
  const pkg=JSON.parse(await (await import('node:fs/promises')).readFile(new URL('../fabrica/ui/react-vite/package.json',import.meta.url),'utf8'));
