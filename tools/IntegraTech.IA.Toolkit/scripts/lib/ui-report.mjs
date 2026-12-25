@@ -1,9 +1,26 @@
+// The reserved axe- namespace supports explicit states without accepting arbitrary
+// attachment names. Every such attachment must satisfy the same evidence contract.
+const isAxeName=name=>typeof name==='string'&&name.length<=64&&/^axe-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name);
 function axeAttachment(attachment){
  try{
-  if(attachment?.name!=='axe-results'||attachment.contentType!=='application/json'||typeof attachment.body!=='string'||attachment.body.length>1024*1024)return false;
-  const axe=JSON.parse(Buffer.from(attachment.body,'base64').toString('utf8')), url=new URL(axe.url);
-  return axe.testEngine?.name==='axe-core'&&typeof axe.testEngine.version==='string'&&url.protocol==='http:'&&url.hostname==='127.0.0.1'&&Array.isArray(axe.violations)&&!axe.violations.length&&Array.isArray(axe.passes)&&axe.passes.length>0&&axe.passes.every(p=>typeof p.id==='string'&&Array.isArray(p.nodes)&&p.nodes.length>0);
+  if(!isAxeName(attachment?.name)||attachment.contentType!=='application/json'||typeof attachment.body!=='string'||attachment.body.length>1024*1024)return false;
+  const decoded=Buffer.from(attachment.body,'base64');
+  if(decoded.toString('base64')!==attachment.body)return false;
+  const axe=JSON.parse(decoded.toString('utf8')), url=new URL(axe.url);
+  return axe.testEngine?.name==='axe-core'&&typeof axe.testEngine.version==='string'&&axe.testEngine.version.trim().length>0&&url.protocol==='http:'&&url.hostname==='127.0.0.1'&&Array.isArray(axe.violations)&&!axe.violations.length&&Array.isArray(axe.passes)&&axe.passes.length>0&&axe.passes.every(p=>typeof p.id==='string'&&Array.isArray(p.nodes)&&p.nodes.length>0);
  }catch{return false;}
+}
+function axeEvidence(attachments){
+ if(attachments===undefined)return 'missing';
+ if(!Array.isArray(attachments))return 'invalid';
+ const names=new Set();
+ for(const attachment of attachments){
+  const name=attachment?.name;
+  if(typeof name!=='string'||!name.startsWith('axe-'))continue;
+  if(!isAxeName(name)||names.has(name)||!axeAttachment(attachment))return 'invalid';
+  names.add(name);
+ }
+ return names.size?'valid':'missing';
 }
 // The Playwright stock JSON reporter, invoked once per explicit file. This
 // attests results from the approved tests, not honesty of arbitrary test code.
@@ -20,9 +37,9 @@ export function inspectUiReport(report,file,accessibility){
    for(const test of spec.tests??[]){
     if(test.status!=='expected'||test.results?.length!==1||test.results[0].status!=='passed')valid=false;
     if(accessibility){
-     const attachments=test.results?.[0]?.attachments;
-     if(attachments===undefined||Array.isArray(attachments)&&!attachments.some(a=>a?.name==='axe-results'))missingEvidence=true;
-     else if(!Array.isArray(attachments)||!attachments.some(axeAttachment))valid=false;
+     const evidence=axeEvidence(test.results?.[0]?.attachments);
+     if(evidence==='missing')missingEvidence=true;
+     else if(evidence==='invalid')valid=false;
     }
     count++;
    }

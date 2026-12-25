@@ -69,7 +69,12 @@ test('actual synthetic microphone through the selected local browser',async({pag
 test('actual axe on the local Chrome rendered page',async({page})=>{
  await page.goto(url());const axe=await new AxeBuilder({page}).analyze();
  expect(axe.violations).toHaveLength(0);expect(axe.passes.length).toBeGreaterThan(0);
- await test.info().attach('axe-results',{body:JSON.stringify(axe),contentType:'application/json'});
+ await test.info().attach('axe-initial-state',{body:JSON.stringify(axe),contentType:'application/json'});
+ await page.getByRole('radio',{name:'Erro',exact:true}).check();
+ await expect(page.getByRole('button',{name:'Tentar novamente'})).toBeVisible();
+ const errorState=await new AxeBuilder({page}).analyze();
+ expect(errorState.violations).toHaveLength(0);expect(errorState.passes.length).toBeGreaterThan(0);
+ await test.info().attach('axe-error-state',{body:JSON.stringify(errorState),contentType:'application/json'});
 });`);
  console.log('Synthetic fixture materialized; no model or real data.');
 }else if(action==='--record-source'){
