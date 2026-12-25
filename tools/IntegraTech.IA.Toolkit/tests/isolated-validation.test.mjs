@@ -483,6 +483,40 @@ test('diagnostic separates missing axe attachment from Playwright and accessibil
  assert.deepEqual(inspectUiReport(make([]),'other.a11y.spec.mjs',true),{count:0,reason_code:'ui_accessibility_failed'});
 });
 
+test('axe evidence accepts bounded named states, requires every recognized attachment and rejects ambiguity',async()=>{
+ const {inspectUiReport,parseUiReport}=await import('../scripts/lib/ui-report.mjs');
+ const file='audio.a11y.spec.mjs';
+ const axe={testEngine:{name:'axe-core',version:'4.14.0'},url:'http://127.0.0.1:1234/',violations:[],passes:[{id:'document-title',nodes:[{}]}]};
+ const attachment=(name,data=axe)=>({name,contentType:'application/json',body:Buffer.from(JSON.stringify(data)).toString('base64')});
+ const make=(attachments,status='passed')=>({stats:{expected:1,unexpected:0,flaky:0,skipped:0},errors:[],suites:[{file,specs:[{file,tests:[{status:'expected',results:[{status,attachments}]}]}]}]});
+ const consent=attachment('axe-audio-consent'),editor=attachment('axe-audio-editor'),legacy=attachment('axe-results');
+ const unrelated={name:'capture',contentType:'image/png',body:'anything'};
+ const pass={count:1,reason_code:null},fail={count:0,reason_code:'ui_accessibility_failed'},missing={count:0,reason_code:'ui_accessibility_evidence_missing'};
+ assert.deepEqual(inspectUiReport(make([consent,editor,unrelated]),file,true),pass);
+ assert.deepEqual(inspectUiReport(make([legacy,editor]),file,true),pass);
+ assert.equal(parseUiReport(make([consent,editor]),file,true),1);
+ assert.deepEqual(inspectUiReport(make([unrelated]),file,true),missing);
+ assert.deepEqual(inspectUiReport(make([attachment('other-results')]),file,true),missing);
+ assert.deepEqual(inspectUiReport(make(undefined),file,true),missing);
+ assert.deepEqual(inspectUiReport(make({}),file,true),fail);
+ for(const bad of [
+  attachment('axe-audio-editor',{...axe,violations:[{id:'color-contrast'}]}),
+  attachment('axe-audio-editor',{...axe,passes:[]}),
+  attachment('axe-audio-editor',{...axe,testEngine:{name:'other',version:'4.14.0'}}),
+  attachment('axe-audio-editor',{...axe,testEngine:{name:'axe-core',version:''}}),
+  attachment('axe-audio-editor',{...axe,url:'http://example.invalid/'}),
+  {...editor,body:'not-base64-json'},{...editor,contentType:'text/plain'},
+  {...editor,body:editor.body+'!'}, {...editor,body:'A'.repeat(1024*1024+1)},
+  attachment('axe-Audio'),attachment('axe-'+ 'a'.repeat(65)),
+  attachment('axe-two--states'),consent
+ ])assert.deepEqual(inspectUiReport(make([consent,bad]),file,true),fail);
+ assert.deepEqual(inspectUiReport(make([consent,editor],'skipped'),file,true),fail);
+ assert.deepEqual(inspectUiReport({...make([consent,editor]),stats:{expected:1,unexpected:0,flaky:0,skipped:1}},file,true),fail);
+ const two=make([consent]);two.stats.expected=2;
+ two.suites[0].specs[0].tests.push({status:'expected',results:[{status:'passed',attachments:[unrelated]}]});
+ assert.deepEqual(inspectUiReport(two,file,true),missing);
+});
+
 test('bounded browser attachment capture transports a valid pretty JSON report above the legacy 2 MiB limit',async()=>{
  const {uiAttachedCaptureLimit,uiAttachedOutputReason,inspectUiBrowserResult,parseUiReport}=await import('../scripts/lib/ui-isolated-linux.mjs');
  const {spawnSync}=await import('node:child_process');
