@@ -405,6 +405,18 @@ test('resume summary directs omitted UI inputs to a revised read scope, preservi
  }finally{rmSync(f.repo,{recursive:true,force:true});}
 });
 
+test('browser report output limit consumes started validation without approving or exposing report bytes',async()=>{
+ const f=fixture();
+ try{
+  const accepted=candidate(f),blocked=await engineering.validateCandidate({...f,expectedRevision:accepted.revision,validator:async()=>({status:'blocked',reason_code:'ui_browser_output_limit',execution_mode:'isolated',execution_started:true,stdout:'private report bytes'})});
+  const {taskRunSummary}=await import('../scripts/lib/task-run-summary.mjs');
+  const r=taskRunSummary({repo:f.repo,state:blocked});
+  assert.equal(blocked.status,'validation_blocked');assert.equal(blocked.attempts,1);assert.equal(r.validation.reason_code,'ui_browser_output_limit');assert.equal(r.validation.execution_started,true);
+  assert.match(r.next_action,/limite fixo de captura/);assert.match(r.next_action,/não remova anexos/);assert.doesNotMatch(JSON.stringify(blocked),/private report bytes/);assert.doesNotMatch(JSON.stringify(r),/private report bytes/);
+  assert.deepEqual(blocked.ownership,accepted.ownership);assert.deepEqual(blocked.oracle_files,accepted.oracle_files);assert.equal(blocked.engineering.candidate_sha256,accepted.engineering.candidate_sha256);
+ }finally{rmSync(f.repo,{recursive:true,force:true});}
+});
+
 test('restore diagnostics preserve bounded package identity without arbitrary provider output',async()=>{
  const f=fixture();
  try{

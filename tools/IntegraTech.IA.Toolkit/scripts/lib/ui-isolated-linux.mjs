@@ -124,8 +124,19 @@ export function allowedRuntimeEnv(rows){
 }
 const env={PATH:'/usr/bin:/bin',DOCKER_CONFIG:'/nonexistent-integratech-local-docker-config'};
 const hostArgs=['--host','unix:///var/run/docker.sock'];
+// Stock Playwright JSON includes base64 attachments and formatting. Use a
+// fixed 4 MiB capture per stream for that reporter only; all other Docker
+// commands keep their previous limits, and Docker log rotation stays 4m.
+export function uiAttachedCaptureLimit(browserReport=false){return (browserReport===true?4:2)*1024*1024;}
+export function uiAttachedOutputReason(result,browserReport=false){return browserReport===true&&result.error?.code==='ENOBUFS'?'ui_browser_output_limit':null;}
+export function inspectUiBrowserResult(result,file,accessibility){
+ const failed={count:0,reason_code:accessibility?'ui_accessibility_failed':'ui_browser_failed'};
+ if(result.reason_code==='ui_browser_output_limit')return {count:0,reason_code:result.reason_code};
+ if(result.status!=='passed')return failed;
+ try{return inspectUiReport(JSON.parse(result.stdout),file,accessibility);}catch{return failed;}
+}
 function dockerCommand(args,options={}){
- return spawnSync(docker,[...hostArgs,...args],{env,encoding:'utf8',timeout:5000,maxBuffer:2*1024*1024,killSignal:'SIGKILL',...options});
+ return spawnSync(docker,[...hostArgs,...args],{env,encoding:'utf8',timeout:5000,maxBuffer:uiAttachedCaptureLimit(),killSignal:'SIGKILL',...options});
 }
 function inspectImage(id){
  const result=dockerCommand(['image','inspect',id,'--format','{{json .}}']);
@@ -336,7 +347,7 @@ function validUiJournal(journal,staging){
  }catch{return false;}
 }
 function noMountInjection(path){return !/[,\r\n]/.test(path);}
-function dockerRun({source,staging,mounts,entry,args,deadline,uid,gid,journal,workingDir='/candidate/frontend'}){
+function dockerRun({source,staging,mounts,entry,args,deadline,uid,gid,journal,workingDir='/candidate/frontend',browserReport=false}){
  const identity=randomUUID(),name='integratech-ui-'+identity,label='org.integratech.ui-run='+identity;
  let id;
  boundedStaging(source.staging);
@@ -367,14 +378,14 @@ function dockerRun({source,staging,mounts,entry,args,deadline,uid,gid,journal,wo
      binds.length!==mounts.length||mounts.some(([path,target,writable=false])=>!binds.some(m=>m.Source===path&&m.Destination===target&&m.RW===writable)))return blocked('ui_backend_probe');
   const left=deadline-Date.now();if(left<1)return blocked('timeout');
   started=true;
-  const executed=dockerCommand(['start','-a',id],{cwd:staging,timeout:left});
+  const executed=dockerCommand(['start','-a',id],{cwd:staging,timeout:left,maxBuffer:uiAttachedCaptureLimit(browserReport)});
   const finished=inspect();
   if(finished.status!==0||finished.error)return blocked('ui_cleanup_unconfirmed',true);
   const state=JSON.parse(finished.stdout).State;
   if(executed.error||state.Running||state.OOMKilled||executed.status!==state.ExitCode){
    // Fixed categories only; Docker diagnostics may contain host paths.
    const detail=String(executed.stderr??'')+' '+String(state.Error??'');
-   const reason=executed.error?.code==='ETIMEDOUT'?'timeout':state.Running?'ui_container_running':state.OOMKilled?'ui_container_oom':/no such file or directory/i.test(detail)?'ui_container_file_missing':/permission denied|operation not permitted/i.test(detail)?'ui_container_permission':/read-only file system/i.test(detail)?'ui_container_readonly':/mount/i.test(detail)?'ui_container_mount':/failed to create task|failed to start|runtime create failed/i.test(detail)?'ui_container_start_failed':'ui_container_exit_mismatch';
+   const reason=uiAttachedOutputReason(executed,browserReport)??(executed.error?.code==='ETIMEDOUT'?'timeout':state.Running?'ui_container_running':state.OOMKilled?'ui_container_oom':/no such file or directory/i.test(detail)?'ui_container_file_missing':/permission denied|operation not permitted/i.test(detail)?'ui_container_permission':/read-only file system/i.test(detail)?'ui_container_readonly':/mount/i.test(detail)?'ui_container_mount':/failed to create task|failed to start|runtime create failed/i.test(detail)?'ui_container_start_failed':'ui_container_exit_mismatch');
    return blocked(reason,true);
   }
   return {status:state.ExitCode===0?'passed':'failed',stdout:executed.stdout,stderr:executed.stderr,exit_code:state.ExitCode,execution_started:true};
@@ -431,8 +442,8 @@ export async function executeUi({source,staging,candidate,supplement,plan,deadli
   if(!verifyUiPackage(pkg,JSON.parse(lock))||digest(lock)!==source.manifest.lock_sha256||digest(readFileSync(join(pkgDir,'package.json')))!==source.manifest.package_sha256)return status('ui_dependency_source_changed');
   readonlyStage(pkgDir);
   const job=join(stage,'probe.json');writeFileSync(job,JSON.stringify({checkout_path:source.repo,sentinel,uid,backend:DOCKER_BACKEND}),{mode:0o444});
-  const runner=(mounts,args,workdir='/candidate/frontend')=>{
-   const r=dockerRun({source,staging,mounts,entry:node,args,deadline,uid,gid,journal,workingDir:workdir});started ||= r.execution_started===true;return r;
+  const runner=(mounts,args,workdir='/candidate/frontend',browserReport=false)=>{
+   const r=dockerRun({source,staging,mounts,entry:node,args,deadline,uid,gid,journal,workingDir:workdir,browserReport});started ||= r.execution_started===true;return r;
   };
   // Restore sees only lock/package metadata, immutable public cache, and
   // one writable staging dependency directory; it never sees candidate code.
@@ -464,10 +475,9 @@ export async function executeUi({source,staging,candidate,supplement,plan,deadli
   const testMounts=[...base,[dist,'/candidate/frontend/dist'],[source.browsers,'/browsers'],[cfg,'/runner/playwright.config.mjs']];
   for(const f of files){
    const path=f.path.slice('frontend/tests/'.length),regex=path.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'$';
-   r=runner(testMounts,['/candidate/frontend/node_modules/@playwright/test/cli.js','test','--config','/runner/playwright.config.mjs','--reporter=json','--workers=1','--retries=0','--forbid-only',regex]);
-   let count=0,reason=f.kind==='accessibility'?'ui_accessibility_failed':'ui_browser_failed';
-   if(r.status==='passed'){try{const report=inspectUiReport(JSON.parse(r.stdout),path,f.kind==='accessibility');count=report.count;reason=report.reason_code??reason;}catch{}}
-   if(!count)return status(reason,r.status==='failed');
+   r=runner(testMounts,['/candidate/frontend/node_modules/@playwright/test/cli.js','test','--config','/runner/playwright.config.mjs','--reporter=json','--workers=1','--retries=0','--forbid-only',regex],'/candidate/frontend',true);
+   const {count,reason_code}=inspectUiBrowserResult(r,path,f.kind==='accessibility');
+   if(!count)return status(reason_code??(f.kind==='accessibility'?'ui_accessibility_failed':'ui_browser_failed'),r.status==='failed');
    browserResults.push({...f,test_count:count});
   }
   if(treeDigest(deps,deadline,{links:true})!==depsHash||treeDigest(dist,deadline)!==distHash)return status('ui_generated_inventory_changed');

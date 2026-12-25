@@ -483,6 +483,31 @@ test('diagnostic separates missing axe attachment from Playwright and accessibil
  assert.deepEqual(inspectUiReport(make([]),'other.a11y.spec.mjs',true),{count:0,reason_code:'ui_accessibility_failed'});
 });
 
+test('bounded browser attachment capture transports a valid pretty JSON report above the legacy 2 MiB limit',async()=>{
+ const {uiAttachedCaptureLimit,uiAttachedOutputReason,inspectUiBrowserResult,parseUiReport}=await import('../scripts/lib/ui-isolated-linux.mjs');
+ const {spawnSync}=await import('node:child_process');
+ const file='journey.spec.mjs',axe={testEngine:{name:'axe-core',version:'4.14.0'},url:'http://127.0.0.1:1234/',violations:[],passes:[{id:'document-title',nodes:[{}]}]};
+ // Synthetic report shaped like the stock Playwright JSON reporter with
+ // base64 screenshot bodies. This proves host capture, not a browser run.
+ const image=Buffer.alloc(256*1024,7).toString('base64');
+ const tests=Array.from({length:8},()=>({status:'expected',results:[{status:'passed',attachments:[{name:'capture',contentType:'image/png',body:image},{name:'axe-results',contentType:'application/json',body:Buffer.from(JSON.stringify(axe)).toString('base64')}]}]}));
+ const report={stats:{expected:8,unexpected:0,flaky:0,skipped:0},errors:[],suites:[{file,specs:[{file,tests}]}]};
+ const bytes=JSON.stringify(report,null,2)+'\n';
+ assert.ok(Buffer.byteLength(bytes)>2*1024*1024);assert.ok(Buffer.byteLength(bytes)<4*1024*1024);
+ const emit=(input,maxBuffer)=>spawnSync(process.execPath,['-e',"process.stdout.write(require('node:fs').readFileSync(0))"],{input,encoding:'utf8',timeout:10000,maxBuffer});
+ assert.equal(uiAttachedCaptureLimit(false),2*1024*1024);
+ assert.equal(emit(bytes,uiAttachedCaptureLimit(false)).error?.code,'ENOBUFS');
+ const captured=emit(bytes,uiAttachedCaptureLimit(true));
+ assert.equal(captured.error,undefined);assert.equal(captured.status,0);
+ assert.equal(captured.stdout,bytes);assert.equal(parseUiReport(JSON.parse(captured.stdout),file,true),8);
+ const overflow=emit('x'.repeat(4*1024*1024+1),uiAttachedCaptureLimit(true));assert.equal(overflow.error?.code,'ENOBUFS');
+ assert.equal(uiAttachedOutputReason(overflow,true),'ui_browser_output_limit');assert.equal(uiAttachedOutputReason(overflow,false),null);
+ assert.deepEqual(inspectUiBrowserResult({status:'blocked',reason_code:uiAttachedOutputReason(overflow,true),stdout:overflow.stdout},file,true),{count:0,reason_code:'ui_browser_output_limit'});
+ assert.deepEqual(inspectUiBrowserResult({status:'passed',stdout:captured.stdout},file,true),{count:8,reason_code:null});
+ assert.equal(inspectUiBrowserResult({status:'failed',stdout:captured.stdout},file,false).count,0);
+ assert.equal(inspectUiBrowserResult({status:'passed',stdout:captured.stdout.slice(0,-5)},file,false).count,0);
+});
+
 test('isolated UI package contract pins reviewed public runner packages and rejects foreign sources or script changes', async()=>{
  const {verifyUiPackage}=await import('../scripts/lib/ui-isolated-linux.mjs');
  const pkg=JSON.parse(await (await import('node:fs/promises')).readFile(new URL('../fabrica/ui/react-vite/package.json',import.meta.url),'utf8'));
