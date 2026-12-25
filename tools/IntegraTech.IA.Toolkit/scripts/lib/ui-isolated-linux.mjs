@@ -11,6 +11,8 @@ import {owns} from './candidate.mjs';
 import {inspectUiReport} from './ui-report.mjs';
 import {atomicFileWrite} from './adoption-recovery.mjs';
 export const DOCKER_BACKEND='linux-docker-network-none-v1';
+export const UI_REQUIRED_BUILD_INPUTS=Object.freeze(['frontend/index.html','frontend/package.json','frontend/package-lock.json']);
+export const UI_VITE_CONFIG_INPUTS=Object.freeze(['mjs','js','cjs','ts','mts','cts'].map(ext=>'frontend/vite.config.'+ext));
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const executableDir=dirname(fileURLToPath(import.meta.url));
 const browserMarker=/['"](?:@playwright\/test|playwright(?:-core)?|@axe-core\/playwright)(?:\/[^'"]*)?['"]/;

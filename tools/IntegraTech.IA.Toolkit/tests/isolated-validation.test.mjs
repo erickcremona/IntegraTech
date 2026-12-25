@@ -596,3 +596,28 @@ test('isolated UI distinguishes actual skipped tests from failures and forged co
  assert.deepEqual(inspectUiNodeTap(skipped.replace('# tests 2','# tests 1'),'tests/a.test.mjs'),{count:0,reason_code:'ui_node_tests_failed'});
  assert.deepEqual(inspectUiNodeTap('# skipped 1\n','tests/a.test.mjs'),{count:0,reason_code:'ui_node_tests_failed'});
 });
+
+test('React/Vite validation reports omitted ownership metadata before preparing any executor',()=>fixture(async repo=>{
+ const sources={
+  'tests/unit.test.mjs':"import test from 'node:test';test('unit',()=>{});",
+  'frontend/tests/journey.spec.mjs':"import {test} from '@playwright/test';test('journey',async()=>{});",
+  'frontend/tests/journey.a11y.spec.mjs':"import AxeBuilder from '@axe-core/playwright';import {test} from '@playwright/test';test('axe',async()=>{});",
+  'frontend/package.json':'{}','frontend/package-lock.json':'{}','frontend/index.html':'<!doctype html>',
+  'frontend/vite.config.mts':'export default {};'
+ };
+ for(const [path,source] of Object.entries(sources)){await mkdir(dirname(join(repo,path)),{recursive:true});await writeFile(join(repo,path),source);}
+ const all=Object.fromEntries(Object.entries(sources).map(([path,source])=>[path,digest(source)]));
+ const testPaths=Object.keys(sources).filter(path=>path.includes('tests/'));
+ const oracles={root:repo,files:Object.fromEntries(testPaths.map(path=>[path,all[path]]))};
+ for(const missing of ['frontend/package.json','frontend/package-lock.json','frontend/index.html','frontend/vite.config.mts']){
+  const files={...all};delete files[missing];
+  const args={repo,files,profile:'node-tests-v1',oracles,requestedTests:testPaths,requiredUiChecks:['ui_build','ui_browser','ui_accessibility'],uiFramework:'react-vite'};
+  const r=await actualValidateIsolated(args);
+  assert.equal(r.status,'blocked');assert.equal(r.reason_code,'ui_validation_inputs_missing');assert.equal(r.execution_started,false);
+  assert.ok(!r.checks.some(item=>item.id==='host_controls'));
+  assert.equal((await (await import('node:fs/promises')).readFile(join(repo,missing),'utf8')),sources[missing]);
+  assert.deepEqual(Object.keys(files).sort(),Object.keys(all).filter(path=>path!==missing).sort());
+ }
+ const complete=await actualValidateIsolated({repo,files:all,profile:'node-tests-v1',oracles,requestedTests:testPaths,requiredUiChecks:['ui_build','ui_browser','ui_accessibility'],uiFramework:'react-vite'});
+ assert.notEqual(complete.reason_code,'ui_validation_inputs_missing');assert.equal(complete.status,'blocked');assert.equal(complete.execution_started,false);
+}));

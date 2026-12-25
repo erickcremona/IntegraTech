@@ -220,9 +220,9 @@ test('preflight de React/Vite identifica insumos faltantes apenas na leitura, se
  task.experience_impact={classification:'direct',rationale:'Mudança de formulário'};
  task.read_files.push('frontend/src','frontend/tests');
  task.test_paths.push('frontend/tests/form.spec.mjs');
- for(const path of ['frontend/index.html','frontend/package.json','frontend/package-lock.json','frontend/playwright.config.mjs','frontend/vite.config.mjs','frontend/public/logo.svg'])f.save(path,'fixture');
+ for(const path of ['frontend/index.html','frontend/package.json','frontend/package-lock.json','frontend/playwright.config.mjs','frontend/vite.config.mjs','frontend/vite.config.mts','frontend/public/logo.svg'])f.save(path,'fixture');
  const before=JSON.stringify(f.plan);
- const missing=['frontend/index.html','frontend/package.json','frontend/package-lock.json','frontend/playwright.config.mjs','frontend/vite.config.mjs','frontend/public'];
+ const missing=['frontend/index.html','frontend/package.json','frontend/package-lock.json','frontend/playwright.config.mjs','frontend/vite.config.mjs','frontend/vite.config.mts','frontend/public'];
  assert.deepEqual(inspectUiPlanInputs({repo:f.repo,plan:f.plan,selection}),[{task_id:'register-task',missing_read_inputs:missing}]);
  assert.equal(JSON.stringify(f.plan),before);
  task.read_files.push(...missing);

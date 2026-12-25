@@ -8,6 +8,7 @@ import { posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateAgainstSchema } from './contracts.mjs';
 import { contained, assertNoLinks } from './paths.mjs';
+import {UI_REQUIRED_BUILD_INPUTS,UI_VITE_CONFIG_INPUTS} from './ui-isolated-linux.mjs';
 
 const limit = 256 * 1024;
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -53,8 +54,8 @@ const owns = (roots, path) => roots.some(root => path === root || path.startsWit
  */
 export function inspectUiPlanInputs({repo,plan,selection}) {
   if(selection?.platform!=='web'||selection.framework!=='react-vite')return [];
-  const required=['frontend/index.html','frontend/package.json','frontend/package-lock.json'];
-  const optional=['frontend/playwright.config.mjs','frontend/playwright.config.js','frontend/playwright.config.cjs','frontend/playwright.config.ts','frontend/vite.config.mjs','frontend/vite.config.js','frontend/vite.config.cjs','frontend/vite.config.ts','frontend/public'];
+  const required=[...UI_REQUIRED_BUILD_INPUTS];
+  const optional=['frontend/playwright.config.mjs','frontend/playwright.config.js','frontend/playwright.config.cjs','frontend/playwright.config.ts',...UI_VITE_CONFIG_INPUTS,'frontend/public'];
   required.push(...optional.filter(path=>existsSync(sourceFile(repo,path))));
   return plan.phases.flatMap(phase=>phase.tasks).filter(task=>
     ['direct','indirect'].includes(task.experience_impact?.classification)||

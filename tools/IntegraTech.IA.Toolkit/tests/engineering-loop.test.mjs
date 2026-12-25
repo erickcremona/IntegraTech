@@ -385,6 +385,19 @@ test('resume summary distinguishes environment blocking from candidate correctio
  }finally{rmSync(f.repo,{recursive:true,force:true});}
 });
 
+test('resume summary directs omitted UI inputs to a revised read scope, preserving writes and evidence',async()=>{
+ const f=fixture();
+ try{
+  const accepted=candidate(f);
+  const blocked=await engineering.validateCandidate({...f,expectedRevision:accepted.revision,validator:async()=>({status:'blocked',reason_code:'ui_validation_inputs_missing',execution_mode:'isolated',execution_started:false})});
+  const {taskRunSummary}=await import('../scripts/lib/task-run-summary.mjs');
+  const r=taskRunSummary({repo:f.repo,state:blocked});
+  assert.equal(r.validation.reason_code,'ui_validation_inputs_missing');assert.equal(r.validation.execution_started,false);
+  assert.match(r.next_action,/read_files/);assert.match(r.next_action,/novo aceite/);assert.match(r.next_action,/não amplie a escrita/);
+  assert.deepEqual(blocked.ownership,accepted.ownership);assert.deepEqual(blocked.oracle_files,accepted.oracle_files);
+ }finally{rmSync(f.repo,{recursive:true,force:true});}
+});
+
 test('restore diagnostics preserve bounded package identity without arbitrary provider output',async()=>{
  const f=fixture();
  try{
