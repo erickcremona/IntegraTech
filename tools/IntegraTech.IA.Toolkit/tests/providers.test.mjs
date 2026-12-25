@@ -26,6 +26,26 @@ test('provedores: capacidade ausente bloqueia sem fallback', async () => {
   assert.equal(old.status, 'incompatible');
 });
 
+test('diagnóstico de CLI não infere sessão, conta, franquia, faturamento ou isolamento',async()=>{
+ const {diagnoseProviders}=await import(moduleUrl);
+ const calls=[];
+ const report=await diagnoseProviders(async({command,args})=>{
+  calls.push([command,...args]);
+  if(args.includes('--version'))return {code:0,stdout:'Codex fixture 1.2.3'};
+  if(command==='codex')return {code:0,stdout:'--sandbox --output-schema --output-last-message --ephemeral Logged in with ChatGPT Plus fixture-private-account'};
+  return {code:null,error:'EPERM',stdout:'fixture-private-account'};
+ });
+ assert.deepEqual(calls,[['codex','exec','--help'],['codex','--version'],['claude','--help']]);
+ assert.equal(report[0].status,'available');assert.equal(report[1].status,'unavailable');
+ for(const row of report){
+  assert.equal(row.session_initialization,'not_checked');assert.equal(row.authentication,'not_checked');
+  assert.equal(row.account_identity,'not_verified');assert.equal(row.billing_mode,'not_verified');
+  assert.equal(row.included_usage,'not_verified');assert.equal(row.effective_isolation,'not_verified');
+  assert.equal(row.review_execution,'unverified');assert.match(row.next_action,/franquia/);
+ }
+ assert.doesNotMatch(JSON.stringify(report),/fixture-private-account|ChatGPT Plus/);
+});
+
 test('provedores: EPERM com PID observado não despacha novamente', async () => {
   const { runProcess } = await import(moduleUrl);
   const { EventEmitter } = await import('node:events');
