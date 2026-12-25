@@ -22,4 +22,6 @@ Obtenha casos de uso, regras e aceite do contexto/plano. Leia a decisão arquite
 
 O nome da apresentação não escolhe camadas. Mudança de perfil segue migração aprovada e SDD, nunca a reaplicação do gerador. Não adicionar banco, autenticação, integração ou mensageria sem necessidade confirmada.
 
+Quando uma consulta, prévia, conferência ou geração reutilizável puder materializar dados ou consumir recursos, diferencie replay da mesma chave de operação de equivalência lógica entre chaves distintas. Conforme o requisito, defina identidade pelo escopo autorizado, identidade/versão ou hash da origem, parâmetros e intenção; reutilize resultado válido com proteção contra concorrência na fronteira de persistência, sem criar cópias redundantes ao reabrir. Não deduplique resultados intencionalmente distintos nem atravesse escopos de autorização. Confira linhagem e integridade antes de reutilizar: resultado ausente, inválido ou corrompido exige tratamento explícito conforme contrato; recuse sucesso falso. Preserve originais, revisões e histórico, sem limpeza ou migração silenciosa.
+
 Valide a fase aprovada com testes relevantes e, quando aplicável, a execução e o ciclo de vida do produto. Para mudar apresentação ou arquitetura materialmente, documente a decisão e obtenha o aceite aplicável. Não confunda compilação com validação funcional.
