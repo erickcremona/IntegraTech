@@ -278,6 +278,13 @@ test('reviewer availability is checked before reservations are persisted', async
     assert.equal(blocked.status, 'review_blocked');
     assert.equal(blocked.engineering.review_attempts.length, 0);
     assert.equal(blocked.events.at(-1).type, 'review_preflight_blocked');
+    assert.equal(blocked.events.at(-1).reason, 'review_provider_unavailable');
+    const {taskRunSummary}=await import('../scripts/lib/task-run-summary.mjs');
+    const summary=taskRunSummary({repo:f.repo,state:blocked});
+    assert.match(summary.next_action,/CLI/);
+    assert.match(summary.next_action,/franquia/);
+    assert.match(summary.next_action,/isolamento/);
+    assert.match(summary.next_action,/não despache/i);
   } finally { rmSync(f.repo, { recursive: true, force: true }); }
 });
 

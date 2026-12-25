@@ -2,7 +2,7 @@ import { execFileSyncWithFileFallback as execFileSync } from './process-fallback
 import { existsSync, readFileSync } from 'node:fs';
 import { release } from 'node:os';
 import { join } from 'node:path';
-import { selectedProviders } from './provider-selection.mjs';
+import { selectedProviders, reviewReadinessDiagnostics } from './provider-selection.mjs';
 import { inspectResearchRoute } from './domain-research.mjs';
 import { MINIMUM_NODE_VERSION, nodeVersionSupported, resolveValidationDotnet, VALIDATION_INVENTORY_LIMITS } from './isolated-validation.mjs';
 export { MINIMUM_NODE_VERSION, nodeVersionSupported };
@@ -219,7 +219,7 @@ export function inspectValidationHost({ repo, provider, runner = run, dependenci
       next_action:'Se o SDK não for encontrado, configure DOTNET_ROOT com a pasta real absoluta, sem links. Confira o feed autorizado com dotnet-source-check e vincule sua identificação ao plano. Valide restore e testes reais no executor final; a sondagem não confirma o feed nem o resultado dos testes.'
     }
   ].map(profile => ({ ...profile, execution_mode: 'host_controlled', isolation: 'unverified', inventory_limits:VALIDATION_INVENTORY_LIMITS }));
-  const reviewers = dependencies({ repo, provider }).providers.map(({ id, status, cli_probe }) => ({ id, cli_status: status, cli_probe, review_execution: 'unverified' }));
+  const reviewers = dependencies({ repo, provider }).providers.map(({ id, status, cli_probe }) => ({ id, cli_status: status, cli_probe, ...reviewReadinessDiagnostics() }));
   return {
     schema_version: 1,
     host: { platform, os_release: release(), architecture: process.arch, node_version: process.versions.node },

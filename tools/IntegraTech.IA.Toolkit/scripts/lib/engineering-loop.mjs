@@ -270,7 +270,7 @@ export async function reviewCandidate({ repo, id, expectedRevision, dispatcher =
             try{const result=await providerProbe(state.provider,undefined,{timeoutMs:Math.min(15000,timeLeft)});if(result.status!=='available')unavailable='review_provider_unavailable';}
             catch{unavailable='review_provider_unavailable';}
           }
-          if(unavailable){state.status='review_blocked';delete state.engineering.operation;return save(repo,state,'review_preflight_blocked');}
+          if(unavailable){state.status='review_blocked';delete state.engineering.operation;return save(repo,state,'review_preflight_blocked',unavailable);}
         }
         // Persist every reservation before any child starts; interruption cannot replay peers.
         for(const {type,task}of jobs)state.engineering.review_attempts.push({type,task_id:task.task_id,candidate_sha256:state.engineering.candidate_sha256});

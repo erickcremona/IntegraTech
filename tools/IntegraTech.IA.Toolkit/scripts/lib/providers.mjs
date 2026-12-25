@@ -3,6 +3,7 @@ import { readFileSync, existsSync, statSync, mkdtempSync, writeFileSync, openSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadSchema } from './contracts.mjs';
+import { reviewReadinessDiagnostics } from './provider-selection.mjs';
 
 const capabilities = Object.fromEntries(['codex', 'claude'].map(name => [name,
   JSON.parse(readFileSync(new URL(`../../fabrica/providers/${name}.json`, import.meta.url), 'utf8')).required_flags]));
@@ -152,7 +153,7 @@ export async function diagnoseProviders(runner = runProcess) {
     const capability = await checkProvider(provider, runner);
     const version = capability.status === 'available' ? await runner({ command: provider, args: ['--version'], timeoutMs: 10000 }) : null;
     result.push({ ...capability, cli_version: version?.code === 0 ? version.stdout.match(/\d+\.\d+\.\d+(?:[-.][a-zA-Z0-9]+)*/)?.[0] ?? null : null,
-      authentication: 'not_checked', effective_isolation: 'not_verified', model: null });
+      ...reviewReadinessDiagnostics(), model: null });
   }
   return result;
 }

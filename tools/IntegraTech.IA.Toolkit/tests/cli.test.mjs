@@ -115,11 +115,17 @@ test('validation host reports blocked launch and keeps review and PSEC assurance
     minimum_node_version:'24.14.0', inventory_limits:{file_bytes:2*1024*1024,total_bytes:32*1024*1024,file_count:2048},
     execution_mode: 'host_controlled', isolation: 'unverified'
   });
-  assert.deepEqual(report.reviewers, [
+  assert.deepEqual(report.reviewers.map(({id,cli_status,cli_probe,review_execution})=>({id,cli_status,cli_probe,review_execution})), [
     { id: 'codex', cli_status: 'available', cli_probe: 'help_passed', review_execution: 'unverified' },
     { id: 'claude', cli_status: 'unverified', cli_probe: 'help_permission_denied', review_execution: 'unverified' },
     { id: 'cursor', cli_status: 'manual_confirmation', cli_probe: 'not_applicable', review_execution: 'unverified' }
   ]);
+  for(const row of report.reviewers){
+    assert.equal(row.session_initialization,'not_checked');assert.equal(row.authentication,'not_checked');
+    assert.equal(row.account_identity,'not_verified');assert.equal(row.billing_mode,'not_verified');
+    assert.equal(row.included_usage,'not_verified');assert.equal(row.effective_isolation,'not_verified');
+    assert.match(row.next_action,/franquia/);
+  }
   assert.equal(report.psec.status, 'unsupported');
   assert.equal(report.psec.disk_quota, 'not_enforced');
 });

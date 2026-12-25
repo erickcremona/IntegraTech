@@ -65,9 +65,15 @@ function nextAction(state) {
       const last=state.events?.at(-1);
       if(last?.type==='review_preflight_blocked'&&['review_visual_candidate_required','review_visual_input_invalid','review_visual_provider_unsupported','review_visual_transport_unavailable'].includes(last.reason))
         return 'A revisão exige imagem, mas o transporte visual seguro não está disponível para este pacote. Preserve a imagem e o candidato; não converta ou omita anexos nem repita a revisão antes de reconciliar a capacidade.';
+      if(last?.type==='review_preflight_blocked'&&last.reason==='review_provider_unavailable')
+        return 'A CLI do provedor não passou na sondagem de disponibilidade. Confira a instalação e a sessão no executor final; a ajuda não comprova conta, franquia, faturamento ou isolamento. Se essas garantias forem exigidas e ainda não houver evidência, não despache a revisão. Preserve candidato, oráculos e tentativas e só reavalie após resolver a causa.';
+      if(last?.type==='review_preflight_blocked'&&last.reason==='review_policy_blocked')
+        return 'A política bloqueou o papel de revisão antes do despacho desse lote. Confira as autorizações e os gates aplicáveis; não amplie permissões nem troque de provedor para contornar a decisão.';
+      if(status==='review_blocked'&&(state.engineering?.review_attempts??[]).length)
+        return 'Há tentativa de revisão reservada. A falha não comprova que nenhuma chamada ou cobrança ocorreu. Preserve os recibos e confira o resultado do executor e do provedor antes de propor nova autorização; não repita pareceres automaticamente.';
       const completed=new Set((state.engineering?.reviews??[]).map(item=>item.type));
       const pending=(state.engineering?.required_reviews??[]).filter(type=>!completed.has(type));
-      return pending.length?`Resolva os pareceres pendentes (${pending.join(', ')}) e reavalie o gate.`:'Reconcilie os pareceres e gates antes de avançar.';
+      return pending.length?`Resolva os pareceres pendentes (${pending.join(', ')}). Antes de enviar, confirme as garantias de conta, franquia, faturamento e isolamento que o usuário exige; se não puder comprová-las, preserve o candidato e não despache. Reavalie o gate após as evidências.`:'Reconcilie os pareceres e gates antes de avançar.';
     }
     case 'correction_pending': {
       const reason=state.engineering?.validation?.reason_code;
