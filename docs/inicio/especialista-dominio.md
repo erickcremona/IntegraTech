@@ -76,6 +76,23 @@ O registro não pode sobrescrever outro; use um novo id para uma nova versão do
 
 Qualquer mudança no contexto normalizado exige rever pesquisa, atualizar hashes/decisão e regenerar a skill antes do novo desenho. Enquanto o contexto for o mesmo, consultas de desenho usam a pesquisa persistida e íntegra, sem exigir conexão a cada leitura.
 
+### Atualizar recomendações de capacidades em projeto adotado
+
+Após mudança de contexto ou regeneração do especialista, verifique `capability-status` na cópia/gestão correta (para gestão vinculada, use o `--project ID` explícito conforme o fluxo de sistemas existentes). Um relatório `stale` é uma pendência real, não erro a ocultar: compare `report_context_sha256`, `current_context_sha256` e, quando presente, `integrity_matches`. Diferencie contexto atualizado, conteúdo alterado e contexto indisponível. Use o levantamento atual vinculado ao contexto; revise a cobertura das quatro categorias (plugins, skills, agents, ferramentas) e as fontes primárias exigidas.
+
+```powershell
+npm run toolkit -- capability-status --repo CAMINHO
+npm run toolkit -- research-diagnose --context-file CONTEXTO_ATUAL --preparation-file LEVANTAMENTO_ATUAL --offline
+npm run toolkit -- research-diagnose --context-file CONTEXTO_ATUAL --preparation-file LEVANTAMENTO_ATUAL
+npm run toolkit -- capability-report --repo CAMINHO --preparation-file LEVANTAMENTO_ATUAL_COM_COMPROVANTES
+npm run toolkit -- capability-status --repo CAMINHO
+```
+
+Execute o diagnóstico online e a atualização somente com acesso autorizado e insumos atuais. O diagnóstico separa estrutura, acesso e alteração de fonte; não grava comprovantes nem aprova o relatório. A atualização oficial `capability-report` reconsulta a pesquisa e valida as recomendações antes de gravar o relatório e seu vínculo no estado, preservando a versão anterior quando alterado. Não edite o hash no estado, não copie recomendações de outro contexto, não remova fontes obrigatórias nem trate um especialista pronto como prova de relatório atual. Se a consulta falhar ou mudar, siga a recuperação de pesquisa acima antes de tentar novamente. Se a falha for genérica, confira o caminho/identidade da gestão, hashes, contrato e diagnósticos atuais, permissões/lock e divergência de histórico, sem remover locks, apagar dados ou repetir a atualização sem mudança observável. Se persistir, explique o motivo comprovado ou declare que a causa ainda não foi determinada; preserve a pendência e não contorne o gate.
+
+Em uma atualização real, a primeira execução falhou; após diagnóstico confirmar as fontes inalteradas, a atualização oficial confirmou o relatório e preservou seu histórico, sem mudar o grafo. Isso não garante que todas as execuções futuras terão rede nem substitui outras verificações: após êxito, observe `capability-status: current`, confirme os hashes e o diff esperado (relatório, vínculo no estado e histórico aplicável), e execute os prechecks pertinentes. A atualização de recomendações não autoriza instalar ou usar capacidades, não substitui renovação do especialista nem declara plano aprovado. Se a prova vier de outro ambiente, confira o fechamento do conjunto de arquivos conforme [evidências de execução entre ambientes](confiabilidade.md#evidências-de-execução-entre-ambientes).
+
+
 ## Projeto existente e atualização
 
 Sem especialista, discovery/toolkit continuam disponíveis; design/business ficam bloqueados. Prepare o contexto completo no caminho indicado pelo estado, realize pesquisa atual e execute:
