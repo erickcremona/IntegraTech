@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "context_sha256": "073a55c4197ed5e1731f735ef0d08d920b2ef4362c70fdef48fdd456a5c2945f",
+  "technology_sha256": "abdc8d4f38eb341885a4a9283876230fbcbcaa22cb212e0d1857390d518cc0e4",
+  "sources": [
+    {
+      "id": "vite-guide",
+      "url": "https://raw.githubusercontent.com/vitejs/vite/v8.3.7/docs/guide/index.md",
+      "title": "Guia Vite v8.3.7",
+      "publisher": "Vite",
+      "authority": "Fonte oficial pública versionada; consultar e conferir antes de aprovar.",
+      "relevance": "Exemplo descartável de interface local acessível e stack compartilhada.",
+      "findings": [
+        "Guia distingue build estático de servidor de desenvolvimento; compatibilidade do produto não comprovada."
+      ],
+      "required": true,
+      "receipt": {
+        "final_url": "https://raw.githubusercontent.com/vitejs/vite/v8.3.7/docs/guide/index.md",
+        "accessed_at": "2026-12-26",
+        "content_sha256": "6a66574988783e1057b1d73ee4ed23a02e5f0e67b041ac4105fb930b5431194a",
+        "bytes": 11552
+      }
+    }
+  ],
+  "coverage": [
+    {
+      "topic": "Guia Vite v8.3.7",
+      "rationale": "Evidência explícita da proposta de interface do exemplo.",
+      "source_ids": [
+        "vite-guide"
+      ]
+    }
+  ],
+  "synthesis": [
+    {
+      "topic": "Guia Vite v8.3.7",
+      "kind": "external_finding",
+      "finding": "Guia distingue build estático de servidor de desenvolvimento; compatibilidade do produto não comprovada.",
+      "source_ids": [
+        "vite-guide"
+      ]
+    }
+  ]
+}

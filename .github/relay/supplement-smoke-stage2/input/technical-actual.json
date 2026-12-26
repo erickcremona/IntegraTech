@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "context_sha256": "073a55c4197ed5e1731f735ef0d08d920b2ef4362c70fdef48fdd456a5c2945f",
+  "technology_sha256": "abdc8d4f38eb341885a4a9283876230fbcbcaa22cb212e0d1857390d518cc0e4",
+  "sources": [
+    {
+      "id": "vite-guide",
+      "url": "https://raw.githubusercontent.com/vitejs/vite/v8.3.7/docs/guide/index.md",
+      "title": "Guia Vite v8.3.7",
+      "publisher": "Vite",
+      "authority": "Fonte oficial pública versionada; consultar e conferir antes de aprovar.",
+      "relevance": "Exemplo descartável de interface local acessível e stack compartilhada.",
+      "findings": [
+        "Guia distingue build estático de servidor de desenvolvimento; compatibilidade do produto não comprovada."
+      ],
+      "required": true,
+      "receipt": {
+        "final_url": "https://raw.githubusercontent.com/vitejs/vite/v8.3.7/docs/guide/index.md",
+        "accessed_at": "2026-12-26",
+        "content_sha256": "6a66574988783e1057b1d73ee4ed23a02e5f0e67b041ac4105fb930b5431194a",
+        "bytes": 11552
+      }
+    }
+  ],
+  "coverage": [
+    {
+      "topic": "Guia Vite v8.3.7",
+      "rationale": "Evidência explícita da proposta de interface do exemplo.",
+      "source_ids": [
+        "vite-guide"
+      ]
+    }
+  ],
+  "synthesis": [
+    {
+      "topic": "Guia Vite v8.3.7",
+      "kind": "external_finding",
+      "finding": "Guia distingue build estático de servidor de desenvolvimento; compatibilidade do produto não comprovada.",
+      "source_ids": [
+        "vite-guide"
+      ]
+    }
+  ],
+  "verification": {
+    "preparation_sha256": "66e8ceef525c0c28bda286092f502dd3993953c7fe459dbd7470e0a4a93c0c75",
+    "transport": "guarded-https-v1",
+    "transport_sha256": "f91b4ee38f1e612bfea50eb770ac9986d84f1f4bb3d9d0ba43c7e5934d273ffb",
+    "revalidated_at": "2026-12-26",
+    "source_map": [
+      {
+        "id": "wcag22",
+        "url": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/",
+        "origin": "domain",
+        "receipt_sha256": "76bb2b800dc407daf5d1d2e755c18a3267ef1ef796c813008bda5483e87c0aee"
+      },
+      {
+        "id": "react-manifest",
+        "url": "https://raw.githubusercontent.com/facebook/react/v19.3.1/packages/react/package.json",
+        "origin": "domain",
+        "receipt_sha256": "1559fd6ab9ff9bcc084a327362a22c74e746eba944e22eb112289c30ad229308"
+      },
+      {
+        "id": "vite-guide",
+        "url": "https://raw.githubusercontent.com/vitejs/vite/v8.3.7/docs/guide/index.md",
+        "origin": "technical",
+        "receipt_sha256": "6ee2f20333cfd052685ecf61ce4a2b486070d6ab7aafee149f181bc36e3a26ff"
+      }
+    ],
+    "observations": [
+      {
+        "id": "vite-guide",
+        "receipt": {
+          "final_url": "https://raw.githubusercontent.com/vitejs/vite/v8.3.7/docs/guide/index.md",
+          "accessed_at": "2026-12-26",
+          "content_sha256": "6a66574988783e1057b1d73ee4ed23a02e5f0e67b041ac4105fb930b5431194a",
+          "bytes": 11552
+        }
+      }
+    ]
+  }
+}

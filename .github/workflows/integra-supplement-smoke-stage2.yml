@@ -1,0 +1,117 @@
+name: IntegraTech - supplemental research real smoke stage 2
+on:
+  push:
+    branches: [dot/supplement-research-smoke-stage2]
+    paths:
+      - '.github/workflows/integra-supplement-smoke-stage2.yml'
+      - '.github/relay/supplement-smoke-stage2/**'
+permissions:
+  contents: read
+concurrency:
+  group: integra-supplement-smoke-stage2
+  cancel-in-progress: false
+jobs:
+  exercise:
+    if: github.repository == 'erickcremona/IntegraTech' && github.ref == 'refs/heads/dot/supplement-research-smoke-stage2'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact reviewed parent and diagnostic-only additions
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=5d8bc8f8fb6c299d7a51eaaefca5dec0a199a071
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = c8bf090942518a5a6cf1ba0fa0e9936730ed805e
+          test "$(git rev-list --parents -n 1 HEAD | wc -w)" = 2
+          test -z "$(git status --porcelain)"
+          export BASE
+          python3 - <<'PY'
+          import os,subprocess,json,pathlib,hashlib
+          r=pathlib.Path('.github/relay/supplement-smoke-stage2')
+          p=json.loads((r/'pins.json').read_text())
+          assert hashlib.sha256((r/'pins.json').read_bytes()).hexdigest()=='e690cee8ba21e4f7cbaa6f61d1afcdd77294fb221f4e8e77cfcaa5b7d20dc506'
+          assert p['base']==os.environ['BASE'] and p['tree']=='c8bf090942518a5a6cf1ba0fa0e9936730ed805e'
+          expected={'.github/workflows/integra-supplement-smoke-stage2.yml',str(r/'runner.mjs'),str(r/'pins.json'),*(str(r/'input'/n) for n in p['input_sha256'])}
+          x=subprocess.check_output(['git','diff','--name-status','-z',os.environ['BASE'],'HEAD']).decode().split('\0')
+          assert len(x)==2*len(expected)+1 and x[-1]=='' and len(expected)==16 and all(s=='A' for s,n in zip(x[0:-1:2],x[1:-1:2])) and {n for s,n in zip(x[0:-1:2],x[1:-1:2])}==expected
+          for n,h in p['input_sha256'].items():
+           f=r/'input'/n; assert f.is_file() and not f.is_symlink() and hashlib.sha256(f.read_bytes()).hexdigest()==h
+          PY
+          echo 'e519288243bcb9399961c4067bda5e1397208789706639984e523620dd2082ad  .github/relay/supplement-smoke-stage2/runner.mjs' | sha256sum -c -
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Exercise actual guarded creation adoption and interface preparation
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}"
+          test "$(node --version)" = v24.24.0
+          for provider in codex claude cursor cursor-agent; do
+            if command -v "$provider" >/dev/null 2>&1; then exit 2; fi
+          done
+          umask 077
+          PRIVATE="$(mktemp -d "$RUNNER_TEMP/supplement-stage2-private.XXXXXX")"
+          trap 'rm -rf -- "$PRIVATE"' EXIT
+          OUT="$RUNNER_TEMP/supplement-smoke-stage2"
+          mkdir "$OUT" "$PRIVATE/model" "$PRIVATE/adopt" "$PRIVATE/work"
+          git archive --format=tar "$(git rev-parse HEAD^)" >"$PRIVATE/model.tar"
+          tar -xf "$PRIVATE/model.tar" -C "$PRIVATE/model"
+          tar -xf "$PRIVATE/model.tar" -C "$PRIVATE/adopt"
+          RUNNER="$GITHUB_WORKSPACE/.github/relay/supplement-smoke-stage2/runner.mjs"
+          node --check "$RUNNER"
+          RC=0
+          timeout 1560s node "$RUNNER" "$PRIVATE/model" "$PRIVATE/adopt" "$PRIVATE/work" "$OUT" run >/dev/null 2>&1 || RC=$?
+          if [ ! -f "$OUT/stage2.json" ]; then
+            test -z "$(find "$OUT" -mindepth 1 -maxdepth 1 -print -quit)"
+            python3 - "$OUT/stage2.json" "$RC" <<'PY'
+          import json,sys
+          out,rc=sys.argv[1:]
+          d=dict(schema='supplement-real-smoke-stage2-v1',classification='authorized_fictional_disposable_smoke_only',base='5d8bc8f8fb6c299d7a51eaaefca5dec0a199a071',tree='c8bf090942518a5a6cf1ba0fa0e9936730ed805e',stage1_artifact=17941634904,stage1_zip_sha256='422b12fed645b22059b880aec4cfa38c1d7db7b3b56080d915d2fd0b3a3ba1f5',context_sha256='073a55c4197ed5e1731f735ef0d08d920b2ef4362c70fdef48fdd456a5c2945f',technical_research_sha256='4c32c0b304174df967c6bcfb003f202995e509c604c2243f3ccaf8c5db3c9508',approval_scope='human_authorized_exact_fictional_test_only',business_authorized=False,production_claim=False,external_actions_authorized=False,provider_invoked=False,product_build_install_or_generation=False,network_isolation='not_asserted',result='blocked',steps=[],observations={},failure=dict(phase='runner',reason='outer_timeout' if rc=='124' else 'no_safe_report'))
+          open(out,'x').write(json.dumps(d,indent=2)+'\n')
+          PY
+            exit 2
+          fi
+          test "$RC" = 0
+      - name: Validate allowlisted redacted evidence
+        id: evidence
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -z "$(git status --porcelain)"
+          OUT="$RUNNER_TEMP/supplement-smoke-stage2"
+          python3 - "$OUT" <<'PY'
+          import pathlib,sys,json,re,subprocess
+          p=pathlib.Path(sys.argv[1])
+          assert {q.name for q in p.iterdir()}=={'stage2.json'}
+          f=p/'stage2.json'; assert f.is_file() and not f.is_symlink() and f.stat().st_size<=131072
+          s=f.read_text('utf-8');assert not re.search(r'(?i)(github_pat_|gh[pousr]_[A-Za-z0-9]{20,}|/home/runner/|/workspace/|BEGIN .*PRIVATE KEY|Sentinel_)',s)
+          x=json.loads(s);assert x['schema']=='supplement-real-smoke-stage2-v1' and x['base']==subprocess.check_output(['git','rev-parse','HEAD^'],text=True).strip() and x['tree']=='c8bf090942518a5a6cf1ba0fa0e9936730ed805e'
+          assert x['stage1_artifact']==17941634904 and x['stage1_zip_sha256']=='422b12fed645b22059b880aec4cfa38c1d7db7b3b56080d915d2fd0b3a3ba1f5'
+          assert x['technical_research_sha256']=='4c32c0b304174df967c6bcfb003f202995e509c604c2243f3ccaf8c5db3c9508'
+          assert all(x[k] is False for k in ('business_authorized','production_claim','external_actions_authorized','provider_invoked','product_build_install_or_generation')) and x['network_isolation']=='not_asserted'
+          if x['result']=='stage2_materialization_observed_trace_reconciliation_pending_no_business':
+           e=x['observations'];assert e['model_source_before']==e['model_source_after']
+           for n in ('created','adopted','legacy_created','evolved'):assert e[n]['business_authorized'] is False and e[n]['product_source_absent'] is True
+           assert e['evolution_changes']['graph_reconciliation_pending'] and e['evolution_changes']['architecture_reconciliation_pending']
+          else:assert x['result']=='blocked'
+          PY
+          cd "$OUT"
+          sha256sum stage2.json > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          echo 'safe=true' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && steps.evidence.outputs.safe == 'true'
+        with:
+          name: integra-supplement-guarded-stage2
+          path: ${{ runner.temp }}/supplement-smoke-stage2/
+          retention-days: 3
+          if-no-files-found: error

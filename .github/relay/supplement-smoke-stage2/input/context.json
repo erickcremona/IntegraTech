@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "problem": "Demonstração descartável de lista local de tarefas fictícias.",
+  "current_situation": "Exemplo de pesquisa e preparação de interface do toolkit, não desenvolvimento de produto.",
+  "stakeholders": [
+    "Pessoa de teste fictícia"
+  ],
+  "desired_outcomes": [
+    "Preparar registro e perfil de interface sem aplicação real"
+  ],
+  "success_criteria": [
+    "Comprovar vínculo de pesquisa de domínio e pesquisa técnica separada, sem dados reais"
+  ],
+  "scope": [
+    "Somente preparação de um exemplo descartável; sem aplicação de negócio, publicação ou usuário real"
+  ],
+  "out_of_scope": [],
+  "known_rules": [
+    "Interface local demonstrativa deverá ter rótulos e navegação compreensíveis."
+  ],
+  "data": [],
+  "constraints": [
+    "Sem infraestrutura, provedor pago, credencial ou dados pessoais. Não instalar frontend nem executar gerador."
+  ],
+  "integrations": [],
+  "open_questions": [],
+  "assumptions": []
+}

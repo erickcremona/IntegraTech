@@ -1,0 +1,174 @@
+{
+  "schema": "supplement-real-smoke-stage1-v1",
+  "base": "5d8bc8f8fb6c299d7a51eaaefca5dec0a199a071",
+  "tree": "c8bf090942518a5a6cf1ba0fa0e9936730ed805e",
+  "archive_sha256": "2042bb69b50c10ab3ca7e8150323bf5e009d860dd2cd2c6ed875f5b780e2e5b0",
+  "recipe_archive_sha256": "c58f4a76d1526e208dde0b5057e80d76876795b82e099bc3f2d2f2048b50ca7d",
+  "candidate_diff_sha256": "82be4bd707d5ed98d3ce64184c138008991cb9aecbd551c58c25cd61a78876f1",
+  "classification": "disposable_toolkit_research_only",
+  "approval_granted": false,
+  "business_authorized": false,
+  "activation_performed": false,
+  "provider_invoked": false,
+  "product_build_or_install": false,
+  "network_isolation": "not_asserted",
+  "steps": [
+    {
+      "name": "research-collect",
+      "exit": 0,
+      "status": "observed"
+    },
+    {
+      "name": "specialist-check",
+      "exit": 0,
+      "status": "observed"
+    },
+    {
+      "name": "technical-research-collect",
+      "exit": 0,
+      "status": "observed"
+    },
+    {
+      "name": "technical-research-revalidate",
+      "exit": 0,
+      "status": "observed"
+    },
+    {
+      "name": "technical-research-check",
+      "exit": 0,
+      "status": "observed"
+    }
+  ],
+  "preobservation": [
+    {
+      "id": "wcag22",
+      "url": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/",
+      "origin": "domain",
+      "http_status": 200,
+      "sha256": "6e3c5fe397257cae509a2fb4752b73062cf8cbeb92c2cec618989b17e4cf7057",
+      "bytes": 512457,
+      "date": "2026-12-26",
+      "marker_check": "observed"
+    },
+    {
+      "id": "react-manifest",
+      "url": "https://raw.githubusercontent.com/facebook/react/v19.3.1/packages/react/package.json",
+      "origin": "domain",
+      "http_status": 200,
+      "sha256": "6233a5c4a755f56ee36355613bfaf7a78fa0f700c7035499cecfc149b4441085",
+      "bytes": 1269,
+      "date": "2026-12-26",
+      "marker_check": "observed"
+    },
+    {
+      "id": "vite-guide",
+      "url": "https://raw.githubusercontent.com/vitejs/vite/v8.3.7/docs/guide/index.md",
+      "origin": "technical",
+      "http_status": 200,
+      "sha256": "6a66574988783e1057b1d73ee4ed23a02e5f0e67b041ac4105fb930b5431194a",
+      "bytes": 11552,
+      "date": "2026-12-26",
+      "marker_check": "observed"
+    }
+  ],
+  "fixture": {
+    "date": "2026-12-26",
+    "generated": {
+      "architecture-legacy-proposed.json": {
+        "raw_sha256": "59cca0c91be93de111f3d43fa3148f310d675b66d4f61b13a1613e1cd4901318",
+        "canonical_sha256": "279062bf8801af9d566134fbaa4fdb1f86a8960e75776b2108978a275859b6ea"
+      },
+      "architecture-supplement-proposed.json": {
+        "raw_sha256": "ab92247d3a91c795703faba5f44f61e963b1a40f220ab589293a7b177e25a86f",
+        "canonical_sha256": "a012cb7088491a1255ed5ea30ab6f35f26501878a009d3be91160a502e96ec93"
+      },
+      "context.json": {
+        "raw_sha256": "acefe62d9f64337f749e7c9a439e49181af5ffca326f2376148120b84dc2ca29",
+        "canonical_sha256": "073a55c4197ed5e1731f735ef0d08d920b2ef4362c70fdef48fdd456a5c2945f"
+      },
+      "domain-draft.json": {
+        "raw_sha256": "fd86931a351ede0d1dd0960a270bdc395932459d6a5caa90ce4d1b93172a9648",
+        "canonical_sha256": "5877d4233c90e9ac61eb4299f48b3067e5a1e9063d5a67a4526726171d2c926f"
+      },
+      "technical-draft.json": {
+        "raw_sha256": "3bbfaf1026c920a55980611e8bf0a4c4077966114c32a98d74dc9a6886df3141",
+        "canonical_sha256": "c38a774b083119c7c038e4e4e69dc1db29b79baba7df08e0e3b3e2fc155f71bc"
+      },
+      "technology-legacy-proposed.json": {
+        "raw_sha256": "3710aab68a68272135b8f3003149c89c2e1fd53cbd2dd67cfabcef82b4173ccc",
+        "canonical_sha256": "101ed38278a0e3fabc66e2b55a81e1d15c3cc1d06d4fe3db6da84bc61c71a95c"
+      },
+      "technology-supplement-proposed.json": {
+        "raw_sha256": "59fb82e1507eced5fb40037f15f025528f8dbb7828b6c4d43d379a0b85484cbc",
+        "canonical_sha256": "0c6a376234ac03e33adf22f5c83b172aa88ccd8881ae67d19729ebbf2bdd999f"
+      }
+    },
+    "context_canonical_sha256": "073a55c4197ed5e1731f735ef0d08d920b2ef4362c70fdef48fdd456a5c2945f",
+    "technology_sha256": "abdc8d4f38eb341885a4a9283876230fbcbcaa22cb212e0d1857390d518cc0e4",
+    "preparation_historical": "none_fixture_only"
+  },
+  "model_snapshot_before": {
+    "files": 444,
+    "entries": 552,
+    "bytes": 6902536,
+    "sha256": "523a2f294662d7f840482851aee142577cff4aa3bd2e3a9c25094876f3c9cc7f"
+  },
+  "model_snapshot_after": {
+    "files": 444,
+    "entries": 552,
+    "bytes": 6902536,
+    "sha256": "523a2f294662d7f840482851aee142577cff4aa3bd2e3a9c25094876f3c9cc7f"
+  },
+  "result": "stage1_observed_awaiting_human_exact_approval",
+  "route": {
+    "status": "not_checked",
+    "reason_code": "research_network_not_checked",
+    "network": "not_checked"
+  },
+  "official_check": {
+    "status": "verified_record",
+    "authenticity": "local_record_not_authenticated",
+    "network": "not_checked_this_inspection",
+    "business_authorized": false,
+    "technical_research_sha256": "4c32c0b304174df967c6bcfb003f202995e509c604c2243f3ccaf8c5db3c9508",
+    "technology_sha256": "abdc8d4f38eb341885a4a9283876230fbcbcaa22cb212e0d1857390d518cc0e4",
+    "context_sha256": "073a55c4197ed5e1731f735ef0d08d920b2ef4362c70fdef48fdd456a5c2945f",
+    "source_map": [
+      {
+        "id": "wcag22",
+        "url": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/",
+        "origin": "domain",
+        "receipt_sha256": "76bb2b800dc407daf5d1d2e755c18a3267ef1ef796c813008bda5483e87c0aee"
+      },
+      {
+        "id": "react-manifest",
+        "url": "https://raw.githubusercontent.com/facebook/react/v19.3.1/packages/react/package.json",
+        "origin": "domain",
+        "receipt_sha256": "1559fd6ab9ff9bcc084a327362a22c74e746eba944e22eb112289c30ad229308"
+      },
+      {
+        "id": "vite-guide",
+        "url": "https://raw.githubusercontent.com/vitejs/vite/v8.3.7/docs/guide/index.md",
+        "origin": "technical",
+        "receipt_sha256": "6ee2f20333cfd052685ecf61ce4a2b486070d6ab7aafee149f181bc36e3a26ff"
+      }
+    ],
+    "transport": "guarded-https-v1"
+  },
+  "domain_receipts_count": 2,
+  "technical_receipts_count": 1,
+  "artifacts": {
+    "domain-actual.json": {
+      "raw_sha256": "43791763fc5ad56bdb15c0eb6af22870650a1b3150ac96be3e6a3d7c359623ce",
+      "bytes": 5851
+    },
+    "technical-collected.json": {
+      "raw_sha256": "be49296b74d790bed3ec294dbb3cc7973d083dc868ee11ef13b31bc9cd4ad62e",
+      "bytes": 1535
+    },
+    "technical-actual.json": {
+      "raw_sha256": "646730dcd5beb8a6e381989d15c7a97b4b518b59ac0a158cf85b7b50892e7618",
+      "bytes": 2968
+    }
+  }
+}

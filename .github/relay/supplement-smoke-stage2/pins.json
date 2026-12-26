@@ -1,0 +1,30 @@
+{
+  "schema": "supplement-smoke-stage2-pins-v1",
+  "base": "5d8bc8f8fb6c299d7a51eaaefca5dec0a199a071",
+  "tree": "c8bf090942518a5a6cf1ba0fa0e9936730ed805e",
+  "stage1_zip_sha256": "422b12fed645b22059b880aec4cfa38c1d7db7b3b56080d915d2fd0b3a3ba1f5",
+  "stage1_run": 52025170840,
+  "stage1_artifact": 17941634904,
+  "approved_at": "2026-12-26T23:36:30Z",
+  "context_sha256": "073a55c4197ed5e1731f735ef0d08d920b2ef4362c70fdef48fdd456a5c2945f",
+  "technology_sha256": "abdc8d4f38eb341885a4a9283876230fbcbcaa22cb212e0d1857390d518cc0e4",
+  "technical_research_sha256": "4c32c0b304174df967c6bcfb003f202995e509c604c2243f3ccaf8c5db3c9508",
+  "legacy_technology_sha256": "7976ac6686bad7f824367de4aa86b97e57594b2a53ec4cbdfa5de87b83b26692",
+  "legacy_architecture_sha256": "8688336a2c81c6a8aaad3185f5f997e4387d8c5146f16836bc05f8c5ffbef222",
+  "supplement_architecture_sha256": "f988723215333d67da8ead1385586ad1b3d515d3ccc32cd432926569f7042110",
+  "input_sha256": {
+    "STAGE1-SHA256SUMS": "3b38db11ce478f95735a3a95e32ed59aab2c6b673fbdec37a3b0298020dd47ef",
+    "approval.md": "f523f347b1af03e5fec0152e29ce2382f229ffbe63c95a6190559c87e7564988",
+    "architecture-legacy-proposed.json": "59cca0c91be93de111f3d43fa3148f310d675b66d4f61b13a1613e1cd4901318",
+    "architecture-supplement-proposed.json": "ab92247d3a91c795703faba5f44f61e963b1a40f220ab589293a7b177e25a86f",
+    "context.json": "acefe62d9f64337f749e7c9a439e49181af5ffca326f2376148120b84dc2ca29",
+    "domain-actual.json": "43791763fc5ad56bdb15c0eb6af22870650a1b3150ac96be3e6a3d7c359623ce",
+    "domain-draft.json": "fd86931a351ede0d1dd0960a270bdc395932459d6a5caa90ce4d1b93172a9648",
+    "status.json": "7afc0016263c5e1c8c935d66564a38fdccdb5ddf091ec599bbb2f44eac410e0b",
+    "technical-actual.json": "646730dcd5beb8a6e381989d15c7a97b4b518b59ac0a158cf85b7b50892e7618",
+    "technical-collected.json": "be49296b74d790bed3ec294dbb3cc7973d083dc868ee11ef13b31bc9cd4ad62e",
+    "technical-draft.json": "3bbfaf1026c920a55980611e8bf0a4c4077966114c32a98d74dc9a6886df3141",
+    "technology-legacy-proposed.json": "3710aab68a68272135b8f3003149c89c2e1fd53cbd2dd67cfabcef82b4173ccc",
+    "technology-supplement-proposed.json": "59fb82e1507eced5fb40037f15f025528f8dbb7828b6c4d43d379a0b85484cbc"
+  }
+}

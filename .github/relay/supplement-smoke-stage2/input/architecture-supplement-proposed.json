@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "mode": "initial",
+  "profile": "simple-application",
+  "layout": {
+    "name": "ResearchSmoke",
+    "presentation": "Web local descartável",
+    "stack": "React/Vite demonstrativo"
+  },
+  "context_sha256": "073a55c4197ed5e1731f735ef0d08d920b2ef4362c70fdef48fdd456a5c2945f",
+  "technology_sha256": "abdc8d4f38eb341885a4a9283876230fbcbcaa22cb212e0d1857390d518cc0e4",
+  "source_binding_sha256": null,
+  "requirements": {
+    "schema_version": 1,
+    "context_sha256": "073a55c4197ed5e1731f735ef0d08d920b2ef4362c70fdef48fdd456a5c2945f",
+    "domain_complexity": "simple",
+    "modules": [],
+    "drivers": [],
+    "unknowns": []
+  },
+  "rationale": [
+    "Exemplo neutro descartável, sem módulos de negócio."
+  ],
+  "alternatives": [
+    {
+      "profile": "modular-monolith",
+      "reason": "Sem domínio complexo ou fronteira de produto no exemplo."
+    }
+  ],
+  "research": [
+    {
+      "url": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/",
+      "accessed_at": "2026-12-26",
+      "findings": "Critérios de acessibilidade verificáveis independentes da tecnologia. Nenhuma conformidade inferida."
+    },
+    {
+      "url": "https://raw.githubusercontent.com/facebook/react/v19.3.1/packages/react/package.json",
+      "accessed_at": "2026-12-26",
+      "findings": "Biblioteca UI, versão declarada na tag; não comprova instalação ou licenças transitivas."
+    },
+    {
+      "url": "https://raw.githubusercontent.com/vitejs/vite/v8.3.7/docs/guide/index.md",
+      "accessed_at": "2026-12-26",
+      "findings": "Guia distingue build estático de servidor de desenvolvimento; compatibilidade do produto não comprovada."
+    }
+  ],
+  "validation_strategy": [
+    "Verificar preparação e vínculos, sem código de produto."
+  ],
+  "migration": null,
+  "approval": {
+    "status": "proposed"
+  }
+}

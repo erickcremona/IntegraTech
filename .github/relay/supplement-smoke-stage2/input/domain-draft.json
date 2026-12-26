@@ -1,0 +1,174 @@
+{
+  "schema_version": 1,
+  "context_sha256": "073a55c4197ed5e1731f735ef0d08d920b2ef4362c70fdef48fdd456a5c2945f",
+  "assessment": {
+    "domain": "Exemplo local descartável",
+    "main_flow": "Escolher tecnologia, preparar perfil, não gerar aplicação",
+    "critical_questions": [],
+    "dimensions": [
+      {
+        "topic": "rules",
+        "conclusion": "Somente preparação de exemplo local sem dados reais, conforme contexto.",
+        "origin": "user",
+        "open_questions": []
+      },
+      {
+        "topic": "data",
+        "conclusion": "Somente preparação de exemplo local sem dados reais, conforme contexto.",
+        "origin": "user",
+        "open_questions": []
+      },
+      {
+        "topic": "integrations",
+        "conclusion": "Somente preparação de exemplo local sem dados reais, conforme contexto.",
+        "origin": "user",
+        "open_questions": []
+      },
+      {
+        "topic": "constraints",
+        "conclusion": "Somente preparação de exemplo local sem dados reais, conforme contexto.",
+        "origin": "user",
+        "open_questions": []
+      },
+      {
+        "topic": "out_of_scope",
+        "conclusion": "Somente preparação de exemplo local sem dados reais, conforme contexto.",
+        "origin": "user",
+        "open_questions": []
+      }
+    ]
+  },
+  "sources": [
+    {
+      "id": "wcag22",
+      "url": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/",
+      "title": "WCAG 2.2 Recommendation 2024-12-12",
+      "publisher": "W3C",
+      "authority": "Fonte oficial pública versionada; consultar e conferir antes de aprovar.",
+      "relevance": "Exemplo descartável de interface local acessível e stack compartilhada.",
+      "findings": [
+        "Critérios de acessibilidade verificáveis independentes da tecnologia. Nenhuma conformidade inferida."
+      ],
+      "required": true
+    },
+    {
+      "id": "react-manifest",
+      "url": "https://raw.githubusercontent.com/facebook/react/v19.3.1/packages/react/package.json",
+      "title": "Manifesto React v19.3.1",
+      "publisher": "React",
+      "authority": "Fonte oficial pública versionada; consultar e conferir antes de aprovar.",
+      "relevance": "Exemplo descartável de interface local acessível e stack compartilhada.",
+      "findings": [
+        "Biblioteca UI, versão declarada na tag; não comprova instalação ou licenças transitivas."
+      ],
+      "required": true
+    }
+  ],
+  "coverage": [
+    {
+      "topic": "WCAG 2.2 Recommendation 2024-12-12",
+      "rationale": "Evidência explícita da proposta de interface do exemplo.",
+      "source_ids": [
+        "wcag22"
+      ]
+    },
+    {
+      "topic": "Manifesto React v19.3.1",
+      "rationale": "Evidência explícita da proposta de interface do exemplo.",
+      "source_ids": [
+        "react-manifest"
+      ]
+    }
+  ],
+  "synthesis": [
+    {
+      "topic": "WCAG 2.2 Recommendation 2024-12-12",
+      "kind": "external_finding",
+      "finding": "Critérios de acessibilidade verificáveis independentes da tecnologia. Nenhuma conformidade inferida.",
+      "source_ids": [
+        "wcag22"
+      ]
+    },
+    {
+      "topic": "Manifesto React v19.3.1",
+      "kind": "external_finding",
+      "finding": "Biblioteca UI, versão declarada na tag; não comprova instalação ou licenças transitivas.",
+      "source_ids": [
+        "react-manifest"
+      ]
+    }
+  ],
+  "risks": [
+    "Não declarar conformidade, build ou funcionamento de produto a partir da preparação."
+  ],
+  "assumptions": [
+    "Uso exclusivo de prova descartável; ferramentas de produto não serão instaladas."
+  ],
+  "action_plan": [
+    {
+      "id": "discovery",
+      "objective": "Preparar exemplo e preservar vínculos",
+      "depends_on": [],
+      "deliverables": [
+        "Pesquisa e decisões propostas"
+      ],
+      "acceptance_criteria": [
+        "Recibos oficiais reais e aceite explícito"
+      ],
+      "validation": [
+        "Verificar contrato e status"
+      ],
+      "risks": [
+        "Bloqueio de rede exige parar"
+      ]
+    },
+    {
+      "id": "coherence",
+      "objective": "Revisar coerência do exemplo",
+      "depends_on": [
+        "discovery"
+      ],
+      "deliverables": [
+        "Estado e perfil vinculados"
+      ],
+      "acceptance_criteria": [
+        "Nenhum efeito em produto real"
+      ],
+      "validation": [
+        "Conferir arquivos e hashes"
+      ],
+      "risks": [
+        "Não reaplicar adoção a projeto existente"
+      ]
+    }
+  ],
+  "capability_recommendations": {
+    "categories": [
+      {
+        "category": "plugins",
+        "outcome": "none",
+        "rationale": "Exemplo somente estrutural, sem novas ferramentas externas.",
+        "item_ids": []
+      },
+      {
+        "category": "skills",
+        "outcome": "none",
+        "rationale": "Exemplo somente estrutural, sem novas ferramentas externas.",
+        "item_ids": []
+      },
+      {
+        "category": "agents",
+        "outcome": "none",
+        "rationale": "Exemplo somente estrutural, sem novas ferramentas externas.",
+        "item_ids": []
+      },
+      {
+        "category": "tools",
+        "outcome": "none",
+        "rationale": "Exemplo somente estrutural, sem novas ferramentas externas.",
+        "item_ids": []
+      }
+    ],
+    "items": []
+  }
+}
