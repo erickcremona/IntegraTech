@@ -1,0 +1,44 @@
+{
+  "schema": "supplement-real-smoke-stage1-pins-v1",
+  "candidate_tree": "c8bf090942518a5a6cf1ba0fa0e9936730ed805e",
+  "candidate_diff_sha256": "82be4bd707d5ed98d3ce64184c138008991cb9aecbd551c58c25cd61a78876f1",
+  "recipe_archive_sha256": "c58f4a76d1526e208dde0b5057e80d76876795b82e099bc3f2d2f2048b50ca7d",
+  "fixture_generator_sha256": "43662b77f64a72f961160ca25af72bcd9f5b9e639a5cdf0aa44b13cb8ff39019",
+  "original_proposal_sha256": {
+    "architecture-legacy-proposed.json": "59cca0c91be93de111f3d43fa3148f310d675b66d4f61b13a1613e1cd4901318",
+    "architecture-supplement-proposed.json": "ab92247d3a91c795703faba5f44f61e963b1a40f220ab589293a7b177e25a86f",
+    "context.json": "acefe62d9f64337f749e7c9a439e49181af5ffca326f2376148120b84dc2ca29",
+    "domain-draft.json": "fd86931a351ede0d1dd0960a270bdc395932459d6a5caa90ce4d1b93172a9648",
+    "technical-draft.json": "3bbfaf1026c920a55980611e8bf0a4c4077966114c32a98d74dc9a6886df3141",
+    "technology-legacy-proposed.json": "3710aab68a68272135b8f3003149c89c2e1fd53cbd2dd67cfabcef82b4173ccc",
+    "technology-supplement-proposed.json": "59fb82e1507eced5fb40037f15f025528f8dbb7828b6c4d43d379a0b85484cbc"
+  },
+  "original_proposal_date": "2026-12-26",
+  "context_canonical_sha256": "073a55c4197ed5e1731f735ef0d08d920b2ef4362c70fdef48fdd456a5c2945f",
+  "sources": [
+    {
+      "id": "wcag22",
+      "origin": "domain",
+      "url": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/"
+    },
+    {
+      "id": "react-manifest",
+      "origin": "domain",
+      "url": "https://raw.githubusercontent.com/facebook/react/v19.3.1/packages/react/package.json"
+    },
+    {
+      "id": "vite-guide",
+      "origin": "technical",
+      "url": "https://raw.githubusercontent.com/vitejs/vite/v8.3.7/docs/guide/index.md"
+    }
+  ],
+  "source_content_sha256": "not_observed_yet_bind_live_preobservation_then_require_identical_receipts",
+  "toolkit_file_sha256": {
+    "tools/IntegraTech.IA.Toolkit/scripts/toolkit.mjs": "f70264eaf4f1a49f3f64f7255740c6a7412ac87da1b6350c88d240377b8436d7",
+    "tools/IntegraTech.IA.Toolkit/scripts/lib/domain-research.mjs": "a6dfdecda8f9345c3b1b667f6cf6d0be1ffb82af39e50fc3b9a5b6b72e0fddfe",
+    "tools/IntegraTech.IA.Toolkit/scripts/lib/technical-research.mjs": "6209337d667c70a043177c77a657586c72d90308a64c90d9e504fc7861068bd5",
+    "tools/IntegraTech.IA.Toolkit/scripts/lib/secret-patterns.mjs": "0f4974a90bba6f8add011c036183e88fea799793f3987edb1f76fd1fb8e9130b",
+    "tools/IntegraTech.IA.Toolkit/scripts/lib/business-context.mjs": "e52c6de61c8437f2872ead20994766e3b93449ac53c0987ee8209551d02e671e",
+    "tools/IntegraTech.IA.Toolkit/scripts/lib/architecture-decision.mjs": "56778f4e73ca70a44288913e364a85f7d0aa4e6015956c9d296fe349fd1742e9"
+  }
+}
