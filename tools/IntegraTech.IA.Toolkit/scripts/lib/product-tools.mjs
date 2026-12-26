@@ -29,8 +29,30 @@ function locate(commands,repo){
   }
   return null;
 }
+// Two to four decimal components, each at most five digits (including leading
+// zeroes). The explicit full-match comparison rejects trailing line delimiters.
+function validProductVersion(value){
+  return typeof value==='string'&&value.length<=23&&/^\d{1,5}(?:\.\d{1,5}){1,3}$/.exec(value)?.[0]===value;
+}
+export function parseProductToolVersion(id,output){
+  // Capture the entire first dotted numeric token before applying the bound.
+  // Do not accept a valid-looking prefix or another number later in invalid output.
+  const match=id==='go'?output.match(/\bgo(\d+(?:\.\d+)+)/):id==='adb'?output.match(/(?:^|\n)Version (\d+(?:\.\d+)+)/):output.match(/(?<!\.)\b(\d+(?:\.\d+)+)/);
+  if(!match||!validProductVersion(match[1]))return null;
+  const suffix=output.slice(match.index+match[0].length);
+  // Compare the numeric core only, not release-channel or prerelease order.
+  // Admit bounded version metadata (e.g. -rc1, -preview.1, +7), and documented
+  // observed catalog banner forms, rather than arbitrary punctuation or a
+  // truncated token. Numeric availability is not a stable-release attestation.
+  const plain=/^(?:\s|$)/.test(suffix);
+  const metadata=/^[-+][a-z0-9]+(?:[.-][a-z0-9]+){0,8}(?:\+[a-z0-9]+(?:[.-][a-z0-9]+){0,8})?(?:\s|$)/i.exec(suffix);
+  const vendor=id==='git'&&/^\.windows\.\d{1,5}(?:\s|$)/i.test(suffix)
+    ||id==='docker'&&/^,(?:\s|$)/.test(suffix);
+  if(!plain&&!vendor&&!(metadata&&metadata[0].length<=80))return null;
+  return match[1];
+}
 function probe(id,definition,repo){
-  if(id==='node')return {version:process.versions.node};
+  if(id==='node')return validProductVersion(process.versions.node)?{version:process.versions.node}:{status:'unverified'};
   const path=locate(definition.commands,repo);
   if(!path)return {status:'missing'};
   let cmd=path,args=definition.args;
@@ -51,12 +73,12 @@ function probe(id,definition,repo){
   try{result=spawnSync(cmd,args,{cwd,encoding:'utf8',timeout:8000,maxBuffer:64*1024,windowsHide:true,stdio:['ignore','pipe','pipe'],env});}catch{return {status:'unverified',reason_code:'probe_failed'};}
   if(result.error||result.status!==0)return {status:'unverified',reason_code:result.error?.code==='EPERM'?'probe_permission_denied':result.error?.code==='ETIMEDOUT'?'probe_timeout':'probe_failed'};
   const output=String(result.stdout)+'\n'+String(result.stderr);
-  const version=(id==='go'?output.match(/\bgo(\d+\.\d+(?:\.\d+)?)\b/):id==='adb'?output.match(/(?:^|\n)Version (\d+\.\d+(?:\.\d+)?)/):output.match(/\b(\d+\.\d+(?:\.\d+)?)\b/))?.[1];
+  const version=parseProductToolVersion(id,output);
   return version?{version}:{status:'unverified'};
 }
 function atLeast(actual,minimum){
   const a=actual.split('.').map(Number),b=minimum.split('.').map(Number);
-  for(let i=0;i<3;i++){const d=(a[i]??0)-(b[i]??0);if(d)return d>0;}
+  for(let i=0;i<4;i++){const d=(a[i]??0)-(b[i]??0);if(d)return d>0;}
   return true;
 }
 export function inspectProductTools(selection,{repo=process.cwd()}={}){
@@ -64,7 +86,7 @@ export function inspectProductTools(selection,{repo=process.cwd()}={}){
   if(selection.required_tools.length>32)throw new Error('Inventário de ferramentas acima do limite.');
   const checks=[],seen=new Set();
   for(const r of selection.required_tools){
-    if(!r||typeof r.id!=='string'||!/^[a-z][a-z0-9-]{0,40}$/.test(r.id)||seen.has(r.id)||!/^\d{1,4}\.\d{1,4}(?:\.\d{1,4})?$/.test(r.minimum_version??'')||typeof r.reason!=='string'||!r.reason.trim())throw new Error('Inventário de ferramentas inválido.');
+    if(!r||typeof r.id!=='string'||!/^[a-z][a-z0-9-]{0,40}$/.test(r.id)||seen.has(r.id)||!validProductVersion(r.minimum_version)||typeof r.reason!=='string'||!r.reason.trim())throw new Error('Inventário de ferramentas inválido.');
     seen.add(r.id);
     const d=Object.hasOwn(catalog,r.id)?catalog[r.id]:null;
     const p=d?probe(r.id,d,resolve(repo)):{status:'unsupported'};

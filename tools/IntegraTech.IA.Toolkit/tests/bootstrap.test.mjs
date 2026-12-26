@@ -141,3 +141,57 @@ test('sondagem de npm reconhece a instalação disponível em sistemas que a pos
   const p=inspectProductTools({required_tools:[{id:'npm',minimum_version:'1.0.0',reason:'Fixture de sondagem'}]},{repo});
   assert.equal(p.status,'ready',JSON.stringify(p));
 });
+
+test('inventário aceita versões nativas de cinco dígitos e quatro componentes sem liberar sondagens novas', async()=>{
+  const {inspectProductTools}=await import('../scripts/lib/product-tools.mjs');
+  const requirements=[
+    {id:'msvc',minimum_version:'19.52.37032',reason:'Fixture de compilador'},
+    {id:'windows-sdk',minimum_version:'10.0.26100.0',reason:'Fixture de SDK'},
+    {id:'ffprobe',minimum_version:'7.1.0',reason:'Fixture de verificador'},
+    {id:'ffmpeg',minimum_version:'7.1.0',reason:'Fixture de decoder'}
+  ];
+  const report=inspectProductTools({required_tools:requirements});
+  assert.equal(report.status,'blocked');
+  assert.deepEqual(report.checks,requirements.map(({id,minimum_version})=>({id,minimum_version,status:'unsupported'})));
+});
+
+test('comparação numérica conserva componentes antigos, zeros e quarto componente', async()=>{
+  const {inspectProductTools}=await import('../scripts/lib/product-tools.mjs');
+  const v=process.versions.node;
+  const [major,minor,patch]=v.split('.').map(Number);
+  const status=minimum_version=>inspectProductTools({required_tools:[{id:'node',minimum_version,reason:'Fixture'}]}).checks[0].status;
+  assert.equal(status(v),'available');
+  assert.equal(status(`${major}.${minor}`),'available');
+  assert.equal(status(v+'.0'),'available');
+  assert.equal(status(v+'.1'),'incompatible');
+  assert.equal(status(`${major}.${minor}.${patch+1}.0`),'incompatible');
+  assert.equal(status(`${major.toString().padStart(5,'0')}.${minor.toString().padStart(5,'0')}.${patch.toString().padStart(5,'0')}.00000`),'available');
+  assert.equal(status('99999.0.0.0'),'incompatible');
+});
+
+test('inventário rejeita versões malformadas, caracteres de shell e números enormes', async()=>{
+  const {inspectProductTools}=await import('../scripts/lib/product-tools.mjs');
+  const bad=['','1','1.2.3.4.5','100000.1','1.000001','1.2.100000','1.2.3.100000','1.2\n','1.2\r',' 1.2','1.2 ','+1.2','1.-2','１.2','1..2','1.2.','1.2;echo harmless','1.2$(placeholder)','1.2e3','1.2-a','1.2\0','9'.repeat(50000)+'.1',null,12,['1.2'],{}];
+  for(const minimum_version of bad)assert.throws(()=>inspectProductTools({required_tools:[{id:'unsupported-fixture',minimum_version,reason:'Fixture'}]}),/Inventário de ferramentas inválido/);
+});
+
+test('sonda interpreta token completo e limitado, não encurta versão ou aproveita número posterior', async()=>{
+  const {parseProductToolVersion}=await import('../scripts/lib/product-tools.mjs');
+  // Pure parsing fixtures only, no executable or host tool invocation.
+  assert.equal(parseProductToolVersion('cmake','cmake version 19.52.37032.1\n'),'19.52.37032.1');
+  assert.equal(parseProductToolVersion('go','go version go1.26.1 linux/amd64'),'1.26.1');
+  assert.equal(parseProductToolVersion('adb','Android Debug Bridge version 1.0.41\nVersion 36.0.2-12345678'),'36.0.2');
+  assert.equal(parseProductToolVersion('git','git version 2.47.0.windows.1'),'2.47.0');
+  assert.equal(parseProductToolVersion('docker','Docker version 28.5.1, build 0123456'),'28.5.1');
+  assert.equal(parseProductToolVersion('java','openjdk 21.0.4+7 LTS'),'21.0.4');
+  // Numeric-core projection is not a stable-version qualification.
+  assert.equal(parseProductToolVersion('dotnet','9.9.9-preview.1'),'9.9.9');
+  assert.equal(parseProductToolVersion('cmake','cmake version 9.9-rc1'),'9.9');
+  for(const junk of [';garbage','-foo;garbage','-rc1$(placeholder)','-','+','-rc..1','?garbage','/arbitrary'])assert.equal(parseProductToolVersion('cmake','cmake version 9.9.9'+junk+'\nother 2.3.4'),null);
+  assert.equal(parseProductToolVersion('cmake','cmake version 1.2.3.4.5\nother 2.3.4'),null);
+  assert.equal(parseProductToolVersion('cmake','cmake version 1.2.3abc\nother 2.3.4'),null);
+  assert.equal(parseProductToolVersion('cmake','cmake version 1.2..3\nother 2.3.4'),null);
+  assert.equal(parseProductToolVersion('cmake','cmake version 999999.2.3\nother 2.3.4'),null);
+  assert.equal(parseProductToolVersion('cmake','cmake version '+'9'.repeat(50000)+'.1'),null);
+  assert.equal(parseProductToolVersion('adb','Android Debug Bridge version 1.0.41\nVersion 36.0.2.3.4'),null);
+});
