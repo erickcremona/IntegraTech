@@ -16,6 +16,8 @@ Use `--dry-run` para conferir a intenção sem gravar nada. A etapa bloqueia ori
 
 A tecnologia é recomendada durante a adoção pelos especialistas e skills competentes, com base no contexto e na pesquisa. O usuário aprova a recomendação, sem precisar escolher uma linguagem ou framework. Aplicação simples é um ponto de partida, não uma decisão assinada. Na descoberta, use a avaliação contextual para propor módulos ou camadas somente se houver requisitos que os justifiquem. Explique motivo, custo e alternativa; só aplique uma decisão com aceite humano. Para sistemas existentes, mantenha o fluxo de vínculo e a arquitetura atual até uma proposta de evolução ser aprovada.
 
+Na descoberta, o CTO avalia proporcionalmente se o produto trata informações sobre pessoas, inclusive offline, e aciona a skill `integratech-privacidade` quando houver tratamento ou dúvida. Registre decisões, fontes e pendências no contexto/plano existentes; não imponha lei, termo ou consentimento universal nem bloqueio adicional por inferência.
+
 ## 2. Materialize o projeto depois dos aceites
 
 Abra uma cópia própria do modelo no Codex, Claude Code ou Cursor e informe nome e problema. Exemplo:

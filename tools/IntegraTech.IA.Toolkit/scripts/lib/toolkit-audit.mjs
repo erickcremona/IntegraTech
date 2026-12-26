@@ -33,8 +33,13 @@ export function auditToolkit(repo, { provider, hostDependencies, report = 'full'
   const roles = catalog.specialists;
   const routeEntries = Object.entries(catalog.routes);
   const roleNames = new Set(roles.map(role => role.name));
-  const skills = [...new Set(roles.map(role => role.skill))].sort();
-  const missingSkills = skills.filter(skill => !existsSync(join(factory, 'skills', skill, 'SKILL.md')));
+  const roleSkills = [...new Set(roles.map(role => role.skill))];
+  const skillsRoot = join(factory, 'skills');
+  const availableSkills = existsSync(skillsRoot) ? readdirSync(skillsRoot, { withFileTypes: true })
+    .filter(entry => entry.isDirectory() && existsSync(join(skillsRoot, entry.name, 'SKILL.md')))
+    .map(entry => entry.name) : [];
+  const skills = [...new Set([...roleSkills, ...availableSkills])].sort();
+  const missingSkills = roleSkills.filter(skill => !existsSync(join(factory, 'skills', skill, 'SKILL.md')));
   const invalidRoutes = routeEntries.filter(([, role]) => !roleNames.has(role));
   const missingProviders = providers.filter(provider => !existsSync(join(factory, 'providers', `${provider}.json`)));
   let verification = null;
@@ -87,7 +92,7 @@ Esta evidência é do toolkit na adoção, não do produto, credenciais ou prove
     const skillPath = join(factory, 'skills', skill, 'SKILL.md');
     const text = existsSync(skillPath) ? readFileSync(skillPath, 'utf8') : '';
     const description = text.match(/^description:\s*(.+)$/m)?.[1]?.replace(/^['"]|['"]$/g, '') ?? 'descrição ausente';
-    const linkedRoles = roles.filter(role => role.skill === skill).map(role => role.name).join(', ');
+    const linkedRoles = roles.filter(role => role.skill === skill).map(role => role.name).join(', ') || 'transversal, por contexto';
     return `| ${skill} | ${description} | ${linkedRoles} |`;
   }).join('\n');
   const issueText = issues.length ? issues.map(issue => `- ${issue}`).join('\n') : '- Nenhuma inconsistência estrutural detectada no inventário analisado.';
@@ -104,7 +109,7 @@ Papéis, skills, rotas, comandos, contratos e testes abaixo descrevem o que esta
 ## Cobertura inspecionada
 
 - Papéis especializados: ${roles.length}
-- Skills distintas referenciadas: ${skills.length}
+- Skills distintas inventariadas: ${skills.length}
 - Rotas catalogadas: ${routeEntries.length}
 - Comandos documentados na CLI: ${commands.length}
 - Contratos JSON Schema presentes: ${schemas.length}

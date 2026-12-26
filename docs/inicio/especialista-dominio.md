@@ -1,5 +1,7 @@
 # Preparar contexto pesquisado e especialista de domínio
 
+Quando houver tratamento real ou potencial de dados pessoais, use a skill `integratech-privacidade` para orientar a consulta contextual da legislação e fontes oficiais vigentes, registrando aplicabilidade, papéis, evidências e questões abertas. Não afirme conformidade nem substitua revisão jurídica competente.
+
 Nome e contexto iniciam a descoberta, sem criar o projeto. A fábrica pergunta somente o que falta: problema concreto, situação atual, públicos, resultados, critérios observáveis e escopo. Também investiga regras, dados, integrações, restrições e exclusões. Ausência legítima deve ser justificada; questões essenciais abertas bloqueiam. A CLI verifica estrutura e insuficiências conhecidas; o agente avalia se as respostas realmente permitem compreender o domínio.
 
 ## Pesquisa antes da criação

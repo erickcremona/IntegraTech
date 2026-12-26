@@ -3,6 +3,8 @@ name: integratech-publicacao
 description: Use desde o planejamento e ao preparar uma versão para orientar distribuição, homologação, operação e deploy conforme o contexto e as capacidades reais.
 ---
 
+Para produto com tratamento real ou potencial de dados pessoais, ou aplicabilidade desconhecida, consulte `integratech-privacidade` para conferir decisões, responsáveis, direitos, retenção e incidentes no runbook e nas evidências existentes. Não acrescente gate legal universal nem substitua revisão jurídica competente.
+
 Leia a governança, a identidade, o contexto, o plano SDD, a decisão técnica e docs/inicio/publicacao.md. Se houver --project, documentos e evidências ficam na gestão; o fonte continua na origem. O CTO delega a release-engineer; não delegue novamente.
 
 Comece a orientação antes do aceite do plano, assim que o contexto e formato de distribuição puderem ser discutidos: entenda formato de distribuição (web, API/serviço, desktop, mobile), público, ambientes, custos, disponibilidade, dados, requisitos regulatórios, integrações e operação. Pergunte somente o que falta. Não escolha nuvem, Docker, Kubernetes, banco ou loja por padrão. Compare alternativas adequadas à stack, experiência da equipe, custo total, segurança, observabilidade e recuperação. Consulte fontes oficiais atuais na sessão; registre URLs, datas, achados e limites. Não invente pesquisa, consenso ou compatibilidade de executor. Se faltar informação, prepare perguntas e um plano de publicação progressivo, não uma aprovação.

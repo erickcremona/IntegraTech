@@ -14,6 +14,8 @@ O agente registra a intenção com o nome, o problema e o provedor; verifica dep
 
 Já tem uma aplicação? Peça [vínculo com o sistema existente](sistemas-existentes.md), sem adotar o modelo sobre o código legado. Se esta pasta já é um produto adotado, pule o onboarding e peça a retomada.
 
+Se seu produto guardar informações sobre pessoas, o agente vai ajudar a descobrir o que realmente precisa ser registrado, protegido e explicado aos usuários. Essa orientação depende do país e de como o aplicativo funciona. Uma pessoa competente precisa conferir decisões jurídicas; você não precisa saber o nome da lei para começar.
+
 ## 2. Revise as propostas antes de aprovar
 
 O agente esclarece o contexto, pesquisa fontes, recomenda a tecnologia e arquitetura mais simples adequadas ao problema e propõe capacidades opcionais somente quando justificadas. Você revisa as decisões técnicas e autoriza a adoção da própria cópia; nenhuma stack é instalada como padrão. Depois da adoção, o agente prepara especificação, desenho e plano por fases com critérios de aceite e testes. Para produto com interface, há proposta visual e aceite correspondente.

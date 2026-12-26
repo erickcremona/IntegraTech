@@ -3,6 +3,8 @@ name: integratech-planejamento
 description: Descobre o problema de negócio, organiza o contexto e produz desenho e plano faseado antes da implementação.
 ---
 
+Na descoberta e antes de propor desenho, classifique a aplicabilidade de privacidade e consulte `integratech-privacidade` quando houver tratamento real ou potencial de dados pessoais, dúvidas de aplicabilidade territorial ou pedido sobre termos/consentimento/direitos. Registre a ficha nos requisitos e vínculos já previstos, sem criar gate jurídico universal.
+
 Comece por `docs/inicio/primeiro-projeto.md` e `references/business-context.json`. Pergunte qual problema existe, quem é afetado, como funciona hoje, que resultado se espera e como medir sucesso. Registre escopo, exclusões, regras, dados, restrições, dúvidas e hipóteses explícitas. Integrações são opcionais para descoberta de negócio; a rota `integration-analysis` tem procedimento próprio abaixo.
 
 Use discovery para contexto incompleto, design para contexto estruturado válido e business somente após plano e aceite documentados. Não presumir solução, banco ou transporte antes do problema. A fábrica propõe caminhos e pede decisão quando ela muda o produto.

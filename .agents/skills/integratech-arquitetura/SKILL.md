@@ -3,6 +3,8 @@ name: integratech-arquitetura
 description: Avalia limites, dependências, contratos e impacto em dados conforme a arquitetura aprovada para o projeto.
 ---
 
+Quando a demanda afetar dados pessoais ou houver dúvida sobre tratamento, consulte `integratech-privacidade` para integrar finalidade, papéis, fronteiras de dados/terceiros, retenção e direitos às decisões existentes; preserve classificação e revisões vigentes, sem inventar aprovação jurídica.
+
 Use `docs/arquitetura/base.md` como guia de decisão contextual. Avalie somente limites, dependências e contratos presentes na arquitetura escolhida e aprovada; não presuma camadas, stack ou suíte de testes específica. Distinga padrões reutilizáveis de decisões ainda pendentes do domínio. Não crie contexto de banco ou migrações por analogia com outro produto.
 
 Em revisão, não altere o código. Registre path, evidência, impacto e recomendação verificáveis. Sem contexto suficiente, retorne blocked; ausência de acesso a um sistema não prova compatibilidade. Impacto irreversível exige gate humano específico.
