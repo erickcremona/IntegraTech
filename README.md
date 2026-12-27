@@ -126,6 +126,8 @@ Para necessidades nativas específicas, o [inventário P0 de evidência selada](
 
 Para verificar a base: `npm run verify` (testes, contratos, adaptadores e materialização do modelo; não executa IA real). Use `npm run toolkit -- help` para as demais rotas. Validações de produto dependem das ferramentas e da tecnologia aprovadas no plano. Use [a versão textual do fluxo completo](docs/inicio/fluxo-toolkit.md) ou volte ao [mapa mental completo](#mapa-mental-completo-do-integratech).
 
+Se uma evolução introduzir uma proteção obrigatória, o agente adapta o preparo dos testes sem desativar a proteção ou apagar resultados anteriores. Veja o [fluxo de validação](docs/inicio/loop-engenharia.md#escopo-dos-oráculos-de-regressão-e-navegador).
+
 Ao manter o modelo, atualize a documentação, os arquivos controlados/baseline e testes juntos. Projetos já adotados não são atualizados silenciosamente; preserve personalizações e históricos.
 
 </details>
