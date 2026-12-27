@@ -300,6 +300,7 @@
     "tools/IntegraTech.IA.Toolkit/tests/technology.test.mjs",
     "tools/IntegraTech.IA.Toolkit/tests/technical-research.test.mjs",
     "tools/IntegraTech.IA.Toolkit/tests/toolkit-feedback.test.mjs",
+    "tools/IntegraTech.IA.Toolkit/tests/ui-post-build-node.test.mjs",
     "tools/IntegraTech.IA.Toolkit/tests/ui-templates.test.mjs",
     "tools/IntegraTech.IA.Toolkit/tests/ux-gate.test.mjs",
     "tools/IntegraTech.IA.Toolkit/tests/ux-quality.test.mjs",

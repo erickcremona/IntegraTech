@@ -25,21 +25,37 @@ export function uiTestKind(path,bytes){
  return jsTest&&/\.(?:mjs|cjs|js)$/.test(path)?'node':null;
 }
 export {parseUiReport} from './ui-report.mjs';
-export function uiPlan({buffers,frozen,requestedTests,requiredUiChecks}){
+const POST_BUILD_PREFIX='ui-node-after-build:';
+const postBuildPath=path=>typeof path==='string'&&path.length<=300&&/^(?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+$/.test(path)&&path.split('/').every(part=>part!=='.'&&part!=='..')&&uiTestKind(path)==='node';
+export function postBuildNodePaths(commands,requestedTests){
+ const invalid=()=>{throw Error('ui_post_build_tests_invalid');};
+ if(!Array.isArray(commands)||!Array.isArray(requestedTests))invalid();
+ const paths=commands.filter(command=>typeof command==='string'&&command.startsWith(POST_BUILD_PREFIX)).map(command=>command.slice(POST_BUILD_PREFIX.length));
+ if(new Set(paths).size!==paths.length||paths.some(path=>!postBuildPath(path)||!requestedTests.includes(path)))invalid();
+ return paths;
+}
+export function partitionUiNodeTests(rows,postBuildPaths){
+ const marked=new Set(postBuildPaths);
+ return {before:rows.filter(row=>!marked.has(row.path)),after:rows.filter(row=>marked.has(row.path))};
+}
+export function uiPlan({buffers,frozen,requestedTests,requiredUiChecks,postBuildNodeTests=[]}){
  const kinds=new Map([...buffers,...frozen].map(([p,b])=>[p,uiTestKind(p,b)]));
+ const original=new Map(buffers),frozenMap=new Map(frozen);
+ const fullUi=JSON.stringify([...requiredUiChecks].sort())===JSON.stringify(['ui_accessibility','ui_browser','ui_build']);
+ if(!Array.isArray(postBuildNodeTests)||new Set(postBuildNodeTests).size!==postBuildNodeTests.length||postBuildNodeTests.length&&(!fullUi||postBuildNodeTests.some(path=>!postBuildPath(path)||!requestedTests.includes(path)||!original.has(path)||uiTestKind(path,original.get(path))!=='node'||frozenMap.has(path)&&uiTestKind(path,frozenMap.get(path))!=='node')))
+  return {required:true,reason:'ui_post_build_tests_invalid'};
  const browserKinds=new Set(['browser','accessibility','unsupported_browser']);
  const requestedUi=requestedTests.filter(p=>browserKinds.has(kinds.get(p)));
  const frozenUi=frozen.filter(([p,b])=>browserKinds.has(uiTestKind(p,b))).map(([p,b])=>({path:p,kind:uiTestKind(p,b),sha256:digest(b)}));
  const uiRequired=requiredUiChecks.length>0||requestedUi.length>0||frozenUi.length>0||[...kinds.values()].some(k=>browserKinds.has(k));
  if(!uiRequired)return {required:false};
- if(JSON.stringify([...requiredUiChecks].sort())!==JSON.stringify(['ui_accessibility','ui_browser','ui_build']))return {required:true,reason:'isolated_ui_executor_unavailable'};
+ if(!fullUi)return {required:true,reason:'isolated_ui_executor_unavailable'};
  if([...kinds.values()].includes('unsupported_browser'))return {required:true,reason:'unsupported_ui_test_runner'};
- const original=new Map(buffers);
  const candidateUi=requestedUi.map(path=>({path,kind:uiTestKind(path,original.get(path)),sha256:original.has(path)?digest(original.get(path)):null}));
  if(!frozenUi.some(x=>x.kind==='browser')||!frozenUi.some(x=>x.kind==='accessibility'))return {required:true,reason:'ui_frozen_oracles_missing'};
  if(!candidateUi.some(x=>x.kind==='browser')||!candidateUi.some(x=>x.kind==='accessibility')||candidateUi.some(x=>!x.sha256))
   return {required:true,reason:'ui_tests_not_declared'};
- return {required:true,frozenUi,candidateUi};
+ return {required:true,frozenUi,candidateUi,postBuildNodeTests};
 }
 // Read fresh, separately prepared, bounded public cache/browser trees. Do
 // not mount host home, global npm cache or arbitrary user-supplied paths.
@@ -275,13 +291,18 @@ export function verifyUiAuthorizationArchive(loopDirectory,evidence){
 const pairDigest=rows=>digest(JSON.stringify(rows.map(r=>[r.path,r.sha256]).sort(([a],[b])=>a.localeCompare(b,'en'))));
 export function validUiExecution(value){
  if(value?.backend!==DOCKER_BACKEND||value.isolation!=='verified'||!/^sha256:[a-f0-9]{64}$/.test(value.image_id??'')||!['cache_sha256','browser_sha256','source_manifest_sha256','source_approval_sha256','source_evidence_sha256','inputs_sha256','oracles_sha256','frozen_dependencies_sha256','candidate_dependencies_sha256','frozen_dist_sha256','candidate_dist_sha256'].every(k=>/^[a-f0-9]{64}$/.test(value[k]??'')))return false;
- return Array.isArray(value.frozen_test_files)&&Array.isArray(value.candidate_test_files)&&['browser','accessibility'].every(kind=>value.candidate_test_files.some(x=>x.kind===kind)&&value.frozen_test_files.some(x=>x.kind===kind))&&[...value.frozen_test_files,...value.candidate_test_files].every(x=>typeof x.path==='string'&&/^[a-f0-9]{64}$/.test(x.sha256??'')&&Number.isSafeInteger(x.test_count)&&x.test_count>0&&['browser','accessibility'].includes(x.kind));
+ const rowsValid=(rows,distHash)=>Array.isArray(rows)&&['browser','accessibility'].every(kind=>rows.some(x=>x?.kind===kind))&&rows.every(x=>typeof x?.path==='string'&&/^[a-f0-9]{64}$/.test(x.sha256??'')&&Number.isSafeInteger(x.test_count)&&x.test_count>0&&(x.kind==='node_after_build'?postBuildPath(x.path)&&x.dist_sha256===distHash:['browser','accessibility'].includes(x.kind)&&!Object.hasOwn(x,'dist_sha256')));
+ return rowsValid(value.frozen_test_files,value.frozen_dist_sha256)&&rowsValid(value.candidate_test_files,value.candidate_dist_sha256);
 }
 export function uiExecutionMatchesState(value,state){
  if(!validUiExecution(value))return false;
  const roots=[...state.ownership.read,...state.ownership.write],owned=state.engineering.files.filter(f=>owns(roots,f.path));
  if(value.inputs_sha256!==pairDigest(owned)||value.oracles_sha256!==pairDigest(state.oracle_files??[]))return false;
- const uiRows=rows=>rows.filter(r=>['browser','accessibility'].includes(uiTestKind(r.path))).map(r=>[r.path,r.sha256,uiTestKind(r.path)]).sort(([a],[b])=>a.localeCompare(b,'en'));
+ let postBuild;
+ try{postBuild=postBuildNodePaths(state.delegation.validation_commands??[],state.delegation.evidence_required??[]);}catch{return false;}
+ if(postBuild.length&&(!state.delegation.sdd||postBuild.some(path=>!owned.some(row=>row.path===path))))return false;
+ const marked=new Set(postBuild);
+ const uiRows=rows=>rows.flatMap(r=>{const kind=uiTestKind(r.path);return ['browser','accessibility'].includes(kind)?[[r.path,r.sha256,kind]]:kind==='node'&&marked.has(r.path)?[[r.path,r.sha256,'node_after_build']]:[];}).sort(([a],[b])=>a.localeCompare(b,'en'));
  const observed=rows=>rows.map(r=>[r.path,r.sha256,r.kind]).sort(([a],[b])=>a.localeCompare(b,'en'));
  const requested=new Set(state.delegation.evidence_required??[]);
  return JSON.stringify(uiRows(state.oracle_files??[]))===JSON.stringify(observed(value.frozen_test_files))&&JSON.stringify(uiRows(owned.filter(r=>requested.has(r.path))))===JSON.stringify(observed(value.candidate_test_files));
@@ -482,19 +503,27 @@ export async function executeUi({source,staging,candidate,supplement,plan,deadli
   if(r.status!=='passed'||r.stdout.trim()!=='browser_probe_passed')return status(trustedProbeReason(r,'ui_browser_unavailable'));
   // No host-controlled candidate code precedes UI validation. Node tests run
   // with immutable source and isolated loopback/storage in each container.
-  const nodeResults=[];
-  for(const f of nodeFiles){
-   r=runner(base,['--test','--test-reporter=tap','--test-isolation=process','/candidate/'+f.path],'/candidate');
-   const observed=r.status==='passed'?inspectUiNodeTap(r.stdout,f.path):{count:0,reason_code:'ui_node_tests_failed'};
-   if(!observed.count)return status(observed.reason_code,r.status==='failed');
-   nodeResults.push({...f,test_count:observed.count});
-  }
+  const nodeResults=[],postBuildResults=[];
+  const {before,after}=partitionUiNodeTests(nodeFiles,plan.postBuildNodeTests??[]);
+  const runNodes=(nodeRows,mounts,sealedDistHash=null)=>{
+   for(const f of nodeRows){
+    const result=runner(mounts,['--test','--test-reporter=tap','--test-isolation=process','/candidate/'+f.path],'/candidate');
+    const observed=result.status==='passed'?inspectUiNodeTap(result.stdout,f.path):{count:0,reason_code:'ui_node_tests_failed'};
+    if(!observed.count)return status(observed.reason_code,result.status==='failed');
+    const row={...f,test_count:observed.count};nodeResults.push(row);
+    if(sealedDistHash)postBuildResults.push({...row,kind:'node_after_build',dist_sha256:sealedDistHash});
+   }
+   return null;
+  };
+  const preFailure=runNodes(before,base);if(preFailure)return preFailure;
   const buildMounts=[...base,[dist,'/candidate/frontend/dist',true]];
   if(pkg.scripts.build.startsWith('tsc ')){r=runner(buildMounts,['/candidate/frontend/node_modules/typescript/bin/tsc','--noEmit']);if(r.status!=='passed')return status('ui_build_failed',r.status==='failed');}
   r=runner(buildMounts,['/candidate/frontend/node_modules/vite/bin/vite.js','build','--configLoader','runner']);
   if(r.status!=='passed'||!existsSync(join(dist,'index.html')))return status('ui_build_failed',r.status==='failed');
   const distHash=treeDigest(dist,deadline);
-  const browserResults=[];
+  const postFailure=runNodes(after,[...base,[dist,'/candidate/frontend/dist']],distHash);if(postFailure)return postFailure;
+  if(after.length&&(treeDigest(deps,deadline,{links:true})!==depsHash||treeDigest(dist,deadline)!==distHash))return status('ui_generated_inventory_changed');
+  const browserResults=[...postBuildResults];
   const testMounts=[...base,[dist,'/candidate/frontend/dist'],[source.browsers,'/browsers'],[cfg,'/runner/playwright.config.mjs']];
   for(const f of files){
    const path=f.path.slice('frontend/tests/'.length),regex=path.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'$';

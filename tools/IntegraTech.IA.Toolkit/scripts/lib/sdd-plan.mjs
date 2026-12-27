@@ -8,7 +8,7 @@ import { posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateAgainstSchema } from './contracts.mjs';
 import { contained, assertNoLinks } from './paths.mjs';
-import {UI_REQUIRED_BUILD_INPUTS,UI_VITE_CONFIG_INPUTS} from './ui-isolated-linux.mjs';
+import {UI_REQUIRED_BUILD_INPUTS,UI_VITE_CONFIG_INPUTS,postBuildNodePaths,uiTestKind} from './ui-isolated-linux.mjs';
 
 const limit = 256 * 1024;
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -90,7 +90,7 @@ export function inspectUiPlatformTestHints({repo,plan,selection}) {
 }
 
 /** Inspect approved-plan inputs only. Validation commands and intended test paths are data, never execution evidence. */
-export function inspectSDDPlan({ repo, plan, contextHash }) {
+export function inspectSDDPlan({ repo, plan, contextHash, selection }) {
   assertNoLinks(repo);
   if (Buffer.byteLength(JSON.stringify(plan)) > limit) throw new Error('SDD: plano acima de 256 KiB');
   validateAgainstSchema(schema('business-plan-v2'), plan);
@@ -143,6 +143,8 @@ export function inspectSDDPlan({ repo, plan, contextHash }) {
 
   const phases = new Map(plan.phases.map(phase => [phase.id, phase]));
   for (const phase of plan.phases) {
+    // A stage declaration belongs to one exact task, not the phase.
+    postBuildNodePaths(phase.validation_commands,[]);
     unique(phase.depends_on, 'dependência de fase');
     if (phase.depends_on.some(id => !phases.has(id) || id === phase.id)) throw new Error('SDD: dependência de fase inválida');
   }
@@ -179,6 +181,14 @@ export function inspectSDDPlan({ repo, plan, contextHash }) {
       try {
         if (!lstatSync(sourceFile(repo, path)).isFile()) throw new Error('SDD: caminho de teste deve nomear arquivo');
       } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    }
+    const afterBuild=postBuildNodePaths(task.validation_commands,task.test_paths);
+    if(afterBuild.length){
+      if(!['direct','indirect'].includes(task.experience_impact?.classification)||selection?.platform!=='web'||selection.framework!=='react-vite')throw Error('SDD: ui_post_build_tests_invalid');
+      for(const path of afterBuild){
+        try{const full=sourceFile(repo,path);assertNoLinks(full);const stat=lstatSync(full);if(!stat.isFile()||stat.size>limit||uiTestKind(path,readFileSync(full))!=='node')throw Error('SDD: ui_post_build_tests_invalid');}
+        catch(error){if(error.code!=='ENOENT')throw error;}
+      }
     }
     if (task.dotnet_package_source_sha256!==undefined && !/^[a-f0-9]{64}$/.test(task.dotnet_package_source_sha256)) throw new Error('SDD: hash da fonte de pacotes .NET inválido');
     if (architecture) {

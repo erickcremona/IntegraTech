@@ -870,7 +870,8 @@
                         "type": "string",
                         "enum": [
                           "browser",
-                          "accessibility"
+                          "accessibility",
+                          "node_after_build"
                         ]
                       },
                       "sha256": {
@@ -880,6 +881,10 @@
                       "test_count": {
                         "type": "integer",
                         "minimum": 1
+                      },
+                      "dist_sha256": {
+                        "type": "string",
+                        "minLength": 64
                       }
                     }
                   }
@@ -904,7 +909,8 @@
                         "type": "string",
                         "enum": [
                           "browser",
-                          "accessibility"
+                          "accessibility",
+                          "node_after_build"
                         ]
                       },
                       "sha256": {
@@ -914,6 +920,10 @@
                       "test_count": {
                         "type": "integer",
                         "minimum": 1
+                      },
+                      "dist_sha256": {
+                        "type": "string",
+                        "minLength": 64
                       }
                     }
                   }
