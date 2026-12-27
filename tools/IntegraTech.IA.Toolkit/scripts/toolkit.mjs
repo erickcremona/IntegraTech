@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import {nativeInventoryCommand,nativeInventoryFailure} from './lib/native-inventory.mjs';
+import {nativeQualificationCommand,nativeQualificationFailure} from './lib/native-qualification.mjs';
 import {inspectProductTools} from './lib/product-tools.mjs';
 import {assessSystemDesign} from './lib/system-design.mjs';
 import {assessArchitecture,inspectArchitectureDecision,architectureDigest} from './lib/architecture-decision.mjs';
@@ -133,6 +134,7 @@ const help = `IntegraTech Toolkit — Node.js >=24.14.0
   coherence-status [--repo PATH]
   native-inventory-pe --sha256 HASH (bytes PE via stdin)
   native-inventory-check --manifest-sha256 HASH --context-sha256 HASH --decision-sha256 HASH --requirements-sha256 HASH (JSON compacto via stdin)
+  native-qualification-check --packet-sha256 HASH --binding-sha256 HASH (P1 metadados compactos via stdin)
   technology-check --context-file PATH [--decision-file PATH] [--preparation-file PATH --technical-research-file PATH] [--repo PATH]
   onboarding [--repo PATH] [--name NomeProjeto] [--context-file PATH]
   adopt-project --name NomeProjeto --context-file PATH [--provider codex|claude|cursor|both|all] --preparation-file PATH --technology-file PATH --architecture-file PATH [--technical-research-file PATH] [--repo PATH] [--dry-run] [--details] [--progress]
@@ -204,7 +206,7 @@ export async function main(argv, services = {}) {
     'loop-transfer-writer': ['id','revision','target-root','approval-file','repo'], 'loop-recover-ephemeral-writer':['id','revision','evidence-file','approval-file','repo'], 'loop-handoff': ['id', 'revision', 'provider', 'repo', 'full'], 'loop-candidate': ['id', 'revision', 'profile', 'repo', 'full'], 'loop-validate': ['id', 'revision', 'repo', 'full'], 'loop-native-review-prepare':['id','revision','approval-file','visual-file','files','repo'], 'loop-native-review-complete':['id','revision','responses-file','repo','full'], 'loop-native-review-block':['id','revision','repo','full'], 'loop-review': ['id', 'revision', 'files', 'repo', 'full'],
     'loop-start': ['task', 'phase', 'provider', 'repo', 'full'],'loop-freeze-oracles':['id','revision','repo','full'], 'loop-status': ['id', 'repo', 'full'],
     'feedback-add':['repo','file'],'feedback-list':['repo'],'feedback-close':['repo'],'feedback-export':['repo'],'feedback-import':['repo','file'], 'feedback-triage':['repo','id','status','file'],
-    'windows-diagnose':['message'], 'native-inventory-pe':['sha256'], 'native-inventory-check':['manifest-sha256','context-sha256','decision-sha256','requirements-sha256'],
+    'windows-diagnose':['message'], 'native-inventory-pe':['sha256'], 'native-inventory-check':['manifest-sha256','context-sha256','decision-sha256','requirements-sha256'], 'native-qualification-check':['packet-sha256','binding-sha256'],
     'validation-host': ['repo', 'provider'], 'dotnet-source-check':['repo','digest'],
     'adoption-preflight': ['repo', 'provider', 'context-file', 'progress'],
     'adoption-start': ['repo', 'name', 'problem', 'provider', 'dry-run', 'progress'],
@@ -219,6 +221,7 @@ export async function main(argv, services = {}) {
   for(const name of projectCommands)allowed[name].push('project');
   if (!Object.hasOwn(allowed, command) || Object.keys(options).some(key => !allowed[command].includes(key))) throw new Error('comando/opção desconhecido');
   if(command==='native-inventory-pe'||command==='native-inventory-check')return nativeInventoryCommand(command,options);
+  if(command==='native-qualification-check')return nativeQualificationCommand(options);
   const read = path => JSON.parse(readFileSync(resolve(path), 'utf8'));
   const readBoundedJson = path => {
     try {
@@ -517,7 +520,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     if (['blocked', 'failed', 'needs_input', 'empty', 'needs_review', 'needs_clarification', 'preparing', 'installation_required', 'verification_required'].includes(result?.status) || result?.failed > 0) process.exitCode = 2;
   } catch (error) {
     // Adoption errors identify controlled conflicts/recovery paths, never print file contents.
-    if(['native-inventory-pe','native-inventory-check'].includes(process.argv[2]))console.log(JSON.stringify(nativeInventoryFailure(error),null,2));
+    if(process.argv[2]==='native-qualification-check')console.log(JSON.stringify(nativeQualificationFailure(error),null,2));
+    else if(['native-inventory-pe','native-inventory-check'].includes(process.argv[2]))console.log(JSON.stringify(nativeInventoryFailure(error),null,2));
     else if(formatOperationalError(process.argv[2],error))console.error(formatOperationalError(process.argv[2],error));
     else if (['install', 'adopt-project', 'adoption-start', 'adoption-preflight', 'restore-adoption', 'create-project', 'dependencies', 'research-diagnose', 'research-collect', 'technical-research-collect','technical-research-revalidate','technical-research-check','specialist-check', 'specialist-prepare', 'specialist-status', 'consultation-record', 'consultation-check', 'coherence-check', 'coherence-status', 'coherence-run','capability-report'].includes(process.argv[2])) console.error(error instanceof SyntaxError ? 'Documento da operação inválido.' : error.message);
     else console.error('Operação rejeitada: verifique comando, arquivos, contratos e conflitos. Use help.');

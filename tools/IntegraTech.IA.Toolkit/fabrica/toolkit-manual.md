@@ -8,7 +8,7 @@ Papéis, rotas e comandos em relatórios são inventário de capacidade, não re
 
 No Windows, primeiro diferencie bloqueio de `npm.ps1` por Execution Policy de `EPERM`/`Access is denied` ao iniciar processos no host. Sem administrador, tente `node .\\node_modules\\npm\\bin\\npm-cli.js ...` ou `npm.cmd ...` quando disponíveis. Se Node direto também falhar, registre a restrição de host; não desative políticas nem eleve privilégios como primeira recuperação.
 
-Para requisitos nativos contextuais, os comandos `native-inventory-pe` e `native-inventory-check` validam evidência selada por stdin, sem descobrir ou executar ferramentas nem afirmar a prontidão do host. Consulte o [contrato P0](../../docs/inicio/decisao-tecnologica.md#inventário-nativo-p0-validação-estática-de-evidência-selada); não constitui gate ou requisito universal.
+Para requisitos nativos contextuais, os comandos `native-inventory-pe` e `native-inventory-check` validam evidência selada por stdin, sem descobrir ou executar ferramentas nem afirmar a prontidão do host. Consulte o contrato P0 em `docs/inicio/decisao-tecnologica.md` a partir da raiz; não constitui gate ou requisito universal. O comando opcional `native-qualification-check` valida apenas os metadados P1 fornecidos por stdin, sem coletor nem qualificação real; veja o contrato P1 no mesmo guia.
 
 ## Uso a partir da raiz
 

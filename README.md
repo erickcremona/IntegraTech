@@ -122,7 +122,7 @@ O agente usa `product-status` para orientar a próxima ação, `doctor --quick` 
 - [Interfaces e acessibilidade](docs/inicio/interfaces.md), [design gráfico](docs/inicio/design-grafico.md), [rastreabilidade](docs/inicio/grafo-rastreabilidade.md), [isolamento Windows](docs/inicio/isolamento-windows.md), [Cursor](docs/inicio/cursor.md).
 - [Manual de comandos](tools/IntegraTech.IA.Toolkit/README.md), [feedback de adoção](docs/inicio/triagem-feedback-adocao.md), [arquitetura do modelo](docs/arquitetura/base.md).
 
-Para necessidades nativas específicas, o [inventário P0 de evidência selada](docs/inicio/decisao-tecnologica.md#inventário-nativo-p0-validação-estática-de-evidência-selada) valida bytes e manifesto fornecidos; não procura/executa ferramentas nem libera adoção ou qualifica o host.
+Para necessidades nativas específicas, o [inventário P0 de evidência selada](docs/inicio/decisao-tecnologica.md#inventário-nativo-p0-validação-estática-de-evidência-selada) valida bytes e manifesto fornecidos; não procura/executa ferramentas nem libera adoção ou qualifica o host. O [contrato P1](docs/inicio/decisao-tecnologica.md#qualificação-nativa-p1-contrato-de-evidências-não-executor) organiza relatos de versão e de testes mínimos sem executar ferramentas, instalar dependências ou liberar fases. Qualificação real exige evidência independente.
 
 Para verificar a base: `npm run verify` (testes, contratos, adaptadores e materialização do modelo; não executa IA real). Use `npm run toolkit -- help` para as demais rotas. Validações de produto dependem das ferramentas e da tecnologia aprovadas no plano. Use [a versão textual do fluxo completo](docs/inicio/fluxo-toolkit.md) ou volte ao [mapa mental completo](#mapa-mental-completo-do-integratech).
 
