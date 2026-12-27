@@ -707,3 +707,9 @@ test('React/Vite validation reports omitted ownership metadata before preparing 
  const complete=await actualValidateIsolated({repo,files:all,profile:'node-tests-v1',oracles,requestedTests:testPaths,requiredUiChecks:['ui_build','ui_browser','ui_accessibility'],uiFramework:'react-vite'});
  assert.notEqual(complete.reason_code,'ui_validation_inputs_missing');assert.equal(complete.status,'blocked');assert.equal(complete.execution_started,false);
 }));
+
+test('post-build metadata outside web UI is rejected before any execution',()=>fixture(async repo=>{
+ const path='domain.test.mjs',source="import test from 'node:test';test('must not run',()=>{throw Error('must not reach test')});";await writeFile(join(repo,path),source);
+ const r=await validateIsolated({repo,files:{[path]:digest(source)},profile:'node-tests-v1',requestedTests:[path],postBuildNodeTests:[path]});
+ assert.equal(r.status,'blocked');assert.equal(r.reason_code,'ui_post_build_tests_invalid');assert.equal(r.execution_started,false);
+}));

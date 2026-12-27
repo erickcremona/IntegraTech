@@ -2,7 +2,7 @@
 // --prepare materializes fresh source only; --verify invokes the real validator.
 import assert from 'node:assert/strict';
 import {mkdirSync,writeFileSync,readFileSync,cpSync,existsSync} from 'node:fs';
-import {resolve,join} from 'node:path';
+import {resolve,join,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {inventory,fingerprint} from '../../../scripts/lib/candidate.mjs';
 import {validateIsolated} from '../../../scripts/lib/isolated-validation.mjs';
@@ -10,14 +10,20 @@ import {recordUiSources,authorizeUiSource,pendingUiDockerJournal} from '../../..
 const [, ,action,folder,browserMode='shell']=process.argv;
 assert.ok(['--prepare','--record-source','--verify'].includes(action)&&folder&&['shell','full'].includes(browserMode));
 const repo=resolve(folder);
-const tests=['tests/domain.test.mjs','frontend/tests/journey.spec.mjs','frontend/tests/journey.a11y.spec.mjs'];
+const tests=['tests/domain.test.mjs','frontend/tests/journey.spec.mjs','frontend/tests/journey.a11y.spec.mjs','tests/built-assets.test.mjs'];
+const postBuildNodeTests=[tests[3]];
 if(action==='--prepare'){
  assert.equal(existsSync(repo),false);
  mkdirSync(join(repo,'frontend/tests'),{recursive:true});mkdirSync(join(repo,'tests'));
  const fixture=fileURLToPath(new URL('../../../fabrica/ui/react-vite/',import.meta.url));
  for(const file of ['package.json','package-lock.json','index.html','tsconfig.json'])cpSync(join(fixture,file),join(repo,'frontend',file));
  cpSync(join(fixture,'src'),join(repo,'frontend/src'),{recursive:true});
- writeFileSync(join(repo,tests[0]),"import test from 'node:test';import assert from 'node:assert/strict';test('synthetic domain',()=>assert.equal(2+2,4));");
+ writeFileSync(join(repo,tests[0]),"import test from 'node:test';import assert from 'node:assert/strict';import {existsSync} from 'node:fs';test('synthetic domain without compiled assets',()=>{assert.equal(2+2,4);assert.equal(existsSync('frontend/dist/index.html'),false)});");
+ writeFileSync(join(repo,tests[3]),`import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync,readdirSync,writeFileSync} from 'node:fs';
+ test('real compiled index and script exist in readonly generated mount',()=>{
+  const html=readFileSync('frontend/dist/index.html','utf8');assert.match(html,/<script[^>]+type="module"/);const js=readdirSync('frontend/dist/assets').find(name=>name.endsWith('.js'));assert.ok(js);assert.ok(readFileSync('frontend/dist/assets/'+js).length>0);
+  assert.throws(()=>writeFileSync('frontend/dist/forbidden-fixture-write.txt','synthetic'),error=>['EROFS','EACCES','EPERM'].includes(error.code));
+ });`);
  const helper=`import {test,expect} from '@playwright/test';
 import {preview} from 'vite';
 let server;
@@ -85,10 +91,13 @@ test('actual axe on the local Chrome rendered page',async({page})=>{
  console.log(JSON.stringify(authorizeUiSource({repo,manifestSha256:measured.sha256,sourceReference:'evidence/synthetic.json',approvedBy:'CI synthetic fixture',scope:'synthetic_fixture'})));
 }else{
  const files=Object.fromEntries(inventory(repo).map(x=>[x.path,x.sha256]));
- const oracles={root:repo,files:Object.fromEntries(tests.map(path=>[path,files[path]]))};
+ const oracleRoot=join(repo,'qa-artifacts/ui-executor/frozen-oracles');mkdirSync(oracleRoot,{recursive:true});
+ for(const path of tests){const target=join(oracleRoot,path);mkdirSync(dirname(target),{recursive:true});const source=readFileSync(join(repo,path));writeFileSync(target,path===tests[3]?source.toString('utf8')+"\ntest('frozen-only compiled stylesheet',()=>assert.ok(readdirSync('frontend/dist/assets').some(name=>name.endsWith('.css'))));\n":source);}
+ const oracles={root:oracleRoot,files:Object.fromEntries(tests.map(path=>[path,fingerprint(readFileSync(join(oracleRoot,path)))]))};
+ assert.notEqual(oracles.files[tests[3]],files[tests[3]]);
  const journalRoot=join(repo,'qa-artifacts/ui-executor/fixture-journal');mkdirSync(journalRoot,{recursive:true});
  const uiJournal={root:journalRoot,run_id:'synthetic-fixture',candidate_sha256:fingerprint(inventory(repo))};
- const result=await validateIsolated({repo,files,uiJournal,profile:'node-tests-v1',oracles,requestedTests:tests,requiredUiChecks:['ui_build','ui_browser','ui_accessibility'],uiFramework:'react-vite',allowSyntheticFixture:true,timeoutMs:120000});
+ const result=await validateIsolated({repo,files,uiJournal,profile:'node-tests-v1',oracles,requestedTests:tests,postBuildNodeTests,requiredUiChecks:['ui_build','ui_browser','ui_accessibility'],uiFramework:'react-vite',allowSyntheticFixture:true,timeoutMs:120000});
  console.log(JSON.stringify(result,null,2));
  assert.equal(result.status,'passed',result.reason_code);
  assert.equal(pendingUiDockerJournal(journalRoot),false);
@@ -97,12 +106,15 @@ test('actual axe on the local Chrome rendered page',async({page})=>{
  assert.equal(result.ui_execution.image_id,readFileSync(join(repo,'qa-artifacts/ui-executor/docker-image-id'),'utf8').trim());
  assert.ok(['inventory','frozen_oracles','host_controls','node-tests-v1','ui_build','ui_browser','ui_accessibility'].every(id=>result.checks.some(check=>check.id===id&&check.code===0)));
  assert.ok(tests.every(path=>result.test_files.some(f=>f.path===path&&f.sha256===files[path]&&Number.isSafeInteger(f.test_count)&&f.test_count>0)));
- assert.equal(result.ui_execution.frozen_test_files.length,2);assert.equal(result.ui_execution.candidate_test_files.length,2);
+ assert.equal(result.ui_execution.frozen_test_files.length,3);assert.equal(result.ui_execution.candidate_test_files.length,3);
+ assert.deepEqual(result.ui_execution.frozen_test_files.find(row=>row.path===tests[3]),{path:tests[3],sha256:oracles.files[tests[3]],kind:'node_after_build',test_count:2,dist_sha256:result.ui_execution.frozen_dist_sha256});
+ assert.deepEqual(result.ui_execution.candidate_test_files.find(row=>row.path===tests[3]),{path:tests[3],sha256:files[tests[3]],kind:'node_after_build',test_count:1,dist_sha256:result.ui_execution.candidate_dist_sha256});
  for(const rows of [result.ui_execution.frozen_test_files,result.ui_execution.candidate_test_files])assert.equal(rows.find(row=>row.path===tests[1]).test_count,browserMode==='full'?2:1);
  assert.deepEqual(Object.fromEntries(inventory(repo).map(x=>[x.path,x.sha256])),files);
  // Adversarial preflight checks on this synthetic fixture only; do not start
  // any candidate process with absent oracles or substituted source identity.
- const options={repo,files,uiJournal,profile:'node-tests-v1',requestedTests:tests,requiredUiChecks:['ui_build','ui_browser','ui_accessibility'],uiFramework:'react-vite',allowSyntheticFixture:true,timeoutMs:120000};
+ const options={repo,files,uiJournal,profile:'node-tests-v1',requestedTests:tests,postBuildNodeTests,requiredUiChecks:['ui_build','ui_browser','ui_accessibility'],uiFramework:'react-vite',allowSyntheticFixture:true,timeoutMs:120000};
+ const invalid=await validateIsolated({...options,oracles,postBuildNodeTests:[tests[1]]});assert.equal(invalid.status,'blocked');assert.equal(invalid.reason_code,'ui_post_build_tests_invalid');assert.equal(invalid.execution_started,false);
  const missing=await validateIsolated({...options,oracles:{root:repo,files:{[tests[0]]:files[tests[0]]}}});
  assert.equal(missing.status,'blocked');assert.equal(missing.reason_code,'ui_frozen_oracles_missing');assert.equal(missing.execution_started,false);
  const root=join(repo,'qa-artifacts/ui-executor'),manifestPath=join(root,'source-manifest.json'),manifest=readFileSync(manifestPath);

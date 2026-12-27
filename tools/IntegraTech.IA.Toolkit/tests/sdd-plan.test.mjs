@@ -250,3 +250,18 @@ test('preflight sinaliza oráculos condicionados à plataforma Linux sem alterar
  assert.equal(JSON.stringify(f.plan),before);
  assert.deepEqual(inspectUiPlatformTestHints({repo:f.repo,plan:f.plan,selection:{platform:'desktop',framework:'wpf'}}),[]);
 });
+
+test('SDD post-build Node metadata is exact, task-level and only for classified UI',t=>{
+ const f=fixture(t),task=f.plan.phases[0].tasks[0],marker='ui-node-after-build:tests/request.test.mjs';
+ task.validation_commands.push(marker);
+ assert.throws(()=>inspectSDDPlan(f),/ui_post_build_tests_invalid/);
+ task.experience_impact={classification:'direct',rationale:'Exercita o aplicativo compilado.'};
+ assert.throws(()=>inspectSDDPlan(f),/ui_post_build_tests_invalid/);
+ for(const selection of [{platform:'desktop',framework:'wpf'},{platform:'web',framework:'other'},{platform:'android',framework:'webview'}])assert.throws(()=>inspectSDDPlan({...f,selection}),/ui_post_build_tests_invalid/);
+ f.selection={platform:'web',framework:'react-vite'};
+ assert.equal(inspectSDDPlan(f).tasks[0].validation_commands.at(-1),marker);
+ task.validation_commands.push(marker);assert.throws(()=>inspectSDDPlan(f),/ui_post_build_tests_invalid/);task.validation_commands.pop();
+ task.validation_commands[1]='ui-node-after-build:tests/not-declared.test.mjs';assert.throws(()=>inspectSDDPlan(f),/ui_post_build_tests_invalid/);task.validation_commands[1]=marker;
+ f.plan.phases[0].validation_commands.push(marker);assert.throws(()=>inspectSDDPlan(f),/ui_post_build_tests_invalid/);f.plan.phases[0].validation_commands.pop();
+ f.save('tests/request.test.mjs',"import {test} from '@playwright/test';");assert.throws(()=>inspectSDDPlan(f),/ui_post_build_tests_invalid/);
+});

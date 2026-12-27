@@ -86,7 +86,7 @@ function checkPhase(repo, phase, draft = null) {
     if((draft||linked||state.execution_workflow==='sdd-v2')&&rawPlan.schema_version!==2)throw new Error('SDD exige plano v2');
     const plan = validateContract(rawPlan.schema_version===2?'business-plan-v2':'business-plan', rawPlan);
     const contextHash = sha256(contextText);
-    const sdd = plan.schema_version === 2 ? inspectSDDPlan({repo,plan,contextHash}) : null;
+    const sdd = plan.schema_version === 2 ? inspectSDDPlan({repo,plan,contextHash,selection:selectedInterface}) : null;
     assertMeaningful(plan);
     if(draft&&sdd){
       const missing=inspectUiPlanInputs({repo,plan,selection:selectedInterface});

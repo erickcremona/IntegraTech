@@ -5,12 +5,13 @@ import {readFileSync,lstatSync,existsSync,mkdirSync,unlinkSync,realpathSync,read
 import {dirname} from 'node:path';
 import {sourceRoot,sourceBinding} from './project-locations.mjs';
 import {inspectSDDPlan} from './sdd-plan.mjs';
+import {inspectInterface} from './interface-profile.mjs';
 import {precheck} from './governance.mjs';
 import {contained,assertSanitized} from './paths.mjs';
 import {atomicFileWrite} from './adoption-recovery.mjs';
 import {capabilityRecommendationsStatus} from './capability-recommendations.mjs';
 import {fingerprint,inventory,changes,owns,inventoryChangeSummary} from './candidate.mjs';
-import {uiExecutionMatchesState,verifyUiAuthorizationArchive,pendingUiDockerJournal} from './ui-isolated-linux.mjs';
+import {uiExecutionMatchesState,verifyUiAuthorizationArchive,pendingUiDockerJournal,postBuildNodePaths} from './ui-isolated-linux.mjs';
 import {verifyOracleAppend} from './oracle-append.mjs';
 export function sddRead(repo,path){const full=contained(repo,path);const stat=lstatSync(full);if(!stat.isFile()||stat.size>1024*1024)throw new Error('documento SDD inválido');const text=readFileSync(full,'utf8');assertSanitized(text);return {text,value:JSON.parse(text)};}
 export function sddRequired(repo){const state=sddRead(repo,'references/project-state.json').value;return state.execution_workflow==='sdd-v2'||state.plan_path&&sddRead(repo,state.plan_path).value.schema_version===2;}
@@ -18,7 +19,9 @@ export function approvedSDD(repo){
  const state=sddRead(repo,'references/project-state.json').value;
  if(precheck(repo,'business').status!=='ready')throw new Error('SDD exige plano/contexto/aceite aprovados e consistentes');
  const plan=sddRead(repo,state.plan_path);if(plan.value.schema_version!==2)throw new Error('plano legado: migração SDD e novo aceite necessários');
- const checked=inspectSDDPlan({repo,plan:plan.value,contextHash:fingerprint(readFileSync(contained(repo,state.context_path)))});
+ const usesPostBuild=plan.value.phases.some(phase=>phase.tasks.some(task=>postBuildNodePaths(task.validation_commands,task.test_paths).length));
+ const selection=usesPostBuild?inspectInterface(repo)?.selection:undefined;
+ const checked=inspectSDDPlan({repo,plan:plan.value,contextHash:fingerprint(readFileSync(contained(repo,state.context_path))),selection});
  const action={schema_version:1,context_sha256:plan.value.context_sha256,plan_sha256:fingerprint(plan.text),approval_sha256:fingerprint(sddRead(repo,state.approval_path).text),specification_sha256:plan.value.specification_sha256,design_sha256:plan.value.design_sha256,tasks:checked.tasks};
  action.epoch=fingerprint({plan:action.plan_sha256,approval:action.approval_sha256});
  return {state,plan:plan.value,checked,action,path:`references/action-plans/${action.epoch}.json`};

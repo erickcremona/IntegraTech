@@ -395,7 +395,7 @@ export async function cleanupValidationStaging(staging,{remove=rm}={}){
  try{await remove(staging,{recursive:true,force:true,maxRetries:3,retryDelay:100});return true;}
  catch{return false;}
 }
-export async function validateIsolated({repo,files,profile,timeoutMs=120000,oracles,requestedTests=[],requiredUiChecks=[],uiFramework,allowSyntheticFixture=false,uiJournal,symlinkProbe=symlinkCapability,dotnetPackageSource}={}) {
+export async function validateIsolated({repo,files,profile,timeoutMs=120000,oracles,requestedTests=[],requiredUiChecks=[],postBuildNodeTests=[],uiFramework,allowSyntheticFixture=false,uiJournal,symlinkProbe=symlinkCapability,dotnetPackageSource}={}) {
  const checks=[]; let staging, executionStarted=false,preserveStaging=false;
  const blocked=(code,diagnostics=[])=>({...result('blocked','unverified',checks,code),execution_started:executionStarted,...(diagnostics.length?{diagnostics}: {}),...(code==='inventory_limit'?{inventory_limits:VALIDATION_INVENTORY_LIMITS}:{})});
  if(!['node-tests-v1','dotnet-offline-v1','dotnet-mstest-offline-v1'].includes(profile)) return blocked('unsupported_profile');
@@ -420,7 +420,8 @@ export async function validateIsolated({repo,files,profile,timeoutMs=120000,orac
   const frozen=await inventoryBytes(await realpath(oracles.root),frozenEntries,deadline);
   const originals=new Map(buffers);
   if(dotnet&&(!supportedSdkDeclarations(buffers)||!supportedSdkDeclarations(frozen)))return blocked('dotnet_sdk_declaration_unsupported');
-  const ui=uiPlan({buffers,frozen,requestedTests,requiredUiChecks});
+  const ui=uiPlan({buffers,frozen,requestedTests,requiredUiChecks,postBuildNodeTests});
+  if(ui.reason==='ui_post_build_tests_invalid')return blocked(ui.reason);
   let uiSource;
   if(ui.required){
    if(dotnet||uiFramework!=='react-vite')return blocked('isolated_ui_executor_unavailable');
