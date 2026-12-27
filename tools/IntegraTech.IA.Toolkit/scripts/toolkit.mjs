@@ -34,7 +34,7 @@ import { createProject } from './lib/project-generator.mjs';
 import { adoptProject, onboarding } from './lib/project-adoption.mjs';
 import { inspectTechnologyDecision, technologyContextHash } from './lib/technology-decision.mjs';
 import { assessContext, inspectPreparation } from './lib/domain-specialist.mjs';
-import { collectTechnicalResearch,revalidateTechnicalResearch,inspectTechnicalResearch,readTechnicalJson,readTechnicalFile,technicalResearchHash } from './lib/technical-research.mjs';
+import { collectTechnicalResearch,revalidateTechnicalResearch,inspectTechnicalResearch,inspectTechnicalResearchDraft,readTechnicalJson,readTechnicalFile,technicalResearchHash } from './lib/technical-research.mjs';
 import { collectResearch, verifyResearch, diagnoseResearch } from './lib/domain-research.mjs';
 import { inspectCapabilityRecommendations } from './lib/capability-recommendations.mjs';
 import { capabilityRecommendationsStatus } from './lib/capability-recommendations.mjs';
@@ -120,6 +120,7 @@ const help = `IntegraTech Toolkit — Node.js >=24.14.0
   secret-scan [--repo PATH]
   research-diagnose --context-file PATH --preparation-file PATH [--offline]
   research-collect --context-file PATH --preparation-file PATH --output PATH
+  technical-research-diagnose --context-file PATH --decision-file PATH --preparation-file PATH --technical-research-file PATH
   technical-research-collect --context-file PATH --decision-file PATH --preparation-file PATH --technical-research-file PATH --output PATH
   technical-research-revalidate --context-file PATH --decision-file PATH --preparation-file PATH --technical-research-file PATH --output PATH
   technical-research-check --context-file PATH --decision-file PATH --preparation-file PATH --technical-research-file PATH [--repo PATH]
@@ -216,6 +217,7 @@ export async function main(argv, services = {}) {
   allowed['create-project'].push('architecture-file','technical-research-file');allowed['adopt-project'].push('architecture-file','technical-research-file');
   allowed['ui-prepare'].push('technical-research-file');allowed['technology-check'].push('preparation-file','technical-research-file');
   allowed['architecture-check'].push('preparation-file','technical-research-file');
+  allowed['technical-research-diagnose']=['context-file','decision-file','preparation-file','technical-research-file'];
   for(const name of ['technical-research-collect','technical-research-revalidate','technical-research-check'])allowed[name]=['context-file','decision-file','preparation-file','technical-research-file',...(name==='technical-research-check'?['repo']:['output'])];
   const projectCommands=['dotnet-source-check','system-design-assess','architecture-status','architecture-baseline','architecture-complete','product-status','release-preflight','release-init','release-check','release-deploy','release-validate','release-reconcile','dispatch','precheck','policy-check','loop-start','loop-advance','loop-freeze-oracles','loop-candidate','loop-validate','loop-native-review-prepare','loop-native-review-complete','loop-native-review-block','loop-review','loop-status','loop-transfer-writer','loop-recover-ephemeral-writer','loop-handoff','loop-recover','run-state','close-interrupted-run','specialist-prepare','specialist-status','consultation-record','consultation-check','coherence-snapshot','coherence-run','coherence-check','coherence-status','sdd-plan-check','sdd-plan','sdd-task','sdd-complete','sdd-status','capability-status','capability-report','graph-sync','graph-validate','graph-impact','ui-design-hash','ui-design-init','ui-design-check','ui-design-promote','ui-prepare','ui-recover','ui-status','ui-generate','ui-validate','ui-source-record','ui-source-authorize','technology-check'];
   for(const name of projectCommands)allowed[name].push('project');
@@ -387,6 +389,22 @@ export async function main(argv, services = {}) {
       return withTraceability(advanceTask({ repo: resolve(options.repo ?? repoRoot), id: options.id, expectedRevision: Number(options.revision), event: { type: options.event } }), true);
     case 'close-interrupted-run': return closeInterruptedRun(resolve(options.repo ?? repoRoot), options.id);
     case 'secret-scan': return scanRepository(resolve(options.repo ?? repoRoot));
+    case 'technical-research-diagnose': {
+      // Keep the diagnostic read-only and avoid echoing arbitrary document keys,
+      // source IDs, URLs or local paths even on a malformed input.
+      try{
+        const [context,decision,preparation,technicalResearch]=['context-file','decision-file','preparation-file','technical-research-file'].map(key=>readTechnicalJson(resolve(options[key])).value);
+        if(decision?.approval?.status!=='proposed')throw new Error('Diagnóstico técnico exige decisão proposta; não modifica nem valida aceite existente.');
+        const input={context,decision,preparation,technicalResearch};
+        inspectTechnologyDecision({...input,repo:repoRoot});
+        const shape=inspectTechnicalResearchDraft(input);
+        return {
+          status:'structure_only',network:'not_checked',business_authorized:false,technical_receipts_validated:false,
+          source_counts:{domain:shape.source_map.filter(item=>item.origin==='domain').length,technical:shape.source_map.filter(item=>item.origin==='technical').length},
+          next_step:'Estrutura conferida sem consultar a internet. O agente deve revisar o rascunho, realizar a coleta autorizada e revalidar as fontes antes de pedir aceite.'
+        };
+      }catch(error){throw new Error(technicalResearchDiagnosticError(error));}
+    }
     case 'technical-research-collect':
     case 'technical-research-revalidate':
     case 'technical-research-check': {
@@ -494,6 +512,22 @@ export async function main(argv, services = {}) {
       task: read(options.task), phase: options.phase, files: read(options.files), timeoutMs: options.timeout === undefined ? 120000 : Number(options.timeout) });
   }
 }
+function technicalResearchDiagnosticError(error){
+  // Only exact, fixed messages from the existing validators are classified.
+  // Never copy arbitrary document keys, paths or source values into diagnostics.
+  const fixed=new Map([
+    ['interface exige versão exata e escolhas explícitas','interface exige versão exata e escolhas explícitas; o agente deve conferir a versão e as escolhas na documentação, sem pedir ao usuário que preencha dados técnicos.'],
+    ['Diagnóstico técnico exige decisão proposta; não modifica nem valida aceite existente.','Diagnóstico técnico exige decisão proposta; não modifica nem valida aceite existente.'],
+    ['decisão diverge do contexto atual','A decisão diverge do contexto atual; o agente deve conferir o vínculo.'],
+    ['Pesquisa técnica: contexto ou decisão alterados; reavalie a preparação','Pesquisa técnica: contexto ou decisão alterados; reavalie a preparação.'],
+    ['Pesquisa bloqueada: evidência de consulta obrigatória ausente.','Pesquisa bloqueada: evidência de consulta obrigatória ausente. O agente deve recuperar a pesquisa de domínio.'],
+    ['Pesquisa técnica: fonte técnica extra ou não obrigatória','Pesquisa técnica: fonte técnica extra ou não obrigatória.'],
+    ['Pesquisa técnica: cobertura ou síntese referencia fonte técnica inválida','Pesquisa técnica: cobertura ou síntese referencia fonte técnica inválida.'],
+    ['Pesquisa técnica: arquivo inválido ou acima do limite','Pesquisa técnica: arquivo inválido ou acima do limite.'],
+    ['Pesquisa técnica: arquivo de pesquisa técnica ausente','Pesquisa técnica: arquivo de pesquisa técnica ausente.']
+  ]);
+  return fixed.get(error?.message)??'Diagnóstico técnico bloqueado: confira os quatro arquivos, os vínculos e a estrutura da preparação. O agente deve corrigir os dados técnicos antes da coleta.';
+}
 export function formatOperationalError(command,error){
   const code=typeof error?.code==='string'&&/^[A-Z0-9_]{2,24}$/.test(error.code)?error.code:null;
   if(!code)return null;
@@ -523,7 +557,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     if(process.argv[2]==='native-qualification-check')console.log(JSON.stringify(nativeQualificationFailure(error),null,2));
     else if(['native-inventory-pe','native-inventory-check'].includes(process.argv[2]))console.log(JSON.stringify(nativeInventoryFailure(error),null,2));
     else if(formatOperationalError(process.argv[2],error))console.error(formatOperationalError(process.argv[2],error));
-    else if (['install', 'adopt-project', 'adoption-start', 'adoption-preflight', 'restore-adoption', 'create-project', 'dependencies', 'research-diagnose', 'research-collect', 'technical-research-collect','technical-research-revalidate','technical-research-check','specialist-check', 'specialist-prepare', 'specialist-status', 'consultation-record', 'consultation-check', 'coherence-check', 'coherence-status', 'coherence-run','capability-report'].includes(process.argv[2])) console.error(error instanceof SyntaxError ? 'Documento da operação inválido.' : error.message);
+    else if (['install', 'adopt-project', 'adoption-start', 'adoption-preflight', 'restore-adoption', 'create-project', 'dependencies', 'research-diagnose', 'research-collect', 'technical-research-diagnose','technical-research-collect','technical-research-revalidate','technical-research-check','specialist-check', 'specialist-prepare', 'specialist-status', 'consultation-record', 'consultation-check', 'coherence-check', 'coherence-status', 'coherence-run','capability-report'].includes(process.argv[2])) console.error(error instanceof SyntaxError ? 'Documento da operação inválido.' : error.message);
     else console.error('Operação rejeitada: verifique comando, arquivos, contratos e conflitos. Use help.');
     process.exitCode = 2;
   }
