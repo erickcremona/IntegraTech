@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,existsSync,linkSync,symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import * as domain from '../scripts/lib/domain-research.mjs';
 import {inspectTechnicalResearchDraft,inspectTechnicalResearchStructure,inspectTechnicalResearch,assertTechnicalReceiptMatch,verifyTechnicalResearchOnline,readTechnicalJson} from '../scripts/lib/technical-research.mjs';
@@ -203,4 +204,96 @@ test('R3 asynchronous await boundary cannot mutate captured context, decision, d
  });
  assert.equal(hash(captured),before);
  assert.notEqual(hash(x),before);
+});
+
+test('offline technical-research-diagnose checks proposed draft without network or writes',async()=>{
+ const x=inputs(),repo=mkdtempSync(join(tmpdir(),'technical-diagnose-'));
+ try{
+  const values={context:x.context,decision:x.decision,preparation:x.preparation,technical:x.technicalResearch};
+  const args=['--context-file',join(repo,'context.json'),'--decision-file',join(repo,'decision.json'),'--preparation-file',join(repo,'preparation.json'),'--technical-research-file',join(repo,'technical.json')];
+  const write=()=>{for(const [n,v]of Object.entries(values))writeFileSync(join(repo,n+'.json'),JSON.stringify(v));};
+  write();
+  const before=Object.fromEntries(Object.keys(values).map(n=>[n,readFileSync(join(repo,n+'.json'))]));
+  let calls=0;const services={researchRequest:()=>{calls++;throw Error('unexpected network');}};
+  const result=await main(['technical-research-diagnose',...args],services);
+  assert.equal(result.status,'structure_only');assert.equal(result.network,'not_checked');assert.equal(result.business_authorized,false);
+  assert.deepEqual(result.source_counts,{domain:1,technical:1});assert.equal(result.technical_receipts_validated,false);assert.equal(Object.hasOwn(result,'source_map'),false);
+  assert.match(result.next_step,/coleta/i);assert.equal(calls,0);
+  for(const n of Object.keys(values))assert.deepEqual(readFileSync(join(repo,n+'.json')),before[n]);
+  assert.equal(existsSync(join(repo,'.scratch')),false);
+ }finally{rmSync(repo,{recursive:true,force:true});}
+});
+
+test('offline technical-research-diagnose rejects stale, unapproved and incompatible preparation before transport',async()=>{
+ const repo=mkdtempSync(join(tmpdir(),'technical-diagnose-negative-'));
+ try{
+  const args=['--context-file',join(repo,'context.json'),'--decision-file',join(repo,'decision.json'),'--preparation-file',join(repo,'preparation.json'),'--technical-research-file',join(repo,'technical.json')];
+  let calls=0;const services={researchRequest:()=>{calls++;throw Error('unexpected network');}};
+  function set(x){for(const [n,v]of Object.entries({context:x.context,decision:x.decision,preparation:x.preparation,technical:x.technicalResearch}))writeFileSync(join(repo,n+'.json'),JSON.stringify(v));}
+  const check=()=>main(['technical-research-diagnose',...args],services);
+  let x=inputs();x.decision.options[0].interface.version='API 35 (baseline histórico)';x.technicalResearch.technology_sha256=architectureTechnologyHash(x.decision);set(x);
+  await assert.rejects(check,/interface exige versão exata/);
+  x=inputs();x.decision.drivers.push('Alteração');set(x);await assert.rejects(check,/decisão alterados/);
+  x=inputs();x.context={...x.context,problem:'Outro contexto de fixture'};set(x);await assert.rejects(check,/contexto atual/);
+  x=inputs();delete x.preparation.sources[0].receipt;set(x);await assert.rejects(check,/evidência de consulta obrigatória/);
+  x=inputs();x.technicalResearch.sources[0].required=false;set(x);await assert.rejects(check,/extra ou não obrigatória/);
+  x=inputs();x.technicalResearch.coverage[0].source_ids=['missing'];set(x);await assert.rejects(check,/fonte técnica inválida/);
+  x=inputs();x.decision.approval={status:'approved',source_reference:'nonexistent/never-read.md'};set(x);await assert.rejects(check,/decisão proposta/);
+  x=inputs();set(x);await assert.rejects(()=>main(['technical-research-diagnose',...args,'--output',join(repo,'out.json')],services),/comando\/opção desconhecido/);
+  await assert.rejects(()=>main(['technical-research-diagnose',...args,'--repo',repo],services),/comando\/opção desconhecido/);
+  assert.equal(existsSync(join(repo,'out.json')),false);assert.equal(calls,0);
+ }finally{rmSync(repo,{recursive:true,force:true});}
+});
+
+test('offline technical-research-diagnose real CLI rejects invalid files and never promotes a synthetic record',async t=>{
+ const repo=mkdtempSync(join(tmpdir(),'technical-diagnose-files-'));
+ try{
+  const x=synthetic(),values={context:x.context,decision:x.decision,preparation:x.preparation,technical:x.technicalResearch};
+  for(const [n,v]of Object.entries(values))writeFileSync(join(repo,n+'.json'),JSON.stringify(v));
+  const args=['--context-file',join(repo,'context.json'),'--decision-file',join(repo,'decision.json'),'--preparation-file',join(repo,'preparation.json'),'--technical-research-file',join(repo,'technical.json')];
+  const cli=new URL('../scripts/toolkit.mjs',import.meta.url);
+  const result=spawnSync(process.execPath,[fileURLToPath(cli),'technical-research-diagnose',...args],{encoding:'utf8'});
+  assert.equal(result.status,0,result.stderr);const json=JSON.parse(result.stdout);
+  assert.equal(json.status,'structure_only');assert.equal(json.network,'not_checked');assert.equal(json.business_authorized,false);
+  const before=readFileSync(join(repo,'technical.json'));
+  const validArgs=args.slice();
+  writeFileSync(join(repo,'oversize.json'),' '.repeat(128*1024+1));
+  const oversized=args.slice();oversized[oversized.length-1]=join(repo,'oversize.json');await assert.rejects(()=>main(['technical-research-diagnose',...oversized]),/arquivo inválido|acima do limite/);
+  const missing=args.slice();missing[missing.length-1]=join(repo,'missing.json');await assert.rejects(()=>main(['technical-research-diagnose',...missing]),/ausente/);
+  const alias=join(repo,'link.json');
+  try{symlinkSync(join(repo,'technical.json'),alias);validArgs[validArgs.length-1]=alias;await assert.rejects(()=>main(['technical-research-diagnose',...validArgs]),/link|arquivo/i);}
+  catch(error){if(!['EPERM','EACCES','ENOTSUP'].includes(error.code))throw error;t.diagnostic('symlink creation denied by host');}
+  assert.deepEqual(readFileSync(join(repo,'technical.json')),before);
+ }finally{rmSync(repo,{recursive:true,force:true});}
+});
+
+test('offline technical-research-diagnose does not echo arbitrary document values or error keys',async()=>{
+ const repo=mkdtempSync(join(tmpdir(),'technical-diagnose-privacy-'));
+ try{
+  const cli=fileURLToPath(new URL('../scripts/toolkit.mjs',import.meta.url)),x=inputs(),canary='FICTICIO_DIAGNOSTICO_NAO_EXIBIR';
+  const args=['--context-file',join(repo,'context.json'),'--decision-file',join(repo,'decision.json'),'--preparation-file',join(repo,'preparation.json'),'--technical-research-file',join(repo,'technical.json')];
+  const write=()=>{for(const [n,v]of Object.entries({context:x.context,decision:x.decision,preparation:x.preparation,technical:x.technicalResearch}))writeFileSync(join(repo,n+'.json'),JSON.stringify(v));};
+  const run=(a=args)=>spawnSync(process.execPath,[cli,'technical-research-diagnose',...a],{encoding:'utf8'});
+  const original=x.technicalResearch.sources[0].id,xurl=x.technicalResearch.sources[0].url,changed=xurl+'?ref='+canary;
+  x.technicalResearch.sources[0].id=canary;x.technicalResearch.sources[0].url=changed;
+  for(const item of [...x.technicalResearch.coverage,...x.technicalResearch.synthesis])item.source_ids=item.source_ids.map(id=>id===original?canary:id);
+  x.decision.options[0].source_urls=x.decision.options[0].source_urls.map(v=>v===xurl?changed:v);x.decision.options[0].interface.source_urls=[changed];x.decision.research.at(-1).url=changed;x.technicalResearch.technology_sha256=architectureTechnologyHash(x.decision);
+  write();
+  let r=run();assert.equal(r.status,0,r.stderr);assert.ok(!r.stdout.includes(canary)&&!r.stderr.includes(canary));assert.deepEqual(JSON.parse(r.stdout).source_counts,{domain:1,technical:1});
+  x.decision[canary]='fixture';write();r=run();assert.equal(r.status,2);assert.ok(!r.stderr.includes(canary)&&!r.stdout.includes(canary));
+  await assert.rejects(()=>main(['technical-research-diagnose',...args]),error=>!error.message.includes(canary));
+  delete x.decision[canary];write();const bad=args.slice();bad[bad.length-1]=join(repo,canary+'.json');r=run(bad);assert.equal(r.status,2);assert.ok(!r.stderr.includes(canary)&&!r.stdout.includes(canary));
+ }finally{rmSync(repo,{recursive:true,force:true});}
+});
+
+test('offline technical-research-diagnose masks unknown JSON keys in failure messages',async()=>{
+ const repo=mkdtempSync(join(tmpdir(),'technical-diagnose-error-'));
+ try{
+  const x=inputs(),canary='FICTICIO_CHAVE_NAO_EXIBIR';x.decision[canary]='fixture';
+  for(const [n,v]of Object.entries({context:x.context,decision:x.decision,preparation:x.preparation,technical:x.technicalResearch}))writeFileSync(join(repo,n+'.json'),JSON.stringify(v));
+  const args=['--context-file',join(repo,'context.json'),'--decision-file',join(repo,'decision.json'),'--preparation-file',join(repo,'preparation.json'),'--technical-research-file',join(repo,'technical.json')];
+  const result=spawnSync(process.execPath,[fileURLToPath(new URL('../scripts/toolkit.mjs',import.meta.url)),'technical-research-diagnose',...args],{encoding:'utf8'});
+  assert.equal(result.status,2);assert.ok(!result.stderr.includes(canary)&&!result.stdout.includes(canary));
+  await assert.rejects(()=>main(['technical-research-diagnose',...args]),error=>!error.message.includes(canary));
+ }finally{rmSync(repo,{recursive:true,force:true});}
 });
