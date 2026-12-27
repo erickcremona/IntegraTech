@@ -139,6 +139,8 @@ Projetos já criados não recebem atualizações silenciosas do modelo. Sua docu
 Na etapa de UX/UI, peça uma sugestão visual moderna ou apresente sua referência. Você pode solicitar novas opções até gostar de uma. A opção aprovada vira o padrão de interface do produto; o toolkit deve segui-la nas próximas telas e preservar o padrão vigente enquanto explora alternativas ainda não aprovadas.
 
 
+Quando uma evolução torna uma etapa obrigatória (como identificação, consentimento ou permissão), o agente deve conferir também como os testes antigos entram no fluxo. Ele preserva as proteções e os resultados anteriores, adapta apenas o preparo fictício autorizado e explica quais verificações ainda precisam de nova decisão. Consulte [SDD](sdd.md#antes-do-aceite) e [diagnóstico dos testes](loop-engenharia.md#escopo-dos-oráculos-de-regressão-e-navegador).
+
 Antes do aceite, revise a proposta com `sdd-plan-check --plan-file PATH`. Corrija inconsistências e solicite o aceite da versão exata; o comando não troca o plano ativo.
 
 Execução SDD: em produtos novos, use especificação funcional e desenho técnico vinculados ao contexto, plano business v2 com tarefas/dependências antes do aceite e os comandos sdd-plan, sdd-task, sdd-complete e sdd-status após aprovação. O status informa fase/checkpoints derivados e marca recomendações de capacidades obsoletas quando o contexto muda; use capability-report após nova pesquisa para atualizar o relatório preservando sua versão anterior. Consulte [SDD](sdd.md). Para preparar outro plano sem interromper o atual, use [uma cópia de trabalho separada](sdd.md#preparar-outro-plano-sem-interromper-o-atual). Planos v1 são legados e não equivalem a esse fluxo; não migrar ou aprovar automaticamente.
