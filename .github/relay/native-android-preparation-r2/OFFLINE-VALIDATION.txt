@@ -1,0 +1,16 @@
+test_real_lock_bytes_and_source_selection (test_offline.StaticFixtures.test_real_lock_bytes_and_source_selection) ... ok
+test_reject_traversal_wrong_root_duplicate_parent_and_external_link (test_offline.StaticFixtures.test_reject_traversal_wrong_root_duplicate_parent_and_external_link) ... ok
+test_safe_zip_exact_hash (test_offline.StaticFixtures.test_safe_zip_exact_hash) ... ok
+test_signed_release_parser_exact_field_only (test_offline.StaticFixtures.test_signed_release_parser_exact_field_only) ... ok
+test_mode_restricted_and_sandbox_configuration (test_prep_guard.PushGuard.test_mode_restricted_and_sandbox_configuration) ... ok
+test_positive_and_negative (test_prep_guard.PushGuard.test_positive_and_negative) ... ok
+test_reason_code (test_prep_guard.PushGuard.test_reason_code) ... ok
+test_envelope (test_prep_guard.ReleaseGuard.test_envelope) ... ok
+test_release (test_prep_guard.ReleaseGuard.test_release) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.004s
+
+OK
+
+Bash syntax and Python AST checks passed. No actual network, apt, Docker, JDK/SDK, compilation, runner, emulator or product tests executed.

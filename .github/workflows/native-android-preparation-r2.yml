@@ -1,0 +1,71 @@
+name: Android native executor preparation only (no emulator)
+on:
+  push:
+    branches: [dot/native-android-preparation-r2]
+    paths: ['.github/relay/native-android-preparation-r2-reservation.json']
+permissions:
+  contents: read
+concurrency:
+  group: native-android-preparation-r2-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  prepare-only:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dot/native-android-preparation-r2' && github.repository_id == '1443091622' && github.event.repository.private == false && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Validate reserved source and prepare disposable synthetic build only
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          bundle="$GITHUB_WORKSPACE/.github/relay/native-android-preparation-r2"
+          approval="$GITHUB_WORKSPACE/.github/relay/native-android-preparation-r2-reservation.json"
+          evidence="$RUNNER_TEMP/native-android-preparation-r2-evidence"
+          test ! -e "$evidence"
+          test -f "$approval" && test ! -L "$approval"
+          (cd "$bundle" && sha256sum -c SHA256SUMS && python3 -B -m unittest -v test_offline.py test_prep_guard.py)
+          digest="$(sha256sum "$approval" | cut -d ' ' -f 1)"
+          python3 -B "$bundle/controller.py" --approval "$approval" --approval-sha256 "$digest" --evidence "$evidence"
+      - name: Verify bounded evidence only
+        if: always()
+        id: evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/native-android-preparation-r2-evidence"
+          test -d "$evidence" && test ! -L "$evidence"
+          python3 -B - "$evidence" <<'PY'
+          import hashlib,json,re,sys
+          from pathlib import Path
+          root=Path(sys.argv[1]); entries={p.name for p in root.iterdir()}
+          allowed={'subject.json','SHA256SUMS','final-lock.json','apt-lock.json'}
+          assert {'subject.json','SHA256SUMS'} <= entries <= allowed
+          assert all(p.is_file() and not p.is_symlink() and p.stat().st_size <= 1024*1024 for p in root.iterdir())
+          rows={}
+          for line in (root/'SHA256SUMS').read_text().splitlines():
+              sha,sep,name=line.partition('  ')
+              assert sep and re.fullmatch(r'[a-f0-9]{64}',sha) and name in (entries-{'SHA256SUMS'}) and name not in rows
+              assert hashlib.sha256((root/name).read_bytes()).hexdigest()==sha
+              rows[name]=sha
+          assert set(rows)==entries-{'SHA256SUMS'}
+          subject=json.loads((root/'subject.json').read_text())
+          assert subject.get('status') in {'prepared_not_qualified','blocked'}
+          assert subject.get('gate_effect')=='none' and subject.get('lab_qualification')=='not_established'
+          if subject.get('status')=='prepared_not_qualified':
+              assert entries==allowed and subject.get('cleanup')=='confirmed' and subject.get('final_lock_sha256')==rows['final-lock.json']
+          PY
+          echo 'bounded=true' >> "$GITHUB_OUTPUT"
+      - name: Preserve sanitized preparation evidence only
+        if: always() && steps.evidence.outputs.bounded == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: native-android-preparation-r2-evidence
+          path: ${{ runner.temp }}/native-android-preparation-r2-evidence
+          if-no-files-found: error
+          retention-days: 2

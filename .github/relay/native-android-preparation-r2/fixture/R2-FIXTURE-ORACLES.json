@@ -1,0 +1,18 @@
+{
+  "schema": "p1b-r2-fixture-design-oracles-v1",
+  "authorization": "proposal_only",
+  "qualification": "not_established",
+  "gate_effect": "none",
+  "product": "not_tested",
+  "target": {"package": "org.integratech.qa.counter.r2", "version_name": "1.0", "version_code": 1, "activity": ".CounterActivity", "debuggable": false, "internet_permission": false, "instrumentation": false, "split_apks": false},
+  "observer": {"package": "org.integratech.qa.observer.r2", "version_name": "1.0", "version_code": 1, "instrumentation": ".CounterObserver", "target_package": "org.integratech.qa.observer.r2", "debuggable": false, "internet_permission": false, "distinct_uid": true, "distinct_test_signer": true},
+  "device": {"build_type": "user", "api": 35, "abi": "x86_64", "ro_debuggable": 0, "selinux": "Enforcing", "shell_uid": 2000, "fresh_avd": true},
+  "scenarios": [
+    {"id":"boot_identity","before":{"counter":0,"neutral":0},"action":"none","after":{"counter":0,"neutral":0},"stages":["before_state","host_witness_window","after_host_witness","after_state","complete"]},
+    {"id":"neutral_touch","before":{"counter":0,"neutral":0},"action":"one_raw_touch","button":"NEUTRAL","after":{"counter":0,"neutral":1},"stages":["before_state","host_witness_window","after_host_witness","target_bounds","touch_down","touch_up","after_state","complete"]},
+    {"id":"increment_touch","before":{"counter":0,"neutral":1},"action":"one_raw_touch","button":"INCREMENT","after":{"counter":1,"neutral":1},"stages":["before_state","host_witness_window","after_host_witness","target_bounds","touch_down","touch_up","after_state","complete"]},
+    {"id":"reset_accessibility","before":{"counter":1,"neutral":1},"action":"one_accessibility_click","button":"RESET","after":{"counter":0,"neutral":1},"stages":["before_state","host_witness_window","after_host_witness","accessibility_reset","after_state","complete"]}
+  ],
+  "host_required": ["independent_pre_post_ui_tree_each_case", "foreground_activity_exact", "observer_target_distinct_process_uid_during_witness_window", "same_target_process_all_cases", "single_fresh_serial", "installed_apk_digest_signer_before_after", "isolated_lab_controls_and_cleanup"],
+  "fail_closed": ["no_retry", "no_fallback_click", "no_target_callback", "no_self_report_as_authority", "no_root_debug", "no_product"]
+}

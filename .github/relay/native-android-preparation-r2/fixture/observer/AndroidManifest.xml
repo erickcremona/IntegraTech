@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.integratech.qa.observer.r2"
+    android:versionCode="1" android:versionName="1.0">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
+    <application android:label="Synthetic observer R2"
+        android:debuggable="false" android:allowBackup="false"
+        android:usesCleartextTraffic="false"/>
+    <instrumentation android:name=".CounterObserver"
+        android:targetPackage="org.integratech.qa.observer.r2"
+        android:functionalTest="true" android:handleProfiling="false"/>
+</manifest>
