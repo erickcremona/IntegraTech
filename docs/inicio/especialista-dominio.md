@@ -154,3 +154,19 @@ divergências, explique ao usuário que é necessário reconciliar a procedênci
 a tecnologia e as aprovações sem modificar o histórico. O diagnóstico é
 consultivo; não substitui preparação ou revalidação de pesquisa,
 `capability-report`, autorização humana, testes ou gates de entrega.
+
+## Conferência local de uma seleção atual (gestão anexada)
+
+A partir da instalação do toolkit, indique a gestão anexada e o arquivo de preparação relativo a ela:
+
+```bash
+npm run toolkit -- current-capability-check --project ID --preparation-file references/current-preparation.json
+```
+
+O diagnóstico confere localmente a gestão, vínculo, contexto, preparação e capacidades canônicas da instalação, sem ler arquivos do fonte, consultar a rede, alterar registros ou aprovar ações. A opção `--repo`, quando utilizada, precisa apontar exatamente para a instalação que executa o comando, não para o fonte nem outra gestão. Use `references/domain-preparation.json` ou um arquivo `references/current-*.json` da gestão selecionada. Um nome atual **não comprova** origem ou atualidade da preparação; preserve arquivos históricos sem renomeá-los para forçar uma aprovação.
+
+- `structural_match`: os registros observados correspondem estruturalmente ao catálogo e à baseline locais.
+- `needs_review`: recomendações não avaliadas por este diagnóstico, ou adiadas, permanecem pendentes.
+- `blocked`: incoerência, alteração concorrente detectada ou leitura não permitida; preserve os arquivos e confira a seleção.
+
+Nenhum resultado autoriza pesquisa, execução, instalação ou aprovação. Recibos e fontes externas não são autenticados por esta conferência. O catálogo, manifesto e baseline locais podem ser alterados coerentemente; os hashes observados não autenticam o Git ou a identidade do aprovador. A preparação atual v1 vincula-se ao contexto, não à identidade de quem a produziu: documentos copiados entre contextos semanticamente idênticos podem corresponder estruturalmente, sem provar origem ou atualidade. Verificações de leitura e reobservação não são uma transação, proteção anti-replay ou garantia contra escritores externos que alterem e restaurem insumos simultaneamente. O estado é observado somente nesta execução; nenhum consumidor ou gate existente foi modificado.
