@@ -1,0 +1,42 @@
+name: Native Android lab dependency metadata (no execution)
+on:
+  push:
+    branches: [dot/native-android-lock-metadata-r1]
+    paths:
+      - '.github/relay/native-android-lock-metadata-r1/**'
+      - '.github/workflows/native-android-lock-metadata-r1.yml'
+permissions:
+  contents: read
+jobs:
+  metadata:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Read official public dependency metadata only
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/native-lock-metadata"
+          mkdir -p "$out"
+          printf '%s\n' "$GITHUB_SHA" > "$out/source-head.txt"
+          printf '%s\n' "$GITHUB_RUN_ID" > "$out/run-id.txt"
+          curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 16777216 'https://dl.google.com/android/repository/repository2-1.xml' -o "$out/repository.xml"
+          curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 4194304 'https://dl.google.com/android/repository/sys-img/google_apis_playstore/sys-img2-1.xml' -o "$out/system-image.xml"
+          curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 4194304 'https://api.adoptium.net/v3/assets/latest/17/hotspot?architecture=x64&image_type=jdk&os=linux&vendor=eclipse' -o "$out/jdk-metadata.json"
+          docker buildx imagetools inspect docker.io/library/ubuntu:24.04 --raw > "$out/oci-index.json"
+          python .github/relay/native-android-lock-metadata-r1/collect.py "$out"
+      - name: Preserve metadata only
+        if: always()
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/native-lock-metadata"
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: native-android-lock-metadata-r1
+          path: ${{ runner.temp }}/native-lock-metadata
+          if-no-files-found: error
+          retention-days: 2
