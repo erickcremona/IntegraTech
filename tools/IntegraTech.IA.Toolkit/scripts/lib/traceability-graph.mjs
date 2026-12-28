@@ -127,17 +127,18 @@ function inspect({ repo, file = defaultFile, graph: suppliedGraph, readSource })
   }
   report.status = nodes.size ? 'valid' : 'empty';
   if (!nodes.size) report.warnings.push({ code: 'empty_graph' });
-  return { report, nodes, adjacency };
+  return { report, nodes, adjacency, managed:new Set(graph.sync?.nodes.map(item=>item.id)??[]) };
 }
 export function validateGraphData(options) { return inspect(options).report; }
 export function validateGraph(options) { return inspect(options).report; }
 export function graphImpact({ id, ...options }) {
-  const { report, nodes, adjacency } = inspect(options);
+  const { report, nodes, adjacency, managed } = inspect(options);
   if (report.status !== 'valid') return report;
   if (!nodes.has(id)) return { ...report, status: 'blocked', errors: [{ code: 'unknown_node' }] };
   const affected = [...reachable(id, adjacency)].map(([key, distance]) => {
     const node = nodes.get(key);
     return { id: node.id, kind: node.kind, source: node.source, distance };
   }).sort((a, b) => a.distance - b.distance || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  return { ...report, origin: id, affected, review_required: affected.filter(node => node.kind === 'approval').map(node => node.id) };
+  const evidence_task_ids=[id,...affected.map(node=>node.id)].filter(key=>managed.has(key)&&nodes.get(key).kind==='task'&&/^\/phases\/\d+\/tasks\/\d+$/.test(nodes.get(key).source.pointer));
+  return { ...report, origin: id, affected, review_required: affected.filter(node => node.kind === 'approval').map(node => node.id), evidence_task_ids };
 }

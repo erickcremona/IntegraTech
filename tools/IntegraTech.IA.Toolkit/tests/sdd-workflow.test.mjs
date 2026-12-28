@@ -894,3 +894,71 @@ test('recuperação de escritor efêmero exige evidência terminal e aceite vinc
  assert.equal(readFileSync(sourceLeaseArchive).equals(oldLease),true);
  writeFileSync(sourceLeaseArchive,'{}');assert.throws(()=>claimSDDWriter({repo:target,delegation,phase:'business'}),/recuperação|evidência|transferência/i);
 });
+
+// Local projection only: synthetic approvals/reviewer outputs remain fixture evidence.
+async function evidenceFixture(t,external=false,withFuture=false){
+ const f=fixture(t,external);
+ if(withFuture){f.plan.phases[0].tasks[0].test_paths.push('src/future.test.mjs');f.approval.plan_sha256=f.save(f.state.plan_path,f.plan);f.save(f.state.approval_path,f.approval);}
+ const {syncGraph}=await import('../scripts/lib/traceability-sync.mjs');assert.equal(syncGraph({repo:f.repo}).status,'synced');
+ prepareActionPlan(f);const graph=JSON.parse(readFileSync(join(f.repo,'references/traceability-graph.json'),'utf8'));
+ const node=graph.nodes.find(n=>n.kind==='task'&&n.source.pointer==='/phases/0/tasks/0');assert.ok(node);
+ const inspect=()=>main(['graph','evidence','--id',node.id,'--repo',f.repo]);
+ return {...f,node,inspect};
+}
+test('graph evidence distinguishes declared, present and missing run without creating state',async t=>{
+ const f=await evidenceFixture(t,false,true);const before=inventory(f.repo);const result=await f.inspect();
+ assert.equal(result.status,'history_unavailable_or_not_started');assert.equal(result.scope,'local_records_only');assert.equal(result.initialization_recorded,false);assert.equal(result.attempts,null);assert.equal(result.delivery_valid,false);
+ assert.deepEqual(result.tests.map(x=>x.source),['present_unverified','unavailable']);assert.ok(result.tests.every(x=>x.evidence==='not_verified'));
+ assert.deepEqual(inventory(f.repo),before);assert.equal(existsSync(join(f.repo,'qa-artifacts/loops')),false);
+});
+test('graph evidence observes historical checkpoint and current inventory separately, then blocks altered artifact',async t=>{
+ const f=await evidenceFixture(t);const delegation=sddDelegation({repo:f.repo,id:'register-task'});const id=delegation.task_id;
+ startTask({repo:f.repo,delegation,phase:'business',provider:'codex'});let state=advanceTask({repo:f.repo,id,expectedRevision:1,event:{type:'gate_checked'}});state=advanceTask({repo:f.repo,id,expectedRevision:state.revision,event:{type:'gate_checked'}});
+ f.save('src/request.mjs','export const value = 2;\n');state=acceptCandidate({repo:f.repo,id,expectedRevision:state.revision,profile:'node-tests-v1'});state=await simulateValidationAndReviews(f,state);
+ let record=await f.inspect();assert.equal(record.status,'current_delivery_valid');assert.equal(record.checkpoint,'not_recorded');assert.equal(record.delivery_valid,true);
+ const done=completeSDDTask({repo:f.repo,id:'register-task',runId:id});const statePath=`qa-artifacts/loops/${id}/state.json`;const snapshots=[done.receipt,statePath,'references/traceability-graph.json'].map(path=>readFileSync(join(f.repo,path)));
+ record=await f.inspect();assert.equal(record.status,'checkpoint_verified_historical');assert.equal(record.current_candidate_matches,true);assert.equal(record.tests[0].evidence,'checkpoint_verified');assert.equal(record.delivery_valid,false); // historical index never authorizes delivery
+ assert.equal(record.checkpoint,'verified_historical');assert.deepEqual([done.receipt,statePath,'references/traceability-graph.json'].map(path=>readFileSync(join(f.repo,path))),snapshots);
+ f.save('src/request.mjs','export const value = 3;\n');record=await f.inspect();assert.equal(record.status,'checkpoint_verified_historical');assert.equal(record.current_candidate_matches,false);assert.equal(record.delivery_valid,false);
+ const receipt=JSON.parse(snapshots[0]);f.save(receipt.evidence[0].path,'changed evidence');record=await f.inspect();assert.equal(record.status,'blocked');assert.equal(record.reason_code,'checkpoint_unverified');assert.equal(record.delivery_valid,false);assert.equal(record.tests[0].evidence,'not_verified');
+});
+test('graph evidence resolves source in the approved attached root and rejects stale or manual task',async t=>{
+ const f=await evidenceFixture(t,true);f.save('src/request.test.mjs','export {};\n');const shadow=join(f.repo,'src/request.test.mjs');mkdirSync(dirname(shadow),{recursive:true});writeFileSync(shadow,'shadow');
+ const r=await f.inspect();assert.equal(r.tests[0].source,'present_unverified');rmSync(f.disk('src/request.test.mjs'));const m=await f.inspect();assert.equal(m.tests[0].source,'unavailable');
+ const graph=JSON.parse(readFileSync(join(f.repo,'references/traceability-graph.json'),'utf8'));graph.nodes.push({...f.node,id:'manual-task'});f.save('references/traceability-graph.json',graph);
+ const manual=await main(['graph','evidence','--id','manual-task','--repo',f.repo]);assert.equal(manual.status,'blocked');assert.equal(manual.reason_code,'graph_task_not_managed');
+ f.save(f.state.plan_path,readFileSync(join(f.repo,f.state.plan_path),'utf8')+'\n');const stale=await f.inspect();assert.equal(stale.status,'blocked');assert.equal(stale.reason_code,'graph_unverified');
+});
+test('graph evidence never suggests completion when loop passes but planned test attestation is absent',async t=>{
+ const f=await evidenceFixture(t);const delegation=sddDelegation({repo:f.repo,id:'register-task'}),id=delegation.task_id;
+ startTask({repo:f.repo,delegation,phase:'business',provider:'codex'});let state=advanceTask({repo:f.repo,id,expectedRevision:1,event:{type:'gate_checked'}});state=advanceTask({repo:f.repo,id,expectedRevision:state.revision,event:{type:'gate_checked'}});
+ f.save('src/request.mjs','export const value = 2;\n');state=acceptCandidate({repo:f.repo,id,expectedRevision:state.revision,profile:'node-tests-v1'});await simulateValidationAndReviews(f,state,false);
+ assert.equal(engineeringStatus({repo:f.repo,id}).delivery_valid,true);assert.throws(()=>completeSDDTask({repo:f.repo,id:'register-task',runId:id}),/execução observada/);
+ const projected=await f.inspect();assert.equal(projected.status,'blocked');assert.equal(projected.reason_code,'planned_tests_unverified');assert.equal(projected.loop_delivery_valid,true);assert.equal(projected.delivery_valid,false);assert.equal(projected.tests[0].evidence,'not_verified');
+});
+test('graph evidence preserves attempt during actual local failure/correction and distinguishes stale review candidate',async t=>{
+ const f=await evidenceFixture(t);const delegation=sddDelegation({repo:f.repo,id:'register-task'}),id=delegation.task_id;
+ startTask({repo:f.repo,delegation,phase:'business',provider:'codex'});let state=advanceTask({repo:f.repo,id,expectedRevision:1,event:{type:'gate_checked'}});state=advanceTask({repo:f.repo,id,expectedRevision:state.revision,event:{type:'gate_checked'}});
+ f.save('src/request.mjs','export const value = -1;\n');state=acceptCandidate({repo:f.repo,id,expectedRevision:state.revision,profile:'node-tests-v1'});state=await validateCandidate({repo:f.repo,id,expectedRevision:state.revision});assert.equal(state.status,'correction_pending');assert.equal(state.attempts,1);
+ const path=join(f.repo,`qa-artifacts/loops/${id}/state.json`),before=readFileSync(path);const failed=await f.inspect();assert.equal(failed.status,'execution_recorded');assert.equal(failed.attempts,1);assert.equal(failed.recorded_run_status,'correction_pending');assert.equal(failed.delivery_valid,false);assert.deepEqual(readFileSync(path),before);
+ f.save('src/request.mjs','export const value = 2;\n');state=acceptCandidate({repo:f.repo,id,expectedRevision:state.revision,profile:'node-tests-v1'});state=await validateCandidate({repo:f.repo,id,expectedRevision:state.revision});assert.equal(state.status,'review_pending');assert.equal(state.attempts,2);
+ const pending=await f.inspect();assert.equal(pending.status,'validation_recorded_review_pending');assert.equal(pending.attempts,2);assert.equal(pending.delivery_valid,false);assert.equal(pending.current_candidate_matches,true);
+ f.save('src/request.mjs','export const value = 999;\n');const stale=await f.inspect();assert.equal(stale.status,'blocked');assert.equal(stale.reason_code,'run_stale');assert.equal(stale.delivery_valid,false);
+});
+test('graph impact offers exact task evidence IDs and product status preserves authoritative next step',async t=>{
+ const f=await evidenceFixture(t);const graph=JSON.parse(readFileSync(join(f.repo,'references/traceability-graph.json'),'utf8'));const req=graph.nodes.find(n=>n.kind==='requirement'&&n.source.pointer==='/requirements/0');
+ const impact=await main(['graph','impact','--id',req.id,'--repo',f.repo]);assert.deepEqual(impact.evidence_task_ids,[f.node.id]);
+ const direct=await main(['graph','impact','--id',f.node.id,'--repo',f.repo]);assert.deepEqual(direct.evidence_task_ids,[f.node.id]);
+ const before=inventory(f.repo);const status=await main(['product-status','--repo',f.repo]);assert.equal(status.traceability.scope,'advisory_only');assert.deepEqual(status.traceability.evidence_action.required_inputs,['graph_task_id']);assert.match(status.next_action.command,/\bsdd-status\b/);assert.deepEqual(status.next_action.invocation.args.slice(-2),['--repo',f.repo]);assert.deepEqual(inventory(f.repo),before);
+});
+test('graph evidence reports lost initialized history without inventing zero attempts or writing replacement',async t=>{
+ const f=await evidenceFixture(t);const delegation=sddDelegation({repo:f.repo,id:'register-task'}),id=delegation.task_id;startTask({repo:f.repo,delegation,phase:'business',provider:'codex'});
+ const file=join(f.repo,`qa-artifacts/loops/${id}/state.json`);rmSync(file);const marker=join(f.repo,`qa-artifacts/loops/${id}.history.json`),before=readFileSync(marker);const r=await f.inspect();assert.equal(r.status,'history_unavailable_or_not_started');assert.equal(r.initialization_recorded,true);assert.equal(r.attempts,null);assert.equal(r.delivery_valid,false);assert.equal(existsSync(file),false);assert.deepEqual(readFileSync(marker),before);
+});
+test('graph evidence rejects paired forged inventory and test attestation hashes even if engine status remains valid',async t=>{
+ const f=await evidenceFixture(t);const delegation=sddDelegation({repo:f.repo,id:'register-task'}),id=delegation.task_id;
+ startTask({repo:f.repo,delegation,phase:'business',provider:'codex'});let state=advanceTask({repo:f.repo,id,expectedRevision:1,event:{type:'gate_checked'}});state=advanceTask({repo:f.repo,id,expectedRevision:state.revision,event:{type:'gate_checked'}});f.save('src/request.mjs','export const value = 2;\n');state=acceptCandidate({repo:f.repo,id,expectedRevision:state.revision,profile:'node-tests-v1'});await simulateValidationAndReviews(f,state);
+ const file=`qa-artifacts/loops/${id}/state.json`,stored=JSON.parse(readFileSync(join(f.repo,file),'utf8'));stored.engineering.files.find(x=>x.path==='src/request.test.mjs').sha256='a'.repeat(64);stored.engineering.validation.test_files.find(x=>x.path==='src/request.test.mjs').sha256='a'.repeat(64);f.save(file,stored);
+ assert.equal(engineeringStatus({repo:f.repo,id}).delivery_valid,true);assert.throws(()=>completeSDDTask({repo:f.repo,id:'register-task',runId:id}),/execução observada/);
+ const before=readFileSync(join(f.repo,file));const projected=await f.inspect();assert.equal(projected.status,'blocked');assert.equal(projected.reason_code,'candidate_inventory_unverified');assert.equal(projected.delivery_valid,false);assert.equal(projected.tests[0].evidence,'not_verified');assert.deepEqual(readFileSync(join(f.repo,file)),before);
+});

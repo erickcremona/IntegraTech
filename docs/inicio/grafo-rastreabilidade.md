@@ -9,9 +9,10 @@ Execute na raiz do projeto:
 ```powershell
 npm run toolkit -- graph validate
 npm run toolkit -- graph impact --id REQ-CATALOGO
+npm run toolkit -- graph evidence --id GRAPH_TASK_ID
 ```
 
-Use `--repo CAMINHO` para outra raiz e `--file references/outro-grafo.json` para um arquivo alternativo relativo à raiz. Os dois comandos são somente leitura. `graph impact` valida o grafo antes de consultar; fontes ausentes ou hashes divergentes bloqueiam o resultado.
+Use `--repo CAMINHO` para outra raiz e `--file references/outro-grafo.json` para um arquivo alternativo relativo à raiz. Todos os três comandos são somente leitura. `graph evidence` usa exclusivamente o índice canônico (não aceita `--file`). `graph impact` valida o grafo antes de consultar; fontes ausentes ou hashes divergentes bloqueiam o resultado.
 
 A saída é JSON: `valid` retorna código 0; `blocked` ou `empty` retorna código 2. O modelo permanece com `references/traceability-graph.json` vazio. Projetos materializados recebem um índice inicial derivado do contexto e dos documentos fornecidos, sem herdar relações do ancestral. `empty` não comprova prontidão e não bloqueia os comandos existentes do toolkit; o grafo é uma verificação adicional explícita.
 
@@ -118,6 +119,19 @@ npm run toolkit -- graph sync --accept-changes
 ```
 
 Essa opção atualiza o índice, não os documentos de aprovação, gates ou pesquisa. Não corrige um plano/decisão/aceite que ainda vincule hashes de outro contexto: primeiro revise esses documentos pelo fluxo normal. `graph validate` também detecta corrupção da metadata gerenciada. O grafo pode continuar com avisos legítimos de ausência de cobertura.
+
+### Da tarefa afetada à evidência do loop
+
+`graph impact` inclui `evidence_task_ids` para as tarefas SDD v2 gerenciadas alcançadas, inclusive a origem quando ela for tarefa. Use cada ID em `graph evidence --id GRAPH_TASK_ID`, mantendo o mesmo `--repo`/`--project`. Essa consulta valida o grafo, identifica a tarefa gerenciada no plano materializado e aprovado, e reaproveita as verificações já existentes do SDD e do loop. Ela não executa comandos do plano nem altera o índice, estado do loop, escritor, checkpoints, aceites ou oráculos. Não copie registros privados no grafo ou no Git.
+
+- `tests[].source`: observação limitada de metadados do arquivo previsto (`present_unverified`, `unavailable`, `not_checked`), sem ler o conteúdo por esse diagnóstico. A posição `index` corresponde a `test_paths` da tarefa.
+- `history_unavailable_or_not_started`: não há estado local; `initialization_recorded` distingue marcador existente, mas nenhuma ausência significa zero tentativas. Consulte o histórico original e preserve as reservas.
+- `execution_recorded` / `validation_recorded_review_pending`: registros da execução, não aceites. O segundo exige candidato ainda correspondente; não reexecute validação só por consultar.
+- `current_delivery_valid`: o verificador do loop confirma a versão atual e as atestações dos testes previstos estão vinculadas; ainda não é checkpoint nem autorização de entrega externa. Se faltarem testes previstos, retorna `planned_tests_unverified` mesmo com `loop_delivery_valid=true`.
+- `checkpoint_verified_historical`: o verificador SDD confirmou o checkpoint e oráculos históricos. `current_candidate_matches` indica igualdade do inventário atual com o candidato antigo (`null` quando não verificável); mesmo quando iguais, o índice histórico não autoriza entrega atual (`delivery_valid=false`). Confira `sdd-status` para progresso e sequência.
+- `blocked`: grafo/plano/recibo/estado divergente ou versão obsoleta; reconcilie os registros antes de repetir ou alterar qualquer execução.
+
+A saída tem escopo `local_records_only`: não autentica revisores, não comprova execução real do provedor, não prova causalidade/qualidade semântica e não cria gate universal. `product-status` fornece orientação consultiva para essas consultas quando há SDD materializado, mantendo o próximo passo autoritativo.
 
 ### Integração com a fábrica
 
