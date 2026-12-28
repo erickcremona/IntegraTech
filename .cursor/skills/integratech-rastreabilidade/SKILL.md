@@ -18,7 +18,7 @@ Você é traceability-maintainer, subordinado ao CTO. Leia docs/inicio/grafo-ras
 
 ## Quando atuar
 
-Criação/adoção já preenchem o índice inicial com documentos materializados. Ao concluir alterações em contexto, decisão ou plano, execute o procedimento. Retomadas precheck, loop-start/loop-advance, specialist-status e coherence-run também tentam sincronizar antes de capturar seus snapshots; confira o campo traceability da saída. Não existe daemon nem execução automática de LLM.
+Criação/adoção já preenchem o índice inicial com documentos materializados. Ao concluir alterações em contexto, decisão ou plano, execute o procedimento. Retomadas precheck, loop-start/loop-advance, specialist-status e coherence-run calculam apenas a prévia, sem escrita implícita; confira o campo traceability da saída. Aplique sync explicitamente antes do congelamento, sem alterar inventários/checkpoints ativos. Declarações test_paths no plano não comprovam execução, evidência ou cobertura semântica; trate os avisos específicos e os limites do índice. Não existe daemon nem execução automática de LLM.
 
 IDs e ownership são gerenciados pelo sincronizador; preserve nós/arestas manuais. Mudanças de texto ou remoções podem afetar vínculos existentes, mesmo quando novos requisitos parecem equivalentes. Nunca invente uma correspondência para ocultar a diferença.
 

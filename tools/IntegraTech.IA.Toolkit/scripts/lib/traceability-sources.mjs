@@ -73,7 +73,8 @@ export function deriveTraceability(read) {
           const {approval,...body}=decision,lines=evidence.text.split(/\r?\n/);
           if(evidence.digest!==approval.source_reference_sha256||!lines.includes('technology_sha256: '+traceDigest(JSON.stringify(body)))||!lines.includes('technical_research_sha256: '+approval.technical_research_sha256))fail('technical_approval_reference_mismatch');
         }
-        link(decisionNode,node('approval',reference),'approved_by');
+        const approvalNode=node('approval',reference);link(decisionNode,approvalNode,'approved_by');
+        for(const requirement of requirements)link(requirement,approvalNode,'approved_by');
       }
     }
   }
@@ -83,15 +84,29 @@ export function deriveTraceability(read) {
     check('business-plan',plan.value);
     if(plan.value.context_sha256!==contextDocument.source.digest)fail('plan_context_mismatch');
     const planNode=node('decision',planPath);link(contextNode,planNode);
+    const approvalInputs=[...requirements];
     if(plan.value.schema_version===2){
       const spec=json(plan.value.specification_path,true);check('functional-spec',spec.value);
+      if(spec.source.digest!==plan.value.specification_sha256||spec.value.context_sha256!==plan.value.context_sha256)fail('plan_specification_mismatch');
       const specNode=node('decision',plan.value.specification_path);link(contextNode,specNode);link(specNode,planNode);
       const requirementNodes=new Map();
       for(const [i,requirement]of spec.value.requirements.entries()){const id=node('requirement',plan.value.specification_path,`/requirements/${i}`,`requirement:${requirement.id}`);requirementNodes.set(requirement.id,id);link(specNode,id);}
-      const design=json(plan.value.design_path,true);check('technical-design',design.value);link(specNode,node('decision',plan.value.design_path));
+      const design=json(plan.value.design_path,true);check('technical-design',design.value);
+      if(design.source.digest!==plan.value.design_sha256||design.value.context_sha256!==plan.value.context_sha256||design.value.specification_sha256!==spec.source.digest)fail('plan_design_mismatch');
+      const designNode=node('decision',plan.value.design_path);link(specNode,designNode);
+      approvalInputs.push(specNode,designNode,...requirementNodes.values());
       for(const [i,phase]of plan.value.phases.entries())for(const [j,task]of phase.tasks.entries()){
-        const id=node('task',planPath,`/phases/${i}/tasks/${j}`,`task:${task.id}`);link(planNode,id);
-        for(const requirement of task.requirement_ids)if(requirementNodes.has(requirement))link(requirementNodes.get(requirement),id,'implemented_by');
+        const pointer=`/phases/${i}/tasks/${j}`;
+        const id=node('task',planPath,pointer,`task:${task.id}`);link(planNode,id);approvalInputs.push(id);
+        for(const requirement of task.requirement_ids){
+          if(!requirementNodes.has(requirement))fail('task_requirement_unknown');
+          link(requirementNodes.get(requirement),id,'implemented_by');
+        }
+        for(const [k,path]of task.test_paths.entries()){
+          // This is a declaration in the plan, NOT a read or execution of the test.
+          const declaration=node('test',planPath,`${pointer}/test_paths/${k}`,JSON.stringify(['task-test',task.id,path]));
+          link(id,declaration,'verified_by');approvalInputs.push(declaration);
+        }
       }
     }else for(const [index,phase]of plan.value.phases.entries())link(planNode,node('task',planPath,`/phases/${index}`,`phase:${phase.id}`));
     const approvalPath=documentPath('approval_path','references/approval.json');
@@ -100,6 +115,7 @@ export function deriveTraceability(read) {
       check('approval',approval.value);
       if(approval.value.context_sha256!==contextDocument.source.digest||approval.value.plan_sha256!==plan.source.digest)fail('approval_binding_mismatch');
       const approvalNode=node('approval',approvalPath);link(planNode,approvalNode,'approved_by');
+      for(const input of approvalInputs)link(input,approvalNode,'approved_by');
       const reference=approval.value.source_reference;read(reference);link(approvalNode,node('evidence',reference),'evidenced_by');
     }
   }

@@ -59,6 +59,7 @@ function reconcile(graph,derived,read){
  for(const e of derived.edges){const key=traceEdgeKey(e);if(!mergedEdges.has(key)){mergedEdges.set(key,e);managedEdges.push(key);}}
  const add_edges=managedEdges.filter(k=>!ownedEdges.has(k)),remove_edges=[...ownedEdges].filter(k=>!managedEdges.includes(k));
  const candidate={schema_version:1,nodes:[...manualNodes,...derived.nodes],edges:[...mergedEdges.values()],sync:{version:1,nodes:derived.nodes.map(n=>({id:n.id,sha256:fingerprint(n)})),edges:managedEdges}};
+ if(candidate.nodes.length>250||candidate.edges.length>1000)fail('graph_capacity_exceeded');
  if(Buffer.byteLength(JSON.stringify(candidate,null,2)+'\n')>256*1024)fail('graph_too_large');
  const validation=validateGraphData({graph:candidate,readSource:read});
  if(validation.status==='blocked')return {...validation,status:'blocked'};

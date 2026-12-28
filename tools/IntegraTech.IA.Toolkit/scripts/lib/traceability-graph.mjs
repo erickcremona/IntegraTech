@@ -7,6 +7,7 @@ import { validateContract } from './contracts.mjs';
 const defaultFile = 'references/traceability-graph.json';
 const fileLimit = 256 * 1024;
 const sourceBudget = 8 * 1024 * 1024;
+const testDeclaration = node => node?.kind === 'test' && /^\/phases\/\d+\/tasks\/\d+\/test_paths\/\d+$/.test(node.source.pointer);
 const safeId = id => /^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(id);
 const failure = code => { const error = new Error(code); error.graphCode = code; throw error; };
 const hash = data => createHash('sha256').update(data).digest('hex');
@@ -115,8 +116,12 @@ function inspect({ repo, file = defaultFile, graph: suppliedGraph, readSource })
   if (report.errors.length) return { report };
   for (const node of nodes.values()) {
     if (!adjacency.get(node.id).length && !reverse.get(node.id).length) report.warnings.push({ code: 'isolated_node', node: node.id });
-    if (node.kind === 'requirement' && ![...reachable(node.id, adjacency).keys()].some(id => nodes.get(id).kind === 'test'))
-      report.warnings.push({ code: 'requirement_without_test', node: node.id });
+    if (testDeclaration(node)) report.warnings.push({ code: 'test_declaration_only', node: node.id });
+    if (node.kind === 'requirement') {
+      const tests = [...reachable(node.id, adjacency).keys()].map(id => nodes.get(id)).filter(item => item.kind === 'test');
+      if (!tests.length) report.warnings.push({ code: 'requirement_without_test', node: node.id });
+      else if (tests.every(testDeclaration)) report.warnings.push({ code: 'requirement_with_declared_tests_only', node: node.id });
+    }
     if (node.kind === 'decision' && ![...reachable(node.id, reverse).keys()].some(id => ['context', 'requirement'].includes(nodes.get(id).kind)))
       report.warnings.push({ code: 'decision_without_justification', node: node.id });
   }
