@@ -66,7 +66,7 @@ export async function productStatus({repo,releaseId,stage,provider,commandScope}
  const scopedAction=(owner,message,command)=>{
   if(!commandScope||!command)return action(owner,message,command);
   const commandArgs=command.replace(/^npm run toolkit -- /,'').split(' ').map(value=>value==='ID'&&releaseIdValid(releaseId)?releaseId:value);
-  const placeholders={NOME:'project_name',RESUMO:'project_problem',ID:'release_id',CAMINHO:'evidence_file',CAMINHO_DO_PLANO:'plan_file'};
+  const placeholders={NOME:'project_name',RESUMO:'project_problem',ID:'release_id',CAMINHO:'evidence_file',CAMINHO_DO_PLANO:'plan_file',GRAPH_NODE_ID:'graph_node_id',GRAPH_TASK_ID:'graph_task_id'};
   const required_inputs=commandArgs.filter(value=>Object.hasOwn(placeholders,value)).map(value=>placeholders[value]);
   if(required_inputs.length)return {...action(owner,message),required_inputs};
   if(commandScope.project&&commandArgs[0]==='doctor')return action(owner,message);
@@ -171,6 +171,7 @@ export async function productStatus({repo,releaseId,stage,provider,commandScope}
     block('legacy_plan','Migração SDD necessária antes de continuar.');
     next('planning','blocked','cto','Prepare uma proposta de migração e explique a mudança ao responsável.','npm run toolkit -- sdd-status');
    }else if(progress){
+    result.traceability={scope:'advisory_only',impact_action:scopedAction('traceability-maintainer','Consulte o impacto no grafo do mesmo projeto.','npm run toolkit -- graph impact --id GRAPH_NODE_ID'),evidence_action:scopedAction('cto','Consulte a evidência local da tarefa afetada antes de repetir trabalho.','npm run toolkit -- graph evidence --id GRAPH_TASK_ID'),guidance:'Mantenha a seleção atual de projeto. A consulta não altera o próximo passo SDD nem comprova cobertura.'};
     result.progress={completed:progress.completed.length,ready:progress.ready.length,phases_completed:progress.phases.filter(item=>item.completed).length,phases_total:progress.phases.length};
     if(progress.status==='completed'){
      set('implementation','completed','Todas as tarefas têm checkpoints conferidos; isso não comprova publicação.',[evidence('sdd-status','completed')]);

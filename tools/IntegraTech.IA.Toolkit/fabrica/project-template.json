@@ -228,6 +228,7 @@
     "tools/IntegraTech.IA.Toolkit/scripts/lib/technical-research.mjs",
     "tools/IntegraTech.IA.Toolkit/scripts/lib/toolkit-audit.mjs",
     "tools/IntegraTech.IA.Toolkit/scripts/lib/toolkit-feedback.mjs",
+    "tools/IntegraTech.IA.Toolkit/scripts/lib/traceability-evidence.mjs",
     "tools/IntegraTech.IA.Toolkit/scripts/lib/traceability-graph.mjs",
     "tools/IntegraTech.IA.Toolkit/scripts/lib/traceability-sources.mjs",
     "tools/IntegraTech.IA.Toolkit/scripts/lib/traceability-sync.mjs",
