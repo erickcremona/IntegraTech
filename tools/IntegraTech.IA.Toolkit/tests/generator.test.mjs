@@ -107,7 +107,12 @@ test('gerador: materializa identidade e provedores independentes', async () => {
     const userReadme = readFileSync(join(target, 'README.md'), 'utf8');
     assert.ok(userReadme.includes('[Fluxo de uso do toolkit](docs/inicio/fluxo-toolkit.md)'));
     assert.ok(existsSync(join(target, 'docs/inicio/fluxo-toolkit.md')));
-    assert.ok(readFileSync(join(target, 'docs/inicio/isolamento-windows.md'), 'utf8').includes('windows-appcontainer-classic-v1'));
+    const isolationGuide=readFileSync(join(target, 'docs/inicio/isolamento-windows.md'), 'utf8');
+    assert.ok(isolationGuide.includes('windows-appcontainer-classic-v1'));
+    assert.match(isolationGuide, /timeout isolado não comprova bloqueio/);
+    assert.match(isolationGuide, /controles positivos antes e depois/);
+    assert.match(isolationGuide, /não repetir o mesmo ensaio/);
+    assert.match(isolationGuide, /ambiente de compilação não qualifica automaticamente o produto instalado/);
     assert.ok(!userReadme.includes('O problema de negócio ainda não foi definido.'));
     assert.ok(userReadme.includes('references/business-context.json'));
     assert.ok(userReadme.includes('loop-engenharia.md'));
