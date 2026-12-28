@@ -405,6 +405,109 @@ test('SDD preflight returns the actual missing React/Vite inputs before asking a
  }finally{rmSync(repo,{recursive:true,force:true})}
 });
 
+test('SDD preflight blocks selected native or mixed UI before requesting approval and leaves existing plan intact',async()=>{
+ const {main}=await import('../scripts/toolkit.mjs');const {architectureDigest}=await import('../scripts/lib/architecture-decision.mjs');
+ for(const mixed of [false,true]){
+  const d=interfaceDecision(mixed?'react-vite':'android');
+  Object.assign(d.options[0].interface,mixed?{source_roots:['frontend','android']}:{platform:'native',version:'35.0.0',rendering:'native',source_roots:['android'],targets:['Android físico e emulador']});
+  const repo=await fixture(d);
+  try{
+   approveBusiness(repo);
+   const hash=v=>createHash('sha256').update(v).digest('hex'),save=(path,data)=>{const bytes=JSON.stringify(data);writeFileSync(join(repo,path),bytes);return hash(bytes)};
+   const state=JSON.parse(readFileSync(join(repo,'references/project-state.json')));
+   const stateBefore=readFileSync(join(repo,'references/project-state.json')),planBefore=readFileSync(join(repo,state.plan_path));
+   const contextHash=hash(readFileSync(join(repo,state.context_path))),context=JSON.parse(readFileSync(join(repo,state.context_path)));
+   const spec={schema_version:1,context_sha256:contextHash,requirements:[{id:'request',description:'Formulário acessível',context_refs:[{pointer:'/scope/0',quote:context.scope[0]}],scenarios:[{id:'request-form',given:'Um formulário',when:'Pessoa preenche',then:'A interface confirma'}]}]};
+   const specHash=save('references/draft-spec.json',spec);
+   const design={schema_version:1,context_sha256:contextHash,specification_sha256:specHash,architecture:['Usar apresentação selecionada'],decisions:['Preservar arquitetura aprovada'],validation_strategy:['Executar interface no destino'],system_design:{applicability:'not_required',decision:'not_applicable',rationale:'Sem novo desenho de sistema',signals:[],components:[],flows:[],data_boundaries:[],integrations:[],failure_modes:[],quality_attributes:[],security:[],observability:[],ux_touchpoints:[],validation_strategy:[]}};
+   const designHash=save('references/draft-design.json',design);
+   const a=JSON.parse(readFileSync(join(repo,state.architecture_path)));
+   const task={id:'form',requirement_ids:['request'],scenario_ids:['request-form'],owner:'application-engineer',read_files:['tests'],write_files:mixed?['frontend/src']:['android'],deliverables:['Formulário aprovado'],validation_commands:['Executar E2E'],test_paths:['tests/form.test.mjs'],experience_impact:{classification:'direct',rationale:'Formulário visível',affected_journeys:['Registrar solicitação']},architecture_impact:{classification:'N1',rationale:'Interface localizada',signals:['local_change','single_module'],affected_modules:[mixed?'frontend':'android'],evidence_requirement_ids:['request'],decision_refs:[]}};
+   const file='references/draft-plan.json';
+   const draft={schema_version:2,context_sha256:contextHash,specification_path:'references/draft-spec.json',specification_sha256:specHash,design_path:'references/draft-design.json',design_sha256:designHash,architecture_sha256:architectureDigest(a),objective:'Entregar formulário',scope:['Formulário'],out_of_scope:[],risks:[],consultation_paths:['references/consultation.json'],phases:[{id:'ui-phase',depends_on:[],deliverables:['Formulário'],acceptance_criteria:['Formulário acessível'],validation_commands:['Executar E2E'],tasks:[task]}]};
+   save(file,draft);
+   const result=await main(['sdd-plan-check','--repo',repo,'--plan-file',file]);
+   assert.equal(result.reason_code,'native_ui_executor_unavailable',JSON.stringify(result));
+   assert.equal(result.status,'blocked');assert.deepEqual(result.tasks,[{task_id:'form',surfaces:mixed?['web','native']:['native']}]);
+   assert.deepEqual(readFileSync(join(repo,'references/project-state.json')),stateBefore);assert.deepEqual(readFileSync(join(repo,state.plan_path)),planBefore);
+  }finally{rmSync(repo,{recursive:true,force:true})}
+ }
+});
+
+test('native and mixed candidate validation block before invoking validator or reserving an attempt',async()=>{
+ const {startTask,advanceTask}=await import('../scripts/lib/task-loop.mjs');
+ const {acceptCandidate,validateCandidate,engineeringStatus}=await import('../scripts/lib/engineering-loop.mjs');
+ for(const variant of ['native','mixed','native-path-in-web','native-oracle-in-web']){
+  const mixed=variant==='mixed',isNative=variant==='native',nativeOracle=variant==='native-oracle-in-web';
+  const d=interfaceDecision(isNative?'android':'react-vite');
+  Object.assign(d.options[0].interface,isNative?{platform:'native',version:'35.0.0',rendering:'native',source_roots:['android'],targets:['Android físico e emulador']}:mixed?{source_roots:['frontend','android']}:{});
+  const repo=await fixture(d),id='native-preflight';
+  try{
+   approveBusiness(repo);
+   const path=mixed||nativeOracle?'frontend/src/App.tsx':'android/Main.java';
+   mkdirSync(join(repo,mixed||nativeOracle?'frontend/src':'android'),{recursive:true});writeFileSync(join(repo,path),'original UI');
+   const roots=mixed||nativeOracle?['frontend']:['android'];
+   if(nativeOracle){mkdirSync(join(repo,'android/tests'),{recursive:true});writeFileSync(join(repo,'android/tests/runtime.test.mjs'),'// wrapper is not native validation');}
+   const delegation={schema_version:1,task_id:id,objective:'Atualizar interface aprovada',business_context:'Contexto registrado',technical_context:'Interface selecionada',scope:roots,out_of_scope:[],assigned_agent:'application-engineer',supporting_agents:[],required_inputs:[],expected_deliverables:['UI'],constraints:[],file_ownership:{read:nativeOracle?[...roots,'android/tests']:roots,write:roots},risks:[],acceptance_criteria:['Interface funcional'],validation_commands:[],evidence_required:nativeOracle?['android/tests/runtime.test.mjs']:[],deadline_or_priority:'normal',human_gate:'none',experience_impact:{classification:'direct',rationale:'Alteração visual',affected_journeys:['Cadastro']}};
+   startTask({repo,delegation,phase:'business',provider:'codex'});advanceTask({repo,id,expectedRevision:1,event:{type:'gate_checked'}});advanceTask({repo,id,expectedRevision:2,event:{type:'gate_checked'}});
+   writeFileSync(join(repo,path),'changed UI');
+   const state=acceptCandidate({repo,id,expectedRevision:3,profile:'node-tests-v1'});let observed=0;
+   const validated=await validateCandidate({repo,id,expectedRevision:state.revision,validator:async()=>{observed++;throw Error('validator must never be entered')}});
+   assert.equal(validated.status,'validation_blocked');assert.equal(validated.engineering.validation.reason_code,'native_ui_executor_unavailable');assert.equal(validated.engineering.validation.execution_started,false);
+   assert.equal(validated.attempts,state.attempts);assert.equal(validated.engineering.spent_ms,state.engineering.spent_ms);assert.equal(observed,0);
+   assert.equal(validated.events.some(e=>e.type==='validation_started'),false);assert.equal(engineeringStatus({repo,id}).delivery_valid,false);
+   const {taskRunSummary}=await import('../scripts/lib/task-run-summary.mjs');
+   assert.match(taskRunSummary({repo,state:validated}).next_action,/aplicativo nativo instalado/);
+  }finally{rmSync(repo,{recursive:true,force:true})}
+ }
+});
+
+test('documentary native-named paths do not require real native UI execution for unrelated work',async()=>{
+ const {startTask,advanceTask}=await import('../scripts/lib/task-loop.mjs');
+ const {acceptCandidate,validateCandidate}=await import('../scripts/lib/engineering-loop.mjs');
+ const {inspectNativeUiPlanCapabilities}=await import('../scripts/lib/sdd-plan.mjs');
+ const {nativeUiSurfaces}=await import('../scripts/lib/interface-selection.mjs');
+ const selection=interfaceDecision().options[0].interface;
+ const plan={phases:[{tasks:[{id:'docs',owner:'application-engineer',write_files:['docs/android/guide.md','desktop/README.md'],test_paths:[]},{id:'backend',owner:'application-engineer',write_files:['src/api.mjs'],test_paths:[]}]}]};
+ assert.deepEqual(inspectNativeUiPlanCapabilities({plan,selection}),[]);
+ assert.deepEqual(nativeUiSurfaces(selection,{paths:['docs/desktop/install.md','android/README.md','docs/android/context.json','references/desktop/decision.json']}),[]);
+ const mixed={...selection,source_roots:['frontend','android']};
+ assert.deepEqual(nativeUiSurfaces(mixed,{paths:['android/README.md','src/api.mjs']}),[]);
+ assert.deepEqual(nativeUiSurfaces(mixed,{paths:['frontend/src/App.tsx'],affectsUi:true}),['web','native']);
+ assert.deepEqual(nativeUiSurfaces(selection,{paths:['android/app/build.gradle']}),['web','native']);
+ assert.deepEqual(nativeUiSurfaces(selection,{paths:['android/tests/qa.test.mjs']}),['web','native']);
+ assert.deepEqual(nativeUiSurfaces(selection,{paths:['docs/android/tests/witness.test.mjs']}),['web','native']);
+ const repo=await fixture(),id='native-named-docs';
+ try{
+  approveBusiness(repo);mkdirSync(join(repo,'docs/android'),{recursive:true});writeFileSync(join(repo,'docs/android/guide.md'),'old guide');
+  const delegation={schema_version:1,task_id:id,objective:'Documentar uso',business_context:'Contexto registrado',technical_context:'Manual',scope:['docs'],out_of_scope:[],assigned_agent:'application-engineer',supporting_agents:[],required_inputs:[],expected_deliverables:['Manual'],constraints:[],file_ownership:{read:['docs'],write:['docs']},risks:[],acceptance_criteria:['Guia atualizado'],validation_commands:[],evidence_required:[],deadline_or_priority:'normal',human_gate:'none',experience_impact:{classification:'not_applicable',rationale:'Somente documentação sem alteração de interface'}};
+  startTask({repo,delegation,phase:'business',provider:'codex'});advanceTask({repo,id,expectedRevision:1,event:{type:'gate_checked'}});advanceTask({repo,id,expectedRevision:2,event:{type:'gate_checked'}});
+  writeFileSync(join(repo,'docs/android/guide.md'),'new guide');
+  const state=acceptCandidate({repo,id,expectedRevision:3,profile:'node-tests-v1'});
+  const validated=await validateCandidate({repo,id,expectedRevision:state.revision,validator:async()=>{throw Error('documentation does not invoke executor')}});
+  assert.equal(validated.status,'ready_for_delivery');assert.equal(validated.engineering.validation.validation_kind,'documentation_snapshot');
+ }finally{rmSync(repo,{recursive:true,force:true})}
+});
+
+test('unrelated backend work in a mixed project retains the non-UX loop and evidence requirements',async()=>{
+ const {startTask,advanceTask}=await import('../scripts/lib/task-loop.mjs');
+ const {acceptCandidate,validateCandidate}=await import('../scripts/lib/engineering-loop.mjs');
+ const d=interfaceDecision();d.options[0].interface.source_roots=['frontend','android'];
+ const repo=await fixture(d),id='mixed-backend';
+ try{
+  approveBusiness(repo);mkdirSync(join(repo,'src'));writeFileSync(join(repo,'src/api.mjs'),'export const value=1');
+  const delegation={schema_version:1,task_id:id,objective:'Ajuste interno sem impacto UX',business_context:'Contexto registrado',technical_context:'Backend',scope:['src'],out_of_scope:[],assigned_agent:'application-engineer',supporting_agents:[],required_inputs:[],expected_deliverables:['Backend'],constraints:[],file_ownership:{read:['src'],write:['src']},risks:[],acceptance_criteria:['Regressão de domínio'],validation_commands:[],evidence_required:[],deadline_or_priority:'normal',human_gate:'none',experience_impact:{classification:'not_applicable',rationale:'Apenas refatoração interna sem alteração de comportamento'}};
+  startTask({repo,delegation,phase:'business',provider:'codex'});advanceTask({repo,id,expectedRevision:1,event:{type:'gate_checked'}});advanceTask({repo,id,expectedRevision:2,event:{type:'gate_checked'}});
+  writeFileSync(join(repo,'src/api.mjs'),'export const value=1; // refactor');
+  const state=acceptCandidate({repo,id,expectedRevision:3,profile:'node-tests-v1'});let calls=0;
+  const validated=await validateCandidate({repo,id,expectedRevision:state.revision,validator:async args=>{
+   calls++;assert.deepEqual(args.requiredUiChecks,[]);
+   return {status:'passed',isolation:'unverified',execution_mode:'host_controlled',checks:['inventory','frozen_oracles','host_controls','node-tests-v1'].map(id=>({id,code:0})),environment:{platform:'synthetic',runtime:'test'}};
+  }});
+  assert.equal(calls,1);assert.equal(validated.status,'review_pending');assert.deepEqual(state.engineering.required_reviews,['code','security']);
+ }finally{rmSync(repo,{recursive:true,force:true})}
+});
+
 test('versioned UX draft and promotion preserve active design, require exact base and reject replay',async()=>{
  const d=await import('../scripts/lib/interface-design.mjs');const repo=await fixture();
  try{

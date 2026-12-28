@@ -20,3 +20,29 @@ export function interfaceCapabilities(selection){
  const profile=interfaceRegistry().profiles.find(profile=>profile.id===selection.framework);
  return {recommended:selection.platform!=='none',guidance_available:!!profile,generator_available:!!profile?.generator&&profile.generator.versions.includes(selection.version)&&profile.generator.component_libraries.includes(selection.component_library)&&profile.generator.style_strategies.includes(selection.style_strategy)&&JSON.stringify(selection.source_roots)===JSON.stringify(profile.generator.source_roots),generator:profile?.generator?.id??null,tools_verified:false,browser_validation:'not_observed',isolated_validation:'not_observed'};
 }
+
+// Conservative capability preflight, not an inference of implemented platforms:
+// ordinary responsive web targets (including "mobile") are not native UI.
+// Explicit native selection and native source paths require a real native proof;
+// until a per-surface contract exists, mixed UI cannot use the web-only gate.
+// Documentation or contextual metadata bearing a platform name is not a
+// native surface. Native build/configuration and declared test inputs remain
+// signals, not merely source-code extensions.
+const documentPath=path=>/\.(?:md|mdx|txt|rst|adoc)$/i.test(path);
+const contextualPath=path=>/(?:^|\/)(?:docs|documentation|references)(?:\/|$)/i.test(path);
+// Concrete source/manifest/build or executable test paths remain relevant,
+// even if placed in an unusual contextual directory. The path is still only
+// a conservative blocking hint, never proof of the native surface or test.
+const concreteNativeInput=path=>/(?:^|\/)(?:AndroidManifest\.xml|build\.gradle(?:\.kts)?|Info\.plist|Podfile)$|\.(?:java|kt|kts|swift|storyboard|xaml|gradle)$|\.(?:test|spec)\.(?:mjs|cjs|js|tsx?|py|sh|ps1)$/i.test(path)||/(?:^|\/)tests?\/.+\.(?:mjs|cjs|js|tsx?|py|sh|ps1)$/i.test(path);
+const relevantUiPath=path=>typeof path==='string'&&!documentPath(path)&&(!contextualPath(path)||concreteNativeInput(path));
+export const nativeUiPathHint=path=>relevantUiPath(path)&&(/(?:^|\/)(?:android|ios|desktop|electron)(?:\/|$)/i.test(path)||/(?:^|\/)AndroidManifest\.xml$|\.(?:swift|storyboard|xaml)$/i.test(path));
+const overlaps=(a,b)=>a==='.'||b==='.'||a===b||a.startsWith(b+'/')||b.startsWith(a+'/');
+export function nativeUiSurfaces(selection,{paths=[],affectsUi=false}={}){
+ if(!selection||selection.platform==='none')return [];
+ const roots=selection.source_roots??[];
+ const nativeSelected=selection.platform!=='web'||roots.some(nativeUiPathHint);
+ const nativePaths=paths.some(nativeUiPathHint);
+ const uiAffected=affectsUi||paths.filter(relevantUiPath).some(path=>roots.some(root=>overlaps(path,root)));
+ if(!nativePaths&&!(nativeSelected&&uiAffected))return [];
+ return selection.platform==='web'?['web','native']:['native'];
+}

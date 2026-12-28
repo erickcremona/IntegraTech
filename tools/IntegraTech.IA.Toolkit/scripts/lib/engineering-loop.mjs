@@ -12,6 +12,7 @@ import { checkPolicy } from './policy.mjs';
 import { dispatch } from './dispatcher.mjs';
 import { checkProvider } from './providers.mjs';
 import { contained, assertNoLinks, assertSanitized, reviewVisualDiagnostic } from './paths.mjs';
+import { nativeUiPathHint, nativeUiSurfaces } from './interface-selection.mjs';
 import { inspectInterface } from './interface-profile.mjs';
 import { validateIsolated, VALIDATION_INVENTORY_LIMITS } from './isolated-validation.mjs';
 import { evaluateUxGate } from './ux-gate.mjs';
@@ -138,11 +139,19 @@ export function acceptCandidate({ repo, id, expectedRevision, profile }) {
   } finally { release(); }
 }
 function uiValidationChecks(repo,state){
- if(!state.engineering.required_reviews.includes('ux_accessibility'))return [];
+ const affectsUi=state.engineering.required_reviews.includes('ux_accessibility');
+ const paths=[...state.engineering.changed_files,...(state.delegation.evidence_required??[]),...(state.oracle_files??[]).map(row=>row.path)];
+ // Retain the old non-UX fast path unless an actual native candidate or
+ // declared/frozen test indicates a missing native validation boundary.
+ if(!affectsUi&&(!paths.some(nativeUiPathHint)||!existsSync(contained(repo,'references/interface-profile.json'))))return [];
  const meta=inspectInterface(repo);
- return meta.selection.platform==='web'?['ui_build','ui_browser','ui_accessibility']:['ui_build','ui_native'];
+ const surfaces=nativeUiSurfaces(meta?.selection,{paths,affectsUi});
+ if(surfaces.includes('native'))return surfaces.includes('web')?['ui_build','ui_browser','ui_accessibility','ui_native']:['ui_build','ui_native'];
+ if(!affectsUi)return [];
+ return ['ui_build','ui_browser','ui_accessibility'];
 }
 function validValidation(value, profile, extraChecks=[]) {
+  if(extraChecks.includes('ui_native'))return false;
   if (value?.status === 'passed' && value.execution_mode === 'not_applicable' && value.isolation === 'not_applicable')
     return value.validation_kind === 'documentation_snapshot' && value.checks?.some(check => check.id === 'inventory' && check.code === 0);
   return value?.status === 'passed' && (extraChecks.length?value.execution_mode==='isolated'&&value.isolation==='verified'&&validUiExecution(value.ui_execution):value.execution_mode==='host_controlled'&&value.isolation==='unverified')
@@ -179,11 +188,19 @@ export async function validateCandidate({ repo, id, expectedRevision, validator 
     const state = load(repo, id, expectedRevision);
     if (!['validation_pending', 'validation_blocked'].includes(state.status)) throw new Error('validação não permitida');
     if (!current(repo, state) || !inspectTask({ repo, id }).snapshot_matches) throw new Error('candidato ou insumos divergentes');
-    if (state.attempts >= limits.attempts) throw new Error('orçamento de tentativas esgotado');
     if (fingerprint(readFileSync(new URL('../../fabrica/validation-profiles.json', import.meta.url))) !== state.engineering.profile_sha256) throw new Error('perfil alterado');
+    const extraChecks=uiValidationChecks(repo,state);
+    if(extraChecks.includes('ui_native')){
+      // No native adapter is registered. Stop before staging, invoking an
+      // executor, reserving an attempt, or starting a validation operation.
+      const evidence=sanitizeValidation({status:'blocked',reason_code:'native_ui_executor_unavailable',execution_started:false},state.engineering.profile,extraChecks);
+      state.engineering.validation={...evidence,candidate_sha256:state.engineering.candidate_sha256,oracle_sha256:fingerprint(state.oracle_files??[]),profile_sha256:state.engineering.profile_sha256};
+      state.status='validation_blocked';
+      return save(repo,state,'validation_finished','native_ui_executor_unavailable');
+    }
+    if (state.attempts >= limits.attempts) throw new Error('orçamento de tentativas esgotado');
     const timeoutMs = remaining(state);
     const dotnetPackageSource=approvedDotnetSource(repo,state,state.engineering.profile);
-    const extraChecks=uiValidationChecks(repo,state);
     state.status = 'validating'; state.attempts++;
     state.engineering.operation = { kind: 'validation', started_at: new Date().toISOString(), pid: process.pid };
     save(repo, state, 'validation_started');

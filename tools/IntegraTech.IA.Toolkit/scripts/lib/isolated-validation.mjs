@@ -400,6 +400,7 @@ export async function validateIsolated({repo,files,profile,timeoutMs=120000,orac
  const blocked=(code,diagnostics=[])=>({...result('blocked','unverified',checks,code),execution_started:executionStarted,...(diagnostics.length?{diagnostics}: {}),...(code==='inventory_limit'?{inventory_limits:VALIDATION_INVENTORY_LIMITS}:{})});
  if(!['node-tests-v1','dotnet-offline-v1','dotnet-mstest-offline-v1'].includes(profile)) return blocked('unsupported_profile');
  if(!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>600000) return blocked('invalid_timeout');
+ if(Array.isArray(requiredUiChecks)&&requiredUiChecks.includes('ui_native'))return blocked('native_ui_executor_unavailable');
  const deadline=Date.now()+timeoutMs;
  try {
   if(!files||typeof files!=='object'||Array.isArray(files)||Object.keys(files).length>MAX_FILES) return blocked('invalid_inventory');
