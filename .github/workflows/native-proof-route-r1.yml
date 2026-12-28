@@ -1,0 +1,83 @@
+name: Native evidence provenance route R1 (synthetic only)
+on:
+  push:
+    branches: [dot/native-proof-route-r1]
+    paths:
+      - '.github/relay/native-proof-route-r1/**'
+      - '.github/workflows/native-proof-route-r1.yml'
+permissions:
+  contents: read
+jobs:
+  sign:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    outputs:
+      subject_sha: ${{ steps.fixture.outputs.sha }}
+    steps:
+      - name: Create unique public synthetic subject
+        id: fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/native-route-subject"
+          python - <<'PY'
+          import os,json,pathlib
+          d={'kind':'synthetic-provenance-only','repository_id':os.environ['GITHUB_REPOSITORY_ID'],'source_sha':os.environ['GITHUB_SHA'],'run_id':os.environ['GITHUB_RUN_ID'],'run_attempt':os.environ['GITHUB_RUN_ATTEMPT']}
+          (pathlib.Path(os.environ['RUNNER_TEMP'])/'native-route-subject'/'subject.json').write_text(json.dumps(d,sort_keys=True)+'\n')
+          PY
+          test "$GITHUB_REPOSITORY_ID" = 1443091622
+          printf 'sha=%s\n' "$(sha256sum "$RUNNER_TEMP/native-route-subject/subject.json" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: ${{ runner.temp }}/native-route-subject/subject.json
+          push-to-registry: false
+          create-storage-record: false
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: native-route-subject
+          path: ${{ runner.temp }}/native-route-subject/subject.json
+          if-no-files-found: error
+          retention-days: 2
+  verify:
+    needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: native-route-subject
+          path: ${{ runner.temp }}/native-route-subject
+      - name: Verify public source and exact negative controls
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SUBJECT_SHA: ${{ needs.sign.outputs.subject_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/native-route-evidence"
+          cp "$RUNNER_TEMP/native-route-subject/subject.json" "$RUNNER_TEMP/native-route-evidence/subject.json"
+          bash .github/relay/native-proof-route-r1/verify.sh "$RUNNER_TEMP/native-route-evidence/subject.json" "$RUNNER_TEMP/native-route-evidence"
+      - name: Preserve bounded result even on failure
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/native-route-evidence"
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: native-route-evidence-r1
+          path: ${{ runner.temp }}/native-route-evidence
+          if-no-files-found: error
+          retention-days: 2
