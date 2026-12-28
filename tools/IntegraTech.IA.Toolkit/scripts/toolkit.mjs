@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import {planProofReview,proofReviewFailure} from './lib/plan-proof-review.mjs';
 import {nativeInventoryCommand,nativeInventoryFailure} from './lib/native-inventory.mjs';
 import {nativeQualificationCommand,nativeQualificationFailure} from './lib/native-qualification.mjs';
 import {inspectProductTools} from './lib/product-tools.mjs';
@@ -36,6 +37,7 @@ import { inspectTechnologyDecision, technologyContextHash } from './lib/technolo
 import { assessContext, inspectPreparation } from './lib/domain-specialist.mjs';
 import { collectTechnicalResearch,revalidateTechnicalResearch,inspectTechnicalResearch,inspectTechnicalResearchDraft,readTechnicalJson,readTechnicalFile,technicalResearchHash } from './lib/technical-research.mjs';
 import { collectResearch, verifyResearch, diagnoseResearch } from './lib/domain-research.mjs';
+import { historicalCatalogDiagnostic } from './lib/historical-catalog-diagnostic.mjs';
 import { inspectCapabilityRecommendations } from './lib/capability-recommendations.mjs';
 import { capabilityRecommendationsStatus } from './lib/capability-recommendations.mjs';
 import { refreshCapabilityRecommendations } from './lib/capability-report.mjs';
@@ -73,6 +75,7 @@ const help = `IntegraTech Toolkit — Node.js >=24.14.0
   attach-project --id ID [--source PATH] [--name NOME] [--context-file PATH] [--provider codex|claude|cursor|both|all] [--dry-run] [--repo TOOLKIT]
   attached-projects [--repo TOOLKIT]
   project-status --project ID [--repo TOOLKIT]
+  plan-proof-review --repo PATH --plan-file RELATIVE --specification-file RELATIVE [--declarations-file RELATIVE]
   sdd-plan-check --plan-file PATH [--repo PATH] [--project ID]
   sdd-plan [--dry-run] [--repo PATH]
   sdd-task --id TASK_ID [--repo PATH]
@@ -121,6 +124,7 @@ const help = `IntegraTech Toolkit — Node.js >=24.14.0
   close-interrupted-run --id RUN_ID [--repo PATH]
   secret-scan [--repo PATH]
   research-diagnose --context-file PATH --preparation-file PATH [--offline]
+  historical-catalog-diagnose --repo TOOLKIT --project ID --preparation-file REFERENCES_RELATIVE_JSON
   research-collect --context-file PATH --preparation-file PATH --output PATH
   technical-research-diagnose --context-file PATH --decision-file PATH --preparation-file PATH --technical-research-file PATH
   technical-research-collect --context-file PATH --decision-file PATH --preparation-file PATH --technical-research-file PATH --output PATH
@@ -197,12 +201,13 @@ export async function main(argv, services = {}) {
     'ui-recover': ['repo'], 'ui-design-hash':['repo','proposal'],'ui-design-init':['repo','proposal'],'ui-design-check':['repo','proposal'],'ui-design-promote':['repo','proposal','approval-file'],'ui-capabilities': [], 'ui-prepare': ['repo','dry-run'], 'ui-status': ['repo'], 'ui-generate': ['repo','dry-run'], 'ui-validate': ['repo','local'],'ui-source-record':['repo'],'ui-source-authorize':['repo','manifest-sha256','source-reference','approved-by'],
     'product-status':['repo','id','stage','provider'],'release-preflight':['repo','plan-file'],
     'release-init':['repo','id'],'release-check':['repo','id','stage'],'release-deploy':['repo','id','stage','approval-file','dry-run'],'release-validate':['repo','id','stage','evidence-file'],'release-reconcile':['repo','id','receipt-file','evidence-file','dry-run'],
+    'plan-proof-review':['repo','plan-file','specification-file','declarations-file'],
     'sdd-plan-check':['repo','plan-file'],'sdd-plan':['repo','dry-run'],'sdd-task':['repo','id'],'sdd-status':['repo'],'sdd-complete':['repo','id','run-id'],
     'capability-status':['repo'],'capability-report':['repo','preparation-file'],
     'attach-project':['repo','id','source','name','provider','context-file','dry-run'], 'attached-projects':['repo'], 'project-status':['repo','project'],
     help: [], 'create-project': ['repo', 'name', 'target', 'provider', 'dry-run', 'context-file', 'technology-file', 'preparation-file'], precheck: ['repo', 'phase'], route: ['category','request','last-asset'], providers: [], hash: ['file'],
     onboarding: ['repo', 'name', 'context-file'], 'adopt-project': ['repo', 'name', 'context-file', 'dry-run', 'technology-file', 'provider', 'preparation-file', 'details', 'progress'], 'technology-check': ['repo', 'context-file', 'decision-file'], 'restore-adoption': ['journal', 'dry-run'],
-    'research-diagnose': ['context-file', 'preparation-file', 'offline'], 'research-collect': ['context-file', 'preparation-file', 'output'], 'specialist-check': ['context-file', 'preparation-file'], 'specialist-prepare': ['repo', 'preparation-file'], 'specialist-status': ['repo', 'full'], 'consultation-record': ['repo', 'file'], 'consultation-check': ['repo', 'file'], 'coherence-snapshot': ['repo'], 'coherence-run': ['repo', 'full'], 'coherence-check': ['repo', 'report-file'], 'coherence-status': ['repo'],
+    'historical-catalog-diagnose': ['repo','project','preparation-file'], 'research-diagnose': ['context-file', 'preparation-file', 'offline'], 'research-collect': ['context-file', 'preparation-file', 'output'], 'specialist-check': ['context-file', 'preparation-file'], 'specialist-prepare': ['repo', 'preparation-file'], 'specialist-status': ['repo', 'full'], 'consultation-record': ['repo', 'file'], 'consultation-check': ['repo', 'file'], 'coherence-snapshot': ['repo'], 'coherence-run': ['repo', 'full'], 'coherence-check': ['repo', 'report-file'], 'coherence-status': ['repo'],
     doctor: ['quick', 'repo', 'provider'], dependencies: ['repo', 'provider'], 'policy-check': ['action', 'agent', 'phase', 'repo'], eval: ['mode', 'provider', 'trials', 'live'], 'run-state': ['id', 'repo'], 'close-interrupted-run': ['id', 'repo'], 'secret-scan': ['repo'],
     install: ['provider', 'target', 'dry-run'], validate: ['provider', 'repo'],
     contract: ['kind', 'file'], dispatch: ['provider', 'task', 'files', 'phase', 'repo', 'timeout'], resume: ['file'],
@@ -224,6 +229,8 @@ export async function main(argv, services = {}) {
   const projectCommands=['dotnet-source-check','system-design-assess','architecture-status','architecture-baseline','architecture-complete','product-status','release-preflight','release-init','release-check','release-deploy','release-validate','release-reconcile','dispatch','precheck','policy-check','loop-start','loop-advance','loop-freeze-oracles','loop-candidate','loop-validate','loop-native-review-prepare','loop-native-review-complete','loop-native-review-block','loop-review','loop-status','loop-transfer-writer','loop-recover-ephemeral-writer','loop-handoff','loop-recover','run-state','close-interrupted-run','specialist-prepare','specialist-status','consultation-record','consultation-check','coherence-snapshot','coherence-run','coherence-check','coherence-status','sdd-plan-check','sdd-plan','sdd-task','sdd-complete','sdd-status','capability-status','capability-report','graph-sync','graph-validate','graph-impact','graph-evidence','ui-design-hash','ui-design-init','ui-design-check','ui-design-promote','ui-prepare','ui-recover','ui-status','ui-generate','ui-validate','ui-source-record','ui-source-authorize','technology-check'];
   for(const name of projectCommands)allowed[name].push('project');
   if (!Object.hasOwn(allowed, command) || Object.keys(options).some(key => !allowed[command].includes(key))) throw new Error('comando/opção desconhecido');
+  if(command==='plan-proof-review')return planProofReview(options);
+  if(command==='historical-catalog-diagnose')return historicalCatalogDiagnostic({repo:options.repo,project:options.project,preparationFile:options['preparation-file']});
   if(command==='native-inventory-pe'||command==='native-inventory-check')return nativeInventoryCommand(command,options);
   if(command==='native-qualification-check')return nativeQualificationCommand(options);
   const read = path => JSON.parse(readFileSync(resolve(path), 'utf8'));
@@ -557,10 +564,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     if (['blocked', 'failed', 'needs_input', 'empty', 'needs_review', 'needs_clarification', 'preparing', 'installation_required', 'verification_required'].includes(result?.status) || result?.failed > 0) process.exitCode = 2;
   } catch (error) {
     // Adoption errors identify controlled conflicts/recovery paths, never print file contents.
-    if(process.argv[2]==='native-qualification-check')console.log(JSON.stringify(nativeQualificationFailure(error),null,2));
+    if(process.argv[2]==='plan-proof-review')console.log(JSON.stringify(proofReviewFailure(error),null,2));
+    else if(process.argv[2]==='native-qualification-check')console.log(JSON.stringify(nativeQualificationFailure(error),null,2));
     else if(['native-inventory-pe','native-inventory-check'].includes(process.argv[2]))console.log(JSON.stringify(nativeInventoryFailure(error),null,2));
     else if(formatOperationalError(process.argv[2],error))console.error(formatOperationalError(process.argv[2],error));
-    else if (['install', 'adopt-project', 'adoption-start', 'adoption-preflight', 'restore-adoption', 'create-project', 'dependencies', 'research-diagnose', 'research-collect', 'technical-research-diagnose','technical-research-collect','technical-research-revalidate','technical-research-check','specialist-check', 'specialist-prepare', 'specialist-status', 'consultation-record', 'consultation-check', 'coherence-check', 'coherence-status', 'coherence-run','capability-report'].includes(process.argv[2])) console.error(error instanceof SyntaxError ? 'Documento da operação inválido.' : error.message);
+    else if (['install', 'adopt-project', 'adoption-start', 'adoption-preflight', 'restore-adoption', 'create-project', 'dependencies', 'historical-catalog-diagnose', 'research-diagnose', 'research-collect', 'technical-research-diagnose','technical-research-collect','technical-research-revalidate','technical-research-check','specialist-check', 'specialist-prepare', 'specialist-status', 'consultation-record', 'consultation-check', 'coherence-check', 'coherence-status', 'coherence-run','capability-report'].includes(process.argv[2])) console.error(error instanceof SyntaxError ? 'Documento da operação inválido.' : error.message);
     else console.error('Operação rejeitada: verifique comando, arquivos, contratos e conflitos. Use help.');
     process.exitCode = 2;
   }
