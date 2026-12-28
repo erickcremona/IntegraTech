@@ -123,3 +123,34 @@ O inventário inclui arquivos do projeto e adaptadores; exclui Git, `.scratch`, 
 ### Pesquisa de tecnologia separada quando necessário
 
 Preserve a preparação do especialista e as consultas já válidas do mesmo contexto. Se a seleção de tecnologia/interface precisar de documentação adicional, use o fluxo de [pesquisa técnica suplementar](decisao-tecnologica.md#pesquisa-técnica-suplementar-sem-perder-a-pesquisa-de-negócio). O limite de 12 fontes de domínio não precisa ser disputado com as fontes técnicas, que têm limite independente de 12 e comprovação própria. A inclusão somente técnica não exige regenerar o especialista nem repetir consultas funcionais válidas; quando o contexto de negócio ou pesquisa de domínio mudar, todos os gates de domínio existentes continuam aplicáveis. A criação/adoção mantém a revalidação do domínio existente. Não copie recibos de um contexto ou decisão para outro.
+
+### Identificar recomendações históricas de um projeto anexado
+
+Se o levantamento antigo menciona skills do próprio projeto (por exemplo, com
+o nome original do produto), não tente renomear o levantamento ou alterar seus
+recibos para fazê-lo passar no catálogo atual. O agente pode usar um diagnóstico
+local do projeto anexado, em uma gestão separada, antes de recomendar a forma de
+reconciliar o histórico:
+
+```bash
+npm run toolkit -- historical-catalog-diagnose --repo CAMINHO_DO_TOOLKIT --project ID_ANEXADO --preparation-file references/historical-preparation.json
+```
+
+O arquivo indicado é relativo à gestão do projeto anexado (arquivo direto `references/historical-IDENTIFICADOR.json`, sem subpastas); preserve o original e o contexto exato. A operação
+exige o vínculo explícito da gestão e a identidade de um projeto anteriormente
+adotado. Não muda a gestão, o fonte, o catálogo, a preparação, os recibos nem
+consulta a internet. Ela compara somente metadados e hashes de arquivos
+delimitados, sob a premissa de um armazenamento local estável. Não executa
+skills ou código do fonte e não autentica a origem de um catálogo/registro local, nem é uma prova de isolamento de sistema de arquivos
+contra um adversário concorrente com controle do host.
+
+O resultado diferencia rótulos históricos vinculados a IDs de papéis, rótulos
+canônicos e capacidades sem equivalência comprovada, incluindo skills
+contextuais geradas. Mesmo se o nome, papel ou bytes coincidirem, o resultado
+não concede competência ou autorização atuais. Em particular, uma skill
+contextual do projeto não se torna canônica só por existir. Recomendações externas
+ou locais de outro escopo não são avaliadas por esse diagnóstico. Quando houver
+divergências, explique ao usuário que é necessário reconciliar a procedência,
+a tecnologia e as aprovações sem modificar o histórico. O diagnóstico é
+consultivo; não substitui preparação ou revalidação de pesquisa,
+`capability-report`, autorização humana, testes ou gates de entrega.
