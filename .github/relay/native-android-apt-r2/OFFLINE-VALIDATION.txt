@@ -1,0 +1,21 @@
+test_restricted_mode (test_apt_only.Guard.test_restricted_mode) ... ok
+test_scoped_reservation (test_apt_only.Guard.test_scoped_reservation) ... ok
+test_base_and_lock_exactness (test_apt_only.Inventory.test_base_and_lock_exactness) ... ok
+test_context_inventory_and_checkpoint (test_apt_only.Inventory.test_context_inventory_and_checkpoint) ... ok
+test_authenticated_parse (test_apt_only.Signed.test_authenticated_parse) ... ok
+test_exact_actions (test_apt_only.Simulation.test_exact_actions) ... ok
+test_limit_and_success (test_closed_diagnostic.Diagnostic.test_limit_and_success) ... ok
+test_nonzero_without_pattern_is_not_inferred (test_closed_diagnostic.Diagnostic.test_nonzero_without_pattern_is_not_inferred) ... ok
+test_ordered_hints (test_closed_diagnostic.Diagnostic.test_ordered_hints) ... ok
+test_unknown_on_duplicate_out_of_order_or_split (test_closed_diagnostic.Diagnostic.test_unknown_on_duplicate_out_of_order_or_split) ... ok
+test_context_digest_mutation (test_review_guards.Review.test_context_digest_mutation) ... ok
+test_create_uncertainty (test_review_guards.Review.test_create_uncertainty) ... ok
+test_final_lock_actual_flags_and_roundtrip (test_review_guards.Review.test_final_lock_actual_flags_and_roundtrip) ... ok
+test_lock_input_bindings (test_review_guards.Review.test_lock_input_bindings) ... ok
+
+----------------------------------------------------------------------
+Ran 14 tests in 0.025s
+
+OK
+
+Bash syntax and Python AST checks passed. No apt install, Docker, remote, SDK/JDK, APK or emulator. R1 RED: nonlocal repository simulation accepted before exact local-deb parser. R2 RED 4 new synthetic cases failed (1 failure create uncertainty, 3 errors missing digest/guards); GREEN 14 tests.
