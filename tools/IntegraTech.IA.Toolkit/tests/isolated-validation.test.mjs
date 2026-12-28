@@ -713,3 +713,10 @@ test('post-build metadata outside web UI is rejected before any execution',()=>f
  const r=await validateIsolated({repo,files:{[path]:digest(source)},profile:'node-tests-v1',requestedTests:[path],postBuildNodeTests:[path]});
  assert.equal(r.status,'blocked');assert.equal(r.reason_code,'ui_post_build_tests_invalid');assert.equal(r.execution_started,false);
 }));
+
+test('native UI criteria are rejected before inspecting candidate files or web sources',async()=>{
+ for(const checks of [['ui_build','ui_native'],['ui_build','ui_browser','ui_accessibility','ui_native']]){
+  const result=await actualValidateIsolated({profile:'node-tests-v1',requiredUiChecks:checks,uiFramework:'react-vite'});
+  assert.equal(result.status,'blocked');assert.equal(result.reason_code,'native_ui_executor_unavailable');assert.equal(result.execution_started,false);
+ }
+});

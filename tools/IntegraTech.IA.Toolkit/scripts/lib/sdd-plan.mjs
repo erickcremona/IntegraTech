@@ -1,3 +1,4 @@
+import {nativeUiSurfaces} from './interface-selection.mjs';
 import {inspectSystemDesign} from './system-design.mjs';
 import {architectureCurrent,architectureEstablished} from './architecture-inspection.mjs';
 import {assessArchitectureImpact} from './architecture-impact.mjs';
@@ -64,6 +65,15 @@ export function inspectUiPlanInputs({repo,plan,selection}) {
     const missing=required.filter(path=>!owns([...task.read_files,...task.write_files],path));
     return missing.length?[{task_id:task.id,missing_read_inputs:missing}]:[];
   });
+}
+
+// Only the approved selection and declared write/test paths are considered;
+// platform prose and incidental read-only inputs cannot qualify native UI.
+export function inspectNativeUiPlanCapabilities({plan,selection}){
+ return plan.phases.flatMap(phase=>phase.tasks).flatMap(task=>{
+  const surfaces=nativeUiSurfaces(selection,{paths:[...task.write_files,...task.test_paths],affectsUi:task.owner==='ui-engineer'||['direct','indirect'].includes(task.experience_impact?.classification)});
+  return surfaces.length?[{task_id:task.id,surfaces}]:[];
+ });
 }
 
 /** Bounded, advisory inspection of existing declared test sources. This is a

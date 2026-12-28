@@ -1,7 +1,7 @@
 import {readTechnicalFile} from './technical-research.mjs';
 import {architectureCurrent} from './architecture-inspection.mjs';
 import {linkedProject} from './project-locations.mjs';
-import {inspectSDDPlan,inspectUiPlanInputs,inspectUiPlatformTestHints} from './sdd-plan.mjs';
+import {inspectSDDPlan,inspectUiPlanInputs,inspectUiPlatformTestHints,inspectNativeUiPlanCapabilities} from './sdd-plan.mjs';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -89,6 +89,8 @@ function checkPhase(repo, phase, draft = null) {
     const sdd = plan.schema_version === 2 ? inspectSDDPlan({repo,plan,contextHash,selection:selectedInterface}) : null;
     assertMeaningful(plan);
     if(draft&&sdd){
+      const native=inspectNativeUiPlanCapabilities({plan,selection:selectedInterface});
+      if(native.length)return {...result(false,'Esta tarefa exige verificar a interface no aplicativo nativo instalado. O toolkit ainda não dispõe de executor formal compatível; a prova web/local, scripts e manifestos não substituem essa validação. Preserve o plano e os testes e prepare um executor isolado no destino antes de pedir aceite.'),reason_code:'native_ui_executor_unavailable',tasks:native};
       const missing=inspectUiPlanInputs({repo,plan,selection:selectedInterface});
       if(missing.length)return {...result(false,'Faltam insumos de leitura para testar a interface no executor isolado. O agente deve completar somente a leitura necessária e conferir o plano novamente, sem ampliar a escrita.'),reason_code:'ui_plan_read_inputs_missing',tasks:missing};
     }
