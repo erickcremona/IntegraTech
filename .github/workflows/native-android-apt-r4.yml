@@ -1,0 +1,80 @@
+name: Android executor public dependency image diagnosis only
+on:
+  push:
+    branches: [dot/native-android-apt-r4]
+    paths: ['.github/relay/native-android-apt-r4-reservation.json']
+permissions:
+  contents: read
+concurrency:
+  group: native-android-apt-r4-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  apt-only:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dot/native-android-apt-r4' && github.repository_id == '1443091622' && github.event.repository.private == false && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Validate reservation and prepare only public dependency image
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          bundle="$GITHUB_WORKSPACE/.github/relay/native-android-apt-r4"
+          approval="$GITHUB_WORKSPACE/.github/relay/native-android-apt-r4-reservation.json"
+          evidence="$RUNNER_TEMP/native-android-apt-r4-evidence"
+          test ! -e "$evidence"
+          test -f "$approval" && test ! -L "$approval"
+          (cd "$bundle" && sha256sum -c SHA256SUMS && python3 -B -m unittest -v test_apt_only.py test_closed_diagnostic.py test_review_guards.py test_diagnostic_guards.py test_r4b.py)
+          digest="$(sha256sum "$approval" | cut -d ' ' -f 1)"
+          python3 -B "$bundle/controller.py" --approval "$approval" --approval-sha256 "$digest" --evidence "$evidence"
+      - name: Verify bounded evidence only
+        if: always()
+        id: evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/native-android-apt-r4-evidence"
+          test -d "$evidence" && test ! -L "$evidence"
+          python3 -B - "$evidence" <<'PY'
+          import hashlib,json,re,sys
+          from pathlib import Path
+          root=Path(sys.argv[1]); entries={p.name for p in root.iterdir()}
+          allowed={'subject.json','SHA256SUMS','apt-lock.json','base-inventory.json','apt-checkpoint.json','apt-checkpoint.sha256','installed-inventory.json','final-lock.json'}
+          assert {'subject.json','SHA256SUMS'} <= entries <= allowed
+          assert all(p.is_file() and not p.is_symlink() and p.stat().st_size <= 16*1024*1024 for p in root.iterdir())
+          assert sum(p.stat().st_size for p in root.iterdir()) <= 32*1024*1024
+          rows={}
+          for line in (root/'SHA256SUMS').read_text().splitlines():
+              sha,sep,name=line.partition('  ')
+              assert sep and re.fullmatch(r'[a-f0-9]{64}',sha) and name in (entries-{'SHA256SUMS'}) and name not in rows
+              assert hashlib.sha256((root/name).read_bytes()).hexdigest()==sha
+              rows[name]=sha
+          assert set(rows)==entries-{'SHA256SUMS'}
+          subject=json.loads((root/'subject.json').read_text())
+          assert subject.get('schema')=='p1b-r2-apt-only-v1' and subject.get('approved_scope')=='apt_only'
+          assert subject.get('status') in {'prepared_dependencies_only','blocked'}
+          assert subject.get('gate_effect')=='none' and subject.get('lab_qualification')=='not_established'
+          assert subject.get('sdk_jdk')=='not_acquired' and subject.get('apk')=='not_built' and subject.get('emulator')=='not_run'
+          if subject.get('apt_verified') is True:
+              required={'apt-lock.json','base-inventory.json','apt-checkpoint.json','apt-checkpoint.sha256'}
+              assert required <= entries and subject.get('apt_checkpoint_sha256')==rows['apt-checkpoint.json']
+              expected=''.join(rows[n]+'  '+n+'\n' for n in sorted(required-{'apt-checkpoint.sha256'}))
+              assert (root/'apt-checkpoint.sha256').read_text()==expected
+          if subject.get('status')=='prepared_dependencies_only':
+              assert entries==allowed and subject.get('cleanup')=='confirmed' and subject.get('final_lock_sha256')==rows['final-lock.json']
+              assert all(subject.get(k) is True for k in ('apt_verified','runtime_image_built','runtime_inventory_verified'))
+          PY
+          echo 'bounded=true' >> "$GITHUB_OUTPUT"
+      - name: Preserve sanitized dependency-image evidence only
+        if: always() && steps.evidence.outputs.bounded == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: native-android-apt-r4-evidence
+          path: ${{ runner.temp }}/native-android-apt-r4-evidence
+          if-no-files-found: error
+          retention-days: 2
