@@ -37,6 +37,7 @@ import { inspectTechnologyDecision, technologyContextHash } from './lib/technolo
 import { assessContext, inspectPreparation } from './lib/domain-specialist.mjs';
 import { collectTechnicalResearch,revalidateTechnicalResearch,inspectTechnicalResearch,inspectTechnicalResearchDraft,readTechnicalJson,readTechnicalFile,technicalResearchHash } from './lib/technical-research.mjs';
 import { collectResearch, verifyResearch, diagnoseResearch } from './lib/domain-research.mjs';
+import { currentCapabilityCheck } from './lib/current-capability-check.mjs';
 import { historicalCatalogDiagnostic } from './lib/historical-catalog-diagnostic.mjs';
 import { inspectCapabilityRecommendations } from './lib/capability-recommendations.mjs';
 import { capabilityRecommendationsStatus } from './lib/capability-recommendations.mjs';
@@ -124,6 +125,7 @@ const help = `IntegraTech Toolkit — Node.js >=24.14.0
   close-interrupted-run --id RUN_ID [--repo PATH]
   secret-scan [--repo PATH]
   research-diagnose --context-file PATH --preparation-file PATH [--offline]
+  current-capability-check --project ID --preparation-file REFERENCES_RELATIVE_JSON [--repo TOOLKIT]
   historical-catalog-diagnose --repo TOOLKIT --project ID --preparation-file REFERENCES_RELATIVE_JSON
   research-collect --context-file PATH --preparation-file PATH --output PATH
   technical-research-diagnose --context-file PATH --decision-file PATH --preparation-file PATH --technical-research-file PATH
@@ -207,7 +209,7 @@ export async function main(argv, services = {}) {
     'attach-project':['repo','id','source','name','provider','context-file','dry-run'], 'attached-projects':['repo'], 'project-status':['repo','project'],
     help: [], 'create-project': ['repo', 'name', 'target', 'provider', 'dry-run', 'context-file', 'technology-file', 'preparation-file'], precheck: ['repo', 'phase'], route: ['category','request','last-asset'], providers: [], hash: ['file'],
     onboarding: ['repo', 'name', 'context-file'], 'adopt-project': ['repo', 'name', 'context-file', 'dry-run', 'technology-file', 'provider', 'preparation-file', 'details', 'progress'], 'technology-check': ['repo', 'context-file', 'decision-file'], 'restore-adoption': ['journal', 'dry-run'],
-    'historical-catalog-diagnose': ['repo','project','preparation-file'], 'research-diagnose': ['context-file', 'preparation-file', 'offline'], 'research-collect': ['context-file', 'preparation-file', 'output'], 'specialist-check': ['context-file', 'preparation-file'], 'specialist-prepare': ['repo', 'preparation-file'], 'specialist-status': ['repo', 'full'], 'consultation-record': ['repo', 'file'], 'consultation-check': ['repo', 'file'], 'coherence-snapshot': ['repo'], 'coherence-run': ['repo', 'full'], 'coherence-check': ['repo', 'report-file'], 'coherence-status': ['repo'],
+    'current-capability-check': ['repo','project','preparation-file'], 'historical-catalog-diagnose': ['repo','project','preparation-file'], 'research-diagnose': ['context-file', 'preparation-file', 'offline'], 'research-collect': ['context-file', 'preparation-file', 'output'], 'specialist-check': ['context-file', 'preparation-file'], 'specialist-prepare': ['repo', 'preparation-file'], 'specialist-status': ['repo', 'full'], 'consultation-record': ['repo', 'file'], 'consultation-check': ['repo', 'file'], 'coherence-snapshot': ['repo'], 'coherence-run': ['repo', 'full'], 'coherence-check': ['repo', 'report-file'], 'coherence-status': ['repo'],
     doctor: ['quick', 'repo', 'provider'], dependencies: ['repo', 'provider'], 'policy-check': ['action', 'agent', 'phase', 'repo'], eval: ['mode', 'provider', 'trials', 'live'], 'run-state': ['id', 'repo'], 'close-interrupted-run': ['id', 'repo'], 'secret-scan': ['repo'],
     install: ['provider', 'target', 'dry-run'], validate: ['provider', 'repo'],
     contract: ['kind', 'file'], dispatch: ['provider', 'task', 'files', 'phase', 'repo', 'timeout'], resume: ['file'],
@@ -230,6 +232,7 @@ export async function main(argv, services = {}) {
   for(const name of projectCommands)allowed[name].push('project');
   if (!Object.hasOwn(allowed, command) || Object.keys(options).some(key => !allowed[command].includes(key))) throw new Error('comando/opção desconhecido');
   if(command==='plan-proof-review')return planProofReview(options);
+  if(command==='current-capability-check')return currentCapabilityCheck({repo:options.repo,project:options.project,preparationFile:options['preparation-file']});
   if(command==='historical-catalog-diagnose')return historicalCatalogDiagnostic({repo:options.repo,project:options.project,preparationFile:options['preparation-file']});
   if(command==='native-inventory-pe'||command==='native-inventory-check')return nativeInventoryCommand(command,options);
   if(command==='native-qualification-check')return nativeQualificationCommand(options);
