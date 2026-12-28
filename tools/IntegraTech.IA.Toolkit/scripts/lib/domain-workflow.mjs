@@ -9,11 +9,21 @@ import { contained, assertNoLinks, assertSanitized } from './paths.mjs';
 import { atomicFileWrite, restoreAdoption, currentHash, transactionPath } from './adoption-recovery.mjs';
 import { validateContract } from './contracts.mjs';
 import { digest, contextHash, inspectPreparation, specialistFiles, meaningful } from './domain-specialist.mjs';
-import { readTechnicalFile } from './technical-research.mjs';
+import { readTechnicalFile,readTechnicalFileSnapshot } from './technical-research.mjs';
+import {inspectBoundSelection,managedAttachmentForRepo,inspectAttachedConsultation,recordAttachedConsultation} from './attached-capability-binding.mjs';
 import { verifyResearch, inspectReceipts } from './domain-research.mjs';
 import { selectedProviders } from './provider-selection.mjs';
 
 const failure = (reason_code, message) => Object.assign(new Error(message), {reason_code});
+const currentPreparation='references/domain-preparation.json',currentCompanion=currentPreparation+'.capability-binding.json';
+const currentBindingFailure=()=>failure('specialist_current_binding_invalid','Especialista anexado sem vínculo atual. Preserve o histórico; execute research-collect --project ID e specialist-prepare com uma preparação atual nova.');
+const sameObserved=(a,b)=>a===null||b===null?a===b:a.identity.dev===b.identity.dev&&a.identity.ino===b.identity.ino&&a.identity.size===b.identity.size&&a.identity.mtimeMs===b.identity.mtimeMs&&a.identity.ctimeMs===b.identity.ctimeMs&&a.identity.nlink===b.identity.nlink&&a.bytes.equals(b.bytes);
+function checkOldAttachedMeta(identity,meta){
+ const slug=identity.name.toLowerCase()+'-especialista-dominio',skill='tools/'+identity.name+'.IA.Toolkit/fabrica/skills/'+slug+'/SKILL.md';
+ const adapters=['.agents','.claude','.cursor'].map(x=>x+'/skills/'+slug+'/SKILL.md');
+ if(meta?.preparation_path!==currentPreparation||meta.skill_path!==skill||!Array.isArray(meta.adapter_paths)||!meta.adapter_paths.length||new Set(meta.adapter_paths).size!==meta.adapter_paths.length||meta.adapter_paths.some(p=>!adapters.includes(p))||['context_sha256','preparation_sha256','skill_sha256'].some(k=>!(/^[a-f0-9]{64}$/.test(meta[k]??''))))throw currentBindingFailure();
+}
+function optionalObserved(repo,path,max=256*1024){const f=contained(repo,path);try{lstatSync(f);}catch(e){if(e.code==='ENOENT')return null;throw e;}return readTechnicalFileSnapshot(f,max);}
 export function readDocument(repo, path) {
   try {
     const full = contained(repo, path);
@@ -31,13 +41,24 @@ export function readDocument(repo, path) {
 export function inspectSpecialist(repo) {
   const state = readDocument(repo, 'references/project-state.json');
   if (!state.specialist_path) throw failure('specialist_missing','Especialista ausente; complete contexto e pesquisa com specialist-prepare.');
+  const identity = readDocument(repo, 'project.json');
+  const attachment=managedAttachmentForRepo(repo,{identity,state});
+  if(attachment&&(state.specialist_path!=='references/domain-specialist.json'||state.context_path!=='references/business-context.json'))throw currentBindingFailure();
   const meta = readDocument(repo, state.specialist_path);
-  const context = readDocument(repo, state.context_path);
-  const preparation = readDocument(repo, meta.preparation_path);
+  let bound;
+  try{
+    if(attachment){
+      checkOldAttachedMeta(identity,meta);
+      bound=inspectBoundSelection({...attachment,preparationFile:currentPreparation});
+      if(digest(bound.companionBytes)!==state.current_capability_binding_sha256||bound.result.state_sha256!==digest(readTechnicalFile(contained(repo,'references/project-state.json'))))throw currentBindingFailure();
+      bound.assertUnchanged();
+    }
+  }catch{throw currentBindingFailure();}
+  const context=bound?.context??readDocument(repo,state.context_path);
+  const preparation=bound?.preparation??readDocument(repo,meta.preparation_path);
   let checked;
   try { checked = inspectPreparation({ context, preparation }); inspectReceipts(preparation); }
   catch { throw failure('specialist_preparation_invalid','Pesquisa ou preparação inválida; confira contexto, fontes e recibos.'); }
-  const identity = readDocument(repo, 'project.json');
   let expected;
   try { expected = specialistFiles({ name: identity.name, provider: identity.provider, context, preparation }); }
   catch { throw failure('specialist_preparation_invalid','Pesquisa, contexto ou configuração do especialista inválidos.'); }
@@ -46,9 +67,11 @@ export function inspectSpecialist(repo) {
   try {
     for (const path of [meta.skill_path, ...meta.adapter_paths]) if (digest(readTechnicalFile(contained(repo, path),256*1024)) !== meta.skill_sha256) throw new Error();
   } catch { throw failure('specialist_skill_mismatch','Skill/adaptador ausente, alterado ou divergente.'); }
+  try{bound?.assertUnchanged();}catch{throw currentBindingFailure();}
   return meta;
 }
 export function inspectConsultation(repo, record) {
+  if(managedAttachmentForRepo(repo))return inspectAttachedConsultation(repo,record);
   try { validateContract('domain-consultation', record); meaningful(record); assertSanitized(JSON.stringify(record)); }
   catch { throw failure('consultation_contract_invalid','Consulta inválida; confira o contrato domain-consultation e a sanitização.'); }
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(record.feature_id)) throw failure('consultation_id_invalid','Identificador de funcionalidade inválido.');
@@ -57,6 +80,7 @@ export function inspectConsultation(repo, record) {
   return { status: 'ready', feature_id: record.feature_id };
 }
 export function recordConsultation({ repo, record }) {
+  if(managedAttachmentForRepo(repo))return recordAttachedConsultation(repo,record);
   const checked = inspectConsultation(repo, record);
   const path = `references/domain-consultations/${record.feature_id}.json`;
   const full = contained(repo, path);
@@ -69,16 +93,36 @@ export function recordConsultation({ repo, record }) {
   }
   return { ...checked, path };
 }
-export async function prepareSpecialist({ repo, preparation, request }) {
+export async function prepareSpecialist({ repo, preparation, preparationFile, request }) {
   repo = resolve(repo); assertNoLinks(repo);
   const identity = readDocument(repo, 'project.json');
   if (identity.is_model !== false) throw new Error('Prepare especialista apenas em projeto real; não transforme o modelo canônico.');
   const state = readDocument(repo, 'references/project-state.json');
-  const context = readDocument(repo, state.context_path);
-  await verifyResearch({ context, preparation, request });
-  const files = specialistFiles({ name: identity.name, provider: identity.provider, context, preparation });
-  let old;
-  if (state.specialist_path) old = readDocument(repo, state.specialist_path);
+  const attachment=managedAttachmentForRepo(repo,{identity,state});
+  let selected,files,old,attachedInitial,attachedWatch;
+  if(attachment&&(state.context_path!=='references/business-context.json'||state.specialist_path&&state.specialist_path!=='references/domain-specialist.json'))throw currentBindingFailure();
+  const context=readDocument(repo,state.context_path);
+  if(attachment){
+    if(typeof preparationFile!=='string'||!/^references\/current-[a-zA-Z0-9][a-zA-Z0-9_-]{0,90}\.json$/.test(preparationFile))throw currentBindingFailure();
+    selected=inspectBoundSelection({...attachment,preparationFile});
+    if(preparation!==undefined&&JSON.stringify(preparation)!==JSON.stringify(selected.preparation))throw currentBindingFailure();
+    if(JSON.stringify(context)!==JSON.stringify(selected.context))throw currentBindingFailure();
+    preparation=selected.preparation;
+    attachedInitial=optionalObserved(repo,'references/project-state.json');
+    if(!attachedInitial||digest(attachedInitial.bytes)!==selected.result.state_sha256||JSON.stringify(JSON.parse(attachedInitial.bytes))!==JSON.stringify(state)||digest(readTechnicalFile(contained(repo,'project.json')))!==selected.result.management_identity_sha256)throw currentBindingFailure();
+    if(state.specialist_path){if(state.specialist_path!=='references/domain-specialist.json')throw currentBindingFailure();old=readDocument(repo,state.specialist_path);checkOldAttachedMeta(identity,old);}
+    files=specialistFiles({name:identity.name,provider:identity.provider,context,preparation});
+    const previous=optionalObserved(repo,currentCompanion);
+    if(previous&&(!old||state.current_capability_binding_sha256!==digest(previous.bytes))||!previous&&state.current_capability_binding_sha256)throw currentBindingFailure();
+    const next=selected.bindingFor(currentPreparation,Buffer.from(files.get(currentPreparation)));
+    files.set(currentCompanion,JSON.stringify(next,null,2)+'\n');
+    attachedWatch=new Map([...files.keys()].map(path=>[path,optionalObserved(repo,path)]));
+    if(old)for(const path of [old.skill_path,...old.adapter_paths])if(!attachedWatch.has(path))attachedWatch.set(path,optionalObserved(repo,path));
+    selected.assertUnchanged();
+  }
+  await verifyResearch({context,preparation,request});
+  if(selected){selected.assertUnchanged();for(const [path,before] of attachedWatch)if(!sameObserved(before,optionalObserved(repo,path)))throw currentBindingFailure();}
+  else{files=specialistFiles({name:identity.name,provider:identity.provider,context,preparation});if(state.specialist_path)old=readDocument(repo,state.specialist_path);}
   const snapshots = new Map();
   for (const [path, text] of files) {
     const full = contained(repo, path);
@@ -86,7 +130,8 @@ export async function prepareSpecialist({ repo, preparation, request }) {
     if (current && current.toString('utf8') !== text) {
       const controlled = old && (path === old.skill_path || old.adapter_paths.includes(path)) && digest(current) === old.skill_sha256
         || old && path === old.preparation_path && digest(JSON.stringify(JSON.parse(current))) === old.preparation_sha256
-        || old && path === state.specialist_path && JSON.stringify(JSON.parse(current)) === JSON.stringify(old);
+        || old && path === state.specialist_path && JSON.stringify(JSON.parse(current)) === JSON.stringify(old)
+        || selected && path===currentCompanion && state.current_capability_binding_sha256===digest(current);
       if (!controlled) throw new Error(`conflito: arquivo alterado ${path}; preservado.`);
     }
     // Even identical output cannot conceal a locally edited adapter of another version.
@@ -94,8 +139,8 @@ export async function prepareSpecialist({ repo, preparation, request }) {
   }
   if (old) for (const path of [old.skill_path, ...old.adapter_paths]) if (!existsSync(contained(repo, path)) || digest(readFileSync(contained(repo, path))) !== old.skill_sha256) throw new Error(`conflito: skill/adaptador alterado ${path}`);
   const statePath = 'references/project-state.json';
-  snapshots.set(statePath, readFileSync(contained(repo, statePath)));
-  files.set(statePath, JSON.stringify({ ...state, specialist_path: 'references/domain-specialist.json', workflow_status: 'materialized' }, null, 2) + '\n');
+  snapshots.set(statePath, selected?attachedInitial.bytes:readFileSync(contained(repo, statePath)));
+  files.set(statePath, JSON.stringify({ ...state, specialist_path: 'references/domain-specialist.json', workflow_status: 'materialized',...(selected?{current_capability_binding_sha256:digest(files.get(currentCompanion))}:{}) }, null, 2) + '\n');
   const parent = contained(repo, '.scratch/adoptions'); mkdirSync(parent, { recursive: true });
   const run = mkdtempSync(join(parent, 'domain-'));
   const journalPath = join(run, 'journal.json');
@@ -105,13 +150,22 @@ export async function prepareSpecialist({ repo, preparation, request }) {
   saveJournal();
   try {
     for (const op of journal.operations) if (currentHash(transactionPath(repo, op.path)) !== op.before) throw new Error('Conflito antes da preparação.');
+    selected?.assertUnchanged();
     journal.status = 'applying'; saveJournal();
+    const published=new Map();
+    const checkPublished=()=>{for(const [path,observed] of published)if(!sameObserved(observed,optionalObserved(repo,path)))throw currentBindingFailure();};
     for (const op of journal.operations) {
+      selected?.assertUnchanged();
+      if(selected)checkPublished();
       const full = transactionPath(repo, op.path);
       if (currentHash(full) !== op.before) throw new Error('Conflito durante preparação.');
       mkdirSync(dirname(full), { recursive: true }); atomicFileWrite(full, files.get(op.path), { exclusive: op.before === null });
+      if(selected){const observed=optionalObserved(repo,op.path);if(!observed||digest(observed.bytes)!==op.after)throw currentBindingFailure();published.set(op.path,observed);}
     }
+    selected?.assertStableInputs();
+    if(selected)checkPublished();
     journal.status = 'applied'; saveJournal();
+    if(selected){selected.assertStableInputs();checkPublished();}
   } catch (error) {
     journal.status = 'recovery_required';
     try { saveJournal(); } catch { /* The last complete journal remains recoverable. */ }

@@ -1,13 +1,13 @@
 import {initializeRelease,checkRelease,deployRelease,recordReleaseValidation,postReleaseCriteria,releaseCriteria,releaseEvidenceBinding} from '../scripts/lib/release-workflow.mjs';
 import {runCoherenceChecks,completeCoherence,repositorySnapshot} from '../scripts/lib/domain-workflow.mjs';
-import {attachProject,attachedProject} from '../scripts/lib/project-attachment.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, cpSync, realpathSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import { specialistFiles } from '../scripts/lib/domain-specialist.mjs';
-import { fullContext, preparationFor } from './domain-fixture.mjs';
+import { fullContext, preparationFor, researchRequest } from './domain-fixture.mjs';
 import { fingerprint, inventory } from '../scripts/lib/candidate.mjs';
 import { precheck } from '../scripts/lib/governance.mjs';
 import { prepareActionPlan, sddDelegation, assertSDDTask, sddStatus, sddResumeDiagnosis } from '../scripts/lib/sdd-workflow.mjs';
@@ -19,29 +19,46 @@ import { main } from '../scripts/toolkit.mjs';
 // These fixtures exercise production gates with synthetic user approvals and research
 // receipts. Injected validator/reviewer responses simulate observed isolated execution;
 // they establish state-machine behavior, not a live runtime or external model review.
-function fixture(t, external = false) {
-  let repo = mkdtempSync(join(tmpdir(), 'sdd-workflow-'));
-  const home=repo; t.after(() => rmSync(home, { recursive: true, force: true }));
-  const source=external?join(home,'legacy'):repo;let linkedState={};
-  if(external){mkdirSync(source);const manager=join(home,'manager');mkdirSync(manager);attachProject({repo:manager,id:'legacy',source,name:'Atendimento'});repo=attachedProject({repo:manager,id:'legacy'}).repo;linkedState=JSON.parse(readFileSync(join(repo,'references/project-state.json'),'utf8'));}
-  const disk=path=>join(path.startsWith('src/')?source:repo,path);
-  const save = (path, data) => {
-    const text = typeof data === 'string' ? data : JSON.stringify(data);
-    mkdirSync(dirname(disk(path)), { recursive: true });
-    writeFileSync(disk(path), text);
-    return fingerprint(text);
-  };
-  const state = { ...linkedState, execution_workflow: 'sdd-v2', scope_status: 'defined', plan_gate: 'approved', context_path: 'references/business-context.json', plan_path: 'references/business-plan.json', approval_path: 'references/approval.json', specialist_path: 'references/domain-specialist.json' };
-  const contextHash = save(state.context_path, fullContext);
-  save('project.json', { name: 'Atendimento', provider: 'both', presentation: 'worker', is_model: false, ...(external?{mode:'attached',id:'legacy'}:{}) });
-  const specialist = specialistFiles({ name: 'Atendimento', provider: 'both', context: fullContext, preparation: preparationFor(fullContext) });
-  for (const [path, text] of specialist) save(path, text);
-  const meta = JSON.parse(specialist.get(state.specialist_path));
-  const consultation_paths = ['register', 'list'].map(id => {
-    const path = `references/domain-consultations/${id}.json`;
-    save(path, { schema_version: 1, feature_id: id, context_sha256: meta.context_sha256, preparation_sha256: meta.preparation_sha256, skill_sha256: meta.skill_sha256, findings: ['Requests require an assigned owner'], domain_impacts: ['Validate ownership on registration and listing'] });
-    return path;
-  });
+const fixturePrefix='tools/IntegraTech.IA.Toolkit',fixtureModel=fileURLToPath(new URL('../../../',import.meta.url));
+const localApis={prepareActionPlan,sddDelegation,assertSDDTask,sddStatus,sddResumeDiagnosis,completeSDDTask,startTask,advanceTask,acceptCandidate,validateCandidate,reviewCandidate,engineeringStatus,runCoherenceChecks,completeCoherence,repositorySnapshot,initializeRelease,checkRelease,deployRelease,recordReleaseValidation,postReleaseCriteria,releaseCriteria,releaseEvidenceBinding,precheck,main};
+async function loadManagerApis(manager){
+ const names=['project-attachment','domain-workflow','capability-report','sdd-workflow','sdd-completion','task-loop','engineering-loop','release-workflow','governance','candidate','traceability-sync'];
+ const apis=await Promise.all(names.map(name=>import(pathToFileURL(join(manager,fixturePrefix,'scripts/lib',name+'.mjs')).href)));
+ const {main}=await import(pathToFileURL(join(manager,fixturePrefix,'scripts/toolkit.mjs')).href);
+ return Object.assign({},...apis,{main});
+}
+function fixture(t) {
+ const repo=mkdtempSync(join(realpathSync(tmpdir()),'sdd-workflow-'));t.after(()=>rmSync(repo,{recursive:true,force:true}));const source=repo,external=false,api=localApis;
+ const disk=path=>join(repo,path);
+ const save=(path,data)=>{const text=typeof data==='string'?data:JSON.stringify(data);mkdirSync(dirname(disk(path)),{recursive:true});writeFileSync(disk(path),text);return fingerprint(text);};
+ const state={execution_workflow:'sdd-v2',scope_status:'defined',plan_gate:'approved',context_path:'references/business-context.json',plan_path:'references/business-plan.json',approval_path:'references/approval.json',specialist_path:'references/domain-specialist.json'};
+ const contextHash=save(state.context_path,fullContext);
+ save('project.json',{name:'Atendimento',provider:'both',presentation:'worker',is_model:false});
+ const specialist=specialistFiles({name:'Atendimento',provider:'both',context:fullContext,preparation:preparationFor(fullContext)});
+ for(const [path,text]of specialist)save(path,text);
+ const meta=JSON.parse(specialist.get(state.specialist_path));
+ const consultation_paths=['register','list'].map(id=>{const path='references/domain-consultations/'+id+'.json';save(path,consultation(meta,id));return path;});
+ return finishFixture({repo,source,disk,state,contextHash,consultation_paths,save,external,api});
+}
+const consultation=(meta,id)=>({schema_version:1,feature_id:id,context_sha256:meta.context_sha256,preparation_sha256:meta.preparation_sha256,skill_sha256:meta.skill_sha256,findings:['Requests require an assigned owner'],domain_impacts:['Validate ownership on registration and listing']});
+async function attachedFixture(t,sourceOverride){
+ const home=mkdtempSync(join(realpathSync(tmpdir()),'sdd-attached-'));t.after(()=>rmSync(home,{recursive:true,force:true}));const manager=join(home,'manager'),source=sourceOverride??join(home,'legacy');mkdirSync(manager);if(!sourceOverride)mkdirSync(source);
+ for(const p of ['project.json',fixturePrefix+'/scripts',fixturePrefix+'/fabrica'])cpSync(join(fixtureModel,p),join(manager,p),{recursive:true});
+ const api=await loadManagerApis(manager),external=true;
+ const {control_root:repo}=api.attachProject({repo:manager,id:'legacy',source,name:'Atendimento',provider:'both',context:fullContext});
+ const disk=path=>join(path.startsWith('src/')?source:repo,path),save=(path,data)=>{const text=typeof data==='string'?data:JSON.stringify(data);mkdirSync(dirname(disk(path)),{recursive:true});writeFileSync(disk(path),text);return fingerprint(text);};
+ const prep=preparationFor(fullContext);for(const row of prep.sources)delete row.receipt;
+ const input='references/current-sdd-input.json',output='references/current-sdd-collected.json';save(input,prep);
+ assert.equal((await api.main(['research-collect','--project','legacy','--preparation-file',input,'--output',output],{researchRequest})).status,'collected');
+ assert.equal((await api.main(['specialist-prepare','--project','legacy','--preparation-file',output],{researchRequest})).status,'prepared');
+ assert.equal((await api.main(['capability-report','--project','legacy','--preparation-file',output],{researchRequest})).status,'refreshed');
+ const linkedState=JSON.parse(readFileSync(join(repo,'references/project-state.json'),'utf8'));
+ const state={...linkedState,execution_workflow:'sdd-v2',scope_status:'defined',plan_gate:'approved',plan_path:'references/business-plan.json',approval_path:'references/approval.json'};
+ const contextHash=fingerprint(readFileSync(join(repo,state.context_path))),meta=api.inspectSpecialist(repo);
+ const consultation_paths=['register','list'].map(id=>api.recordConsultation({repo,record:consultation(meta,id)}).path);
+ return {...finishFixture({repo,source,disk,state,contextHash,consultation_paths,save,external,api,seedSource:!sourceOverride}),manager};
+}
+function finishFixture({repo,source,disk,state,contextHash,consultation_paths,save,external,api,seedSource=true}){
   const specification = { schema_version: 1, context_sha256: contextHash, requirements: [
     { id: 'req-register', description: 'Register a request with an owner', scenarios: [{ id: 'scenario-register', given: 'A valid request and owner', when: 'Registration is requested', then: 'The request and owner are stored' }] },
     { id: 'req-list', description: 'List requests and their owners', scenarios: [{ id: 'scenario-list', given: 'A registered request', when: 'The operator requests the list', then: 'The request and owner are shown' }] }
@@ -55,13 +72,14 @@ function fixture(t, external = false) {
   const approval = { schema_version: 1, decision: 'approved', context_sha256: contextHash, plan_sha256: save(state.plan_path, plan), approved_by: 'Synthetic product owner', approved_at: '2026-11-11T12:00:00Z', source_reference: 'references/approval-source.md' };
   save(approval.source_reference, 'Synthetic fixture approval: the product owner approves both described phases.');
   save(state.approval_path, approval); save('references/project-state.json', state);
-  save('src/request.mjs', 'export const value = 1;\n');
-  save('src/request.test.mjs', "import test from 'node:test'; import assert from 'node:assert/strict'; import { value } from './request.mjs'; test('request retains owner', () => assert.ok(value > 0));\n");
-  return { repo, source, disk, state, plan, approval, specification, save, external };
+  if(seedSource){save('src/request.mjs', 'export const value = 1;\n');
+  save('src/request.test.mjs', "import test from 'node:test'; import assert from 'node:assert/strict'; import { value } from './request.mjs'; test('request retains owner', () => assert.ok(value > 0));\n");}
+  return { repo, source, disk, state, plan, approval, specification, save, external, api };
 }
 
 // Only I/O observations are simulated; all state transitions, bindings and digests run.
 async function simulateValidationAndReviews(f, state, attestTests = true) {
+  const {validateCandidate,reviewCandidate}=f.api;
   const id = state.id;
   const frozenTest = readFileSync(f.disk('src/request.test.mjs'), 'utf8');
   let validationCalls = 0;
@@ -260,7 +278,9 @@ test('SDD resumes the original workspace after preparing a separate plan, but re
 for (const external of [false,true]) for (const attestTests of [false, true]) test((external?'EXTERNAL SOURCE: ':'')+(attestTests
   ? 'SDD genuine engine transitions with simulated isolated checks and reviews unlock the next phase'
   : 'SDD passing engine validation and reviews still require observed execution of intended tests'), async t => {
-  const f = fixture(t, external); prepareActionPlan(f);
+  const f=external?await attachedFixture(t):fixture(t);
+  const {prepareActionPlan,sddDelegation,assertSDDTask,sddStatus,sddResumeDiagnosis,completeSDDTask,startTask,advanceTask,acceptCandidate,engineeringStatus,runCoherenceChecks,completeCoherence,repositorySnapshot,initializeRelease,checkRelease,deployRelease,recordReleaseValidation,postReleaseCriteria,releaseCriteria,releaseEvidenceBinding}=f.api;
+  prepareActionPlan(f);
   const delegation = sddDelegation({ repo: f.repo, id: 'register-task' });
   const id = delegation.task_id;
   startTask({ repo: f.repo, delegation, phase: 'business', provider: 'codex' });
@@ -474,14 +494,14 @@ test('SDD completion rejects a delivered toolkit run that reuses the canonical I
   assert.deepEqual(sddStatus(f).ready, ['register-task']);
 });
 
-for(const path of ['src/screen.tsx','src/screen.css','src/frontend/screen.js','src/screen.js','src/angular.ts'])test(`attached UI without profile blocks application-engineer change: ${path}`,t=>{
- const f=fixture(t,true);prepareActionPlan(f);const delegation=sddDelegation({repo:f.repo,id:'register-task'});let state=startTask({repo:f.repo,delegation,phase:'business',provider:'codex'});
+for(const path of ['src/screen.tsx','src/screen.css','src/frontend/screen.js','src/screen.js','src/angular.ts'])test(`attached UI without profile blocks application-engineer change: ${path}`,async t=>{
+ const f=await attachedFixture(t);const {prepareActionPlan,sddDelegation,startTask,advanceTask,acceptCandidate}=f.api;prepareActionPlan(f);const delegation=sddDelegation({repo:f.repo,id:'register-task'});let state=startTask({repo:f.repo,delegation,phase:'business',provider:'codex'});
  for(let i=0;i<2;i++)state=advanceTask({repo:f.repo,id:state.id,expectedRevision:state.revision,event:{type:'gate_checked'}});
  f.save(path,path==='src/screen.js'?"export function screen(){return document.createElement('button')}":path==='src/angular.ts'?"import {Component} from '@angular/core';":'/* synthetic interface source */');
  assert.throws(()=>acceptCandidate({repo:f.repo,id:state.id,expectedRevision:state.revision,profile:'node-tests-v1'}),/interface.*perfil|perfil.*interface|impacto UX marcado/i);
 });
-for(const [path,content] of [['src/backend.cs','public List<Request> GetRequests() => requests;'],['src/backend.ts','export async function load(): Promise<Result> { return result; }'],['src/backend.js','export const reactionCount = 0;'],['src/obsolete.mjs',null]])test(`attached backend without interface profile remains editable: ${path}`,t=>{
- const f=fixture(t,true);if(content===null)f.save(path,'export const obsolete = true;');prepareActionPlan(f);const delegation=sddDelegation({repo:f.repo,id:'register-task'});let state=startTask({repo:f.repo,delegation,phase:'business',provider:'codex'});
+for(const [path,content] of [['src/backend.cs','public List<Request> GetRequests() => requests;'],['src/backend.ts','export async function load(): Promise<Result> { return result; }'],['src/backend.js','export const reactionCount = 0;'],['src/obsolete.mjs',null]])test(`attached backend without interface profile remains editable: ${path}`,async t=>{
+ const f=await attachedFixture(t);const {prepareActionPlan,sddDelegation,startTask,advanceTask,acceptCandidate}=f.api;if(content===null)f.save(path,'export const obsolete = true;');prepareActionPlan(f);const delegation=sddDelegation({repo:f.repo,id:'register-task'});let state=startTask({repo:f.repo,delegation,phase:'business',provider:'codex'});
  for(let i=0;i<2;i++)state=advanceTask({repo:f.repo,id:state.id,expectedRevision:state.revision,event:{type:'gate_checked'}});
  if(content===null)rmSync(f.disk(path));else f.save(path,content);
  assert.equal(acceptCandidate({repo:f.repo,id:state.id,expectedRevision:state.revision,profile:'node-tests-v1'}).status,'validation_pending');
@@ -668,34 +688,35 @@ test('SDD documental executa testes previstos e preserva os pareceres exigidos',
  assert.deepEqual(sddStatus(f).completed,['register-task']);
 });
 
-test('SDD writer lease rejects another manager attached to the same physical source',t=>{
- const a=fixture(t,true),b=fixture(t,true);
- const link=JSON.parse(readFileSync(b.disk('project-link.json'),'utf8'));
- link.source_root=a.source;
- const binding=b.save('project-link.json',link);
- b.state.source_binding_sha256=binding;
- b.save('references/project-state.json',b.state);
- const plan={...b.plan,source_binding_sha256:binding};
- b.save(b.state.approval_path,{...b.approval,plan_sha256:b.save(b.state.plan_path,plan)});
- prepareActionPlan(a);prepareActionPlan(b);
- const first=sddDelegation({repo:a.repo,id:'register-task'}),second=sddDelegation({repo:b.repo,id:'register-task'});
- startTask({repo:a.repo,delegation:first,phase:'business',provider:'codex'});
- assert.throws(()=>startTask({repo:b.repo,delegation:second,phase:'business',provider:'codex'}),/escritor/i);
- assert.deepEqual(sddStatus(b).ready,[]);
+test('SDD writer lease rejects another manager attached to the same physical source',async t=>{
+ const a=await attachedFixture(t),b=await attachedFixture(t,a.source);
+ assert.notEqual(a.repo,b.repo);assert.equal(a.source,b.source);assert.notEqual(a.state.source_binding_sha256,b.state.source_binding_sha256);
+ a.api.prepareActionPlan(a);b.api.prepareActionPlan(b);
+ const first=a.api.sddDelegation({repo:a.repo,id:'register-task'}),second=b.api.sddDelegation({repo:b.repo,id:'register-task'});
+ a.api.startTask({repo:a.repo,delegation:first,phase:'business',provider:'codex'});
+ const lease=join(a.source,'.integratech/sdd-writer.json'),before=readFileSync(lease);
+ assert.throws(()=>b.api.startTask({repo:b.repo,delegation:second,phase:'business',provider:'codex'}),/escritor/i);
+ assert.deepEqual(b.api.sddStatus(b).ready,[]);assert.deepEqual(readFileSync(lease),before);
 });
-
 test('SDD writer lease distinguishes copied management workspace even with identical run and source binding',async t=>{
- const a=fixture(t,true);prepareActionPlan(a);
- const {cpSync}=await import('node:fs');
- const copyRoot=mkdtempSync(join(tmpdir(),'sdd-manager-copy-'));t.after(()=>rmSync(copyRoot,{recursive:true,force:true}));
- const copied=join(copyRoot,'manager');cpSync(a.repo,copied,{recursive:true});
- const first=sddDelegation({repo:a.repo,id:'register-task'}),second=sddDelegation({repo:copied,id:'register-task'});
- assert.equal(first.task_id,second.task_id);
- startTask({repo:a.repo,delegation:first,phase:'business',provider:'codex'});
- assert.throws(()=>startTask({repo:copied,delegation:second,phase:'business',provider:'codex'}),/escritor/i);
- assert.deepEqual(sddStatus({repo:copied}).ready,[]);
+ const a=await attachedFixture(t);a.api.prepareActionPlan(a);
+ const copyRoot=mkdtempSync(join(realpathSync(tmpdir()),'sdd-manager-copy-'));t.after(()=>rmSync(copyRoot,{recursive:true,force:true}));
+ const foreign=join(copyRoot,'foreign-control');cpSync(a.repo,foreign,{recursive:true});
+ assert.equal(a.api.precheck(foreign,'business').status,'blocked');assert.throws(()=>a.api.sddDelegation({repo:foreign,id:'register-task'}));
+ const manager=join(copyRoot,'manager');cpSync(a.manager,manager,{recursive:true});const copied=join(manager,'.integratech/projects/legacy'),api=await loadManagerApis(manager);
+ const first=a.api.sddDelegation({repo:a.repo,id:'register-task'}),second=api.sddDelegation({repo:copied,id:'register-task'});
+ assert.equal(first.task_id,second.task_id);assert.deepEqual(readFileSync(join(a.repo,'project-link.json')),readFileSync(join(copied,'project-link.json')));
+ a.api.startTask({repo:a.repo,delegation:first,phase:'business',provider:'codex'});
+ const lease=join(a.source,'.integratech/sdd-writer.json'),before=readFileSync(lease);
+ assert.throws(()=>api.startTask({repo:copied,delegation:second,phase:'business',provider:'codex'}),/escritor/i);
+ assert.deepEqual(api.sddStatus({repo:copied}).ready,[]);assert.deepEqual(readFileSync(lease),before);assert.equal(a.api.precheck(copied,'business').status,'blocked');
 });
-
+test('historical attached SDD evidence remains preserved but cannot authorize new execution without current binding',async t=>{
+ const f=await attachedFixture(t),protectedPaths=['references/domain-preparation.json','references/domain-specialist.json',...f.plan.consultation_paths],before=protectedPaths.map(p=>readFileSync(f.disk(p)));
+ rmSync(f.disk('references/domain-preparation.json.capability-binding.json'));for(const p of f.plan.consultation_paths)rmSync(f.disk(p+'.capability-binding.json'));rmSync(f.disk('references/capability-recommendations.md'));
+ const state=JSON.parse(readFileSync(f.disk('references/project-state.json')));for(const k of ['current_capability_binding_sha256','capability_recommendations_current_binding_sha256','capability_recommendations_sha256'])delete state[k];f.save('references/project-state.json',state);
+ assert.equal(f.api.precheck(f.repo,'business').status,'blocked');assert.throws(()=>f.api.prepareActionPlan(f),/SDD exige/i);assert.equal(existsSync(join(f.repo,'qa-artifacts/loops')),false);assert.equal(existsSync(join(f.source,'.integratech/sdd-writer.json')),false);assert.deepEqual(protectedPaths.map(p=>readFileSync(f.disk(p))),before);
+});
 test('SDD writer lease from legacy format is preserved, not silently reclaimed',t=>{
  const f=fixture(t);prepareActionPlan(f);
  const delegation=sddDelegation({repo:f.repo,id:'register-task'});
@@ -897,12 +918,12 @@ test('recuperação de escritor efêmero exige evidência terminal e aceite vinc
 
 // Local projection only: synthetic approvals/reviewer outputs remain fixture evidence.
 async function evidenceFixture(t,external=false,withFuture=false){
- const f=fixture(t,external);
+ const f=external?await attachedFixture(t):fixture(t);
  if(withFuture){f.plan.phases[0].tasks[0].test_paths.push('src/future.test.mjs');f.approval.plan_sha256=f.save(f.state.plan_path,f.plan);f.save(f.state.approval_path,f.approval);}
- const {syncGraph}=await import('../scripts/lib/traceability-sync.mjs');assert.equal(syncGraph({repo:f.repo}).status,'synced');
- prepareActionPlan(f);const graph=JSON.parse(readFileSync(join(f.repo,'references/traceability-graph.json'),'utf8'));
+ const syncGraph=external?f.api.syncGraph:(await import('../scripts/lib/traceability-sync.mjs')).syncGraph;assert.equal(syncGraph({repo:f.repo}).status,'synced');
+ f.api.prepareActionPlan(f);const graph=JSON.parse(readFileSync(join(f.repo,'references/traceability-graph.json'),'utf8'));
  const node=graph.nodes.find(n=>n.kind==='task'&&n.source.pointer==='/phases/0/tasks/0');assert.ok(node);
- const inspect=()=>main(['graph','evidence','--id',node.id,'--repo',f.repo]);
+ const inspect=()=>f.api.main(['graph','evidence','--id',node.id,'--repo',f.repo]);
  return {...f,node,inspect};
 }
 test('graph evidence distinguishes declared, present and missing run without creating state',async t=>{
@@ -926,7 +947,7 @@ test('graph evidence resolves source in the approved attached root and rejects s
  const f=await evidenceFixture(t,true);f.save('src/request.test.mjs','export {};\n');const shadow=join(f.repo,'src/request.test.mjs');mkdirSync(dirname(shadow),{recursive:true});writeFileSync(shadow,'shadow');
  const r=await f.inspect();assert.equal(r.tests[0].source,'present_unverified');rmSync(f.disk('src/request.test.mjs'));const m=await f.inspect();assert.equal(m.tests[0].source,'unavailable');
  const graph=JSON.parse(readFileSync(join(f.repo,'references/traceability-graph.json'),'utf8'));graph.nodes.push({...f.node,id:'manual-task'});f.save('references/traceability-graph.json',graph);
- const manual=await main(['graph','evidence','--id','manual-task','--repo',f.repo]);assert.equal(manual.status,'blocked');assert.equal(manual.reason_code,'graph_task_not_managed');
+ const manual=await f.api.main(['graph','evidence','--id','manual-task','--repo',f.repo]);assert.equal(manual.status,'blocked');assert.equal(manual.reason_code,'graph_task_not_managed');
  f.save(f.state.plan_path,readFileSync(join(f.repo,f.state.plan_path),'utf8')+'\n');const stale=await f.inspect();assert.equal(stale.status,'blocked');assert.equal(stale.reason_code,'graph_unverified');
 });
 test('graph evidence never suggests completion when loop passes but planned test attestation is absent',async t=>{

@@ -1,11 +1,13 @@
 import {readFileSync,mkdirSync,writeFileSync,unlinkSync,openSync,closeSync,fstatSync,lstatSync,constants,fsyncSync,rmdirSync,renameSync,linkSync} from 'node:fs';
-import {dirname} from 'node:path';
+import {dirname,resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {contained,assertNoLinks} from './paths.mjs';
 import {digest,inspectPreparation} from './domain-specialist.mjs';
 import {normalizeInitialContext} from './business-context.mjs';
 import {verifyResearch} from './domain-research.mjs';
 import {inspectCapabilityRecommendations,renderCapabilityRecommendations} from './capability-recommendations.mjs';
+
+import {inspectBoundSelection,managedAttachmentForRepo,currentBindingPath} from './attached-capability-binding.mjs';
 
 const conflict=()=>new Error('Atualização concorrente: insumo, relatório ou lock alterado; preserve os registros e confira a versão atual antes de tentar novamente.');
 const sameIdentity=(a,b)=>a.dev===b.dev&&a.ino===b.ino;
@@ -125,7 +127,7 @@ function rollbackWrites(writes,created,potentialPublication=false){
  return incomplete;
 }
 
-export async function refreshCapabilityRecommendations({repo,preparation,request}={}){
+export async function refreshCapabilityRecommendations({repo,preparation,preparationFile,request}={}){
  const statePath=contained(repo,'references/project-state.json'),identityPath=contained(repo,'project.json');
  const reportPath=contained(repo,'references/capability-recommendations.md');
  const lock=contained(repo,'references/.capability-report.lock');
@@ -134,19 +136,29 @@ export async function refreshCapabilityRecommendations({repo,preparation,request
  const initialState=capture(statePath),initialIdentity=capture(identityPath);
  const state=JSON.parse(initialState.bytes.toString('utf8')),identity=JSON.parse(initialIdentity.bytes.toString('utf8'));
  if(identity.is_model!==false)throw new Error('Relatório de capacidades só pode ser atualizado em projeto adotado.');
+ const attachment=managedAttachmentForRepo(repo,{identity,state});let selected,canonicalBinding;
+ if(attachment){
+  if(typeof preparationFile!=='string'||!/^references\/current-[a-zA-Z0-9][a-zA-Z0-9_-]{0,90}\.json$/.test(preparationFile))throw Error('Informe a preparação atual vinculada por research-collect --project ID.');
+  selected=inspectBoundSelection({...attachment,preparationFile});
+  if(resolve(selected.control)!==resolve(repo)||selected.result.state_sha256!==initialState.hash||selected.result.management_identity_sha256!==initialIdentity.hash||preparation!==undefined&&JSON.stringify(preparation)!==JSON.stringify(selected.preparation))throw conflict();
+  selected.assertUnchanged();
+ }
  const contextPath=contained(repo,state.context_path??'references/business-context.json');
  const context=normalizeInitialContext(JSON.parse(capture(contextPath).bytes.toString('utf8')));
+ if(selected&&capture(contextPath).hash!==selected.result.context_raw_sha256)throw conflict();
  const previous=capture(reportPath,true);
  // The explicit preparation is a request snapshot (already parsed by the
  // CLI). Also guard the canonical stored preparation, if present; it need
  // not equal this request because a refresh can legitimately bring research
  // updated for a new context.
  capture(contained(repo,'references/domain-preparation.json'),true);
- const preparationText=JSON.stringify(preparation);
+ if(selected)capture(contained(repo,currentBindingPath('references/domain-preparation.json')),true);
+ const requestPreparation=preparation??selected?.preparation;const preparationText=JSON.stringify(requestPreparation);
  const input=JSON.parse(preparationText);
  inspectPreparation({context,preparation:input});
  // Capture only builtin metadata actually consulted by the existing
  // capability inspector. No aliasing, new catalog semantics or scope.
+ if(selected){canonicalBinding=digest(Buffer.from(JSON.stringify(selected.bindingFor('references/domain-preparation.json',Buffer.from(JSON.stringify(input,null,2)+'\n')),null,2)+'\n'));}else{
  for(const item of (input.capability_recommendations?.items??[]).filter(i=>i.scope==='toolkit_builtin')){
   if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(item.name))throw new Error('Identificador interno inválido.');
   const factory='tools/'+identity.name+'.IA.Toolkit/fabrica';
@@ -154,6 +166,7 @@ export async function refreshCapabilityRecommendations({repo,preparation,request
   if(item.category==='skills')capture(contained(repo,factory+'/skills/'+item.name+'/SKILL.md'),true);
  }
  inspectCapabilityRecommendations({repo,preparation:input});
+ }
  const report=renderCapabilityRecommendations({name:identity.name,context,preparation:input});
  const changed=previous?.bytes.toString('utf8')!==report;
  let archivePath,existingArchive;
@@ -167,8 +180,8 @@ export async function refreshCapabilityRecommendations({repo,preparation,request
  const writes=[],created=[];let potentialPublication=false,operationError;
  const check=()=>{
   if(!stillOwned(lock,owned))throw conflict();
-  try{if(JSON.stringify(preparation)!==preparationText||JSON.stringify(input)!==preparationText)throw conflict();}catch{throw conflict();}
-  try{for(const [path,before] of observed){if(!sameSnapshot(before,snapshot(path,true)))throw conflict();}}catch{throw conflict();}
+  try{if(JSON.stringify(requestPreparation)!==preparationText||JSON.stringify(input)!==preparationText)throw conflict();}catch{throw conflict();}
+  try{for(const [path,before] of observed){if(!sameSnapshot(before,snapshot(path,true)))throw conflict();}selected?.assertStableInputs();}catch{throw conflict();}
  };
  const commit=(path,data,{archive=false}={})=>{
   check();
@@ -183,7 +196,7 @@ export async function refreshCapabilityRecommendations({repo,preparation,request
   // Reject all stale inputs before constructing or publishing any write,
   // and revalidate using the same, unmodified request snapshot.
   check();
-  inspectCapabilityRecommendations({repo,preparation:input});
+  if(!selected)inspectCapabilityRecommendations({repo,preparation:input});
   check();
   let historyPreserved=false;
   if(changed&&previous){
@@ -198,8 +211,8 @@ export async function refreshCapabilityRecommendations({repo,preparation,request
   // The exact state bytes are still the observed snapshot. Preserve its
   // other fields; avoid rewriting it if the binding is already current.
   const current=JSON.parse(observed.get(statePath).bytes.toString('utf8'));
-  if(current.capability_recommendations_sha256!==digest(report)){
-   commit(statePath,JSON.stringify({...current,capability_recommendations_sha256:digest(report)},null,2)+'\n');
+  if(current.capability_recommendations_sha256!==digest(report)||selected&&current.capability_recommendations_current_binding_sha256!==canonicalBinding){
+   commit(statePath,JSON.stringify({...current,capability_recommendations_sha256:digest(report),...(selected?{capability_recommendations_current_binding_sha256:canonicalBinding}:{})},null,2)+'\n');
   }
   check();
   return {status:changed?'refreshed':'unchanged',path:'references/capability-recommendations.md',context_sha256:input.context_sha256,...(changed?{history_preserved:historyPreserved}:{})};

@@ -169,4 +169,57 @@ O diagnóstico confere localmente a gestão, vínculo, contexto, preparação e 
 - `needs_review`: recomendações não avaliadas por este diagnóstico, ou adiadas, permanecem pendentes.
 - `blocked`: incoerência, alteração concorrente detectada ou leitura não permitida; preserve os arquivos e confira a seleção.
 
-Nenhum resultado autoriza pesquisa, execução, instalação ou aprovação. Recibos e fontes externas não são autenticados por esta conferência. O catálogo, manifesto e baseline locais podem ser alterados coerentemente; os hashes observados não autenticam o Git ou a identidade do aprovador. A preparação atual v1 vincula-se ao contexto, não à identidade de quem a produziu: documentos copiados entre contextos semanticamente idênticos podem corresponder estruturalmente, sem provar origem ou atualidade. Verificações de leitura e reobservação não são uma transação, proteção anti-replay ou garantia contra escritores externos que alterem e restaurem insumos simultaneamente. O estado é observado somente nesta execução; nenhum consumidor ou gate existente foi modificado.
+Nenhum resultado autoriza pesquisa, execução, instalação ou aprovação. Recibos e fontes externas não são autenticados por esta conferência. O catálogo, manifesto e baseline locais podem ser alterados coerentemente; os hashes observados não autenticam o Git ou a identidade do aprovador. A preparação atual v1 vincula-se ao contexto, não à identidade de quem a produziu: documentos copiados entre contextos semanticamente idênticos podem corresponder estruturalmente, sem provar origem ou atualidade. Verificações de leitura e reobservação não são uma transação, proteção anti-replay ou garantia contra escritores externos que alterem e restaurem insumos simultaneamente. O estado é observado somente nesta execução; este comando não modifica consumidores nem gates.
+
+
+## Continuar a pesquisa atual pelo fluxo oficial (gestão anexada)
+
+Se ocorreu uma mudança de catálogo, de contexto ou de pesquisa, mantenha os
+registros anteriores. Na instalação que administra o projeto, o toolkit
+confere a seleção atual antes de consultar fontes e impede que uma preparação
+histórica vire uma aprovação nova por renomeação. O agente conduz os passos
+abaixo; o usuário não precisa digitar comandos.
+
+1. Crie uma nova preparação em `references/current-INPUT.json`, na gestão,
+   usando os nomes canônicos atuais e o contexto já confirmado.
+2. Execute o diagnóstico (sem rede com `--offline`). Para consultar as fontes
+   reais, obtenha a autorização aplicável e gere uma saída nova.
+3. Revalide as consultas, materialize o especialista e atualize o relatório
+   utilizando exatamente a mesma preparação coletada.
+4. Registre novas consultas de cada funcionalidade, com novos identificadores
+   quando já há registros históricos. Confira novamente os gates do plano.
+   O agente deve explicar decisões pendentes e solicitar aprovação humana
+   quando exigida, antes de executar o trabalho.
+
+```bash
+npm run toolkit -- research-diagnose --project ID --preparation-file references/current-INPUT.json --offline
+# Somente após a autorização de consulta aplicável:
+npm run toolkit -- research-collect --project ID --preparation-file references/current-INPUT.json --output references/current-COLLECTED.json
+npm run toolkit -- specialist-check --project ID --preparation-file references/current-COLLECTED.json
+npm run toolkit -- specialist-prepare --project ID --preparation-file references/current-COLLECTED.json
+npm run toolkit -- capability-report --project ID --preparation-file references/current-COLLECTED.json
+```
+
+As saídas acompanham arquivos locais `.capability-binding.json`, vinculados
+à gestão instalada, contexto, preparação, catálogo e skills atuais. Uma
+coleta explícita nova tem uma identidade local distinta, inclusive quando
+os bytes de conteúdo coincidirem. Os vínculos não autenticam quem fez a
+coleta, não provam proteção anti-replay e não autorizam instalação, serviço
+externo, execução de negócio ou aprovação. Itens externos ou adiados continuam
+pendentes de avaliação/decisão humana; o estado estrutural `ready` do check
+não é validação do uso desses itens.
+
+Um relatório de outra seleção não pode liberar o desenho anexado. A troca
+do especialista bloqueia consultas anteriormente registradas para outro
+vínculo, sem apagar nem reescrever as consultas. Para retomar, colete novamente
+com nomes novos e registre a consulta adequada à fase. Sem relatório atual,
+o desenho anexado permanece bloqueado. Se uma gravação concorrente ou
+interrupção for detectada, preserve os arquivos e use a orientação de
+recuperação; não apague vínculos para forçar a continuidade. Estes controles
+locais não constituem uma transação contra escritores externos adversariais.
+
+Este fluxo trata da pesquisa de domínio e do especialista/consultas/relatório
+da gestão anexada. Comandos genéricos de pesquisa técnica complementar
+continuam sujeitos às próprias evidências e gates, não produzem por si só
+um vínculo atual anexado nem liberam atividade de produto. Projetos
+independentes mantêm seus comandos e contratos anteriores.
