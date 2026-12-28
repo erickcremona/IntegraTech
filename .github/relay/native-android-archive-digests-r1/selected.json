@@ -1,0 +1,88 @@
+{
+  "status": "vendor_metadata_only_sha256_unverified",
+  "origin": {
+    "run_id": "52354550745",
+    "artifact_id": 18074936745,
+    "artifact_sha256": "c52af7e8ca727f542285fd49190a347b1c60529ad45a381b1fe17f7724c94e92",
+    "metadata_report_sha256": "67323a8bfd76760a1e8bc79d74c73fdd3cb3cc3f80a0d46071fcbf5b69ffac14"
+  },
+  "android_packages": [
+    {
+      "id": "platform-tools",
+      "revision": "37.0.3",
+      "url": "https://dl.google.com/android/repository/platform-tools_r37.0.3-linux.zip",
+      "bytes": 9571024,
+      "vendor_checksum": "e1579b288a7ae4e9bc28dedec6a154d78b3c04ed",
+      "vendor_algorithm": "sha1",
+      "host_os": "linux",
+      "host_arch": "any"
+    },
+    {
+      "id": "build-tools;35.0.0",
+      "revision": "35.0.0",
+      "url": "https://dl.google.com/android/repository/build-tools_r35_linux.zip",
+      "bytes": 61958799,
+      "vendor_checksum": "2cfaa0bbb2336e9ec18ed3ecea84fa2e2af607bc",
+      "vendor_algorithm": "sha1",
+      "host_os": "linux",
+      "host_arch": "any"
+    },
+    {
+      "id": "platforms;android-35",
+      "revision": "2.0.0",
+      "url": "https://dl.google.com/android/repository/platform-35_r02.zip",
+      "bytes": 64273788,
+      "vendor_checksum": "0bb560a90a7a2cbd0dd8348224d518b638fe7949",
+      "vendor_algorithm": "sha1",
+      "host_os": "any",
+      "host_arch": "any"
+    },
+    {
+      "id": "emulator",
+      "revision": "37.3.10",
+      "url": "https://dl.google.com/android/repository/emulator-linux_x64-16970787.zip",
+      "bytes": 350068887,
+      "vendor_checksum": "5f7314368fc6c05c937f6991bb4106214dc389e7",
+      "vendor_algorithm": "sha1",
+      "host_os": "linux",
+      "host_arch": "any"
+    },
+    {
+      "id": "cmdline-tools;12.0",
+      "revision": "12.0.0",
+      "url": "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip",
+      "bytes": 153607504,
+      "vendor_checksum": "d313adb7aedccf6cf0cfca51ec180f0059f5f8f8",
+      "vendor_algorithm": "sha1",
+      "host_os": "linux",
+      "host_arch": "any"
+    },
+    {
+      "id": "system-images;android-35;google_apis_playstore;x86_64",
+      "revision": "9.0.0",
+      "url": "https://dl.google.com/android/repository/sys-img/google_apis_playstore/x86_64-35_r09.zip",
+      "bytes": 1762061559,
+      "vendor_checksum": "2f0054868e6aab3c098acd3decba17a82aed4176",
+      "vendor_algorithm": "sha1",
+      "host_os": "any",
+      "host_arch": "any"
+    }
+  ],
+  "platform_selection_reason": "Vendor display-name Android SDK Platform 35 (base API 35, not ext14/ext15; test compileSdk 35), revision 2.",
+  "network_total_bytes": 2401541561,
+  "jdk": {
+    "release": "jdk-17.0.21.1+2",
+    "url": "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz",
+    "vendor_sha256": "0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4",
+    "size": 193630735
+  },
+  "oci": {
+    "repository": "docker.io/library/ubuntu",
+    "platform": "linux/amd64",
+    "digest": "sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a"
+  },
+  "not_lock_yet": true,
+  "needs_sha256_of_android_archives": true,
+  "no_software_installed": true,
+  "no_emulator_executed": true
+}

@@ -1,0 +1,40 @@
+name: Android lab public archive digest preparation (no install)
+on:
+  push:
+    branches: [dot/native-android-archive-digests-r1]
+    paths:
+      - '.github/relay/native-android-archive-digests-r1/**'
+      - '.github/workflows/native-android-archive-digests-r1.yml'
+permissions:
+  contents: read
+jobs:
+  digest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Hash public archives over HTTPS without writing archive bytes
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/native-package-digests"
+          mkdir -p "$out"
+          printf '%s\n' "$GITHUB_SHA" > "$out/source-head.txt"
+          printf '%s\n' "$GITHUB_RUN_ID" > "$out/run-id.txt"
+          cd .github/relay/native-android-archive-digests-r1
+          sha256sum -c SHA256SUMS
+          python hash_packages.py selected.json "$out/result.json"
+      - name: Preserve only manifest and bounded status
+        if: always()
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/native-package-digests"
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: native-android-archive-digests-r1
+          path: ${{ runner.temp }}/native-package-digests
+          if-no-files-found: error
+          retention-days: 2
