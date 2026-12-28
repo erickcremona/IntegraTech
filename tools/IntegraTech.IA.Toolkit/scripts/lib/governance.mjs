@@ -58,7 +58,7 @@ function checkPhase(repo, phase, draft = null) {
     if(['design','business'].includes(phase)){
       const recommendations=capabilityRecommendationsStatus({repo,context});
       const identity=JSON.parse(read('project.json'));
-      if(identity.is_model===false&&recommendations.status!=='current'&&(recommendations.status!=='missing'||Boolean(state.capability_recommendations_sha256)))return result(false,`Relatório de recomendações de capacidades ${recommendations.status}; reavalie contra o contexto atual antes de apresentar recomendações como correntes.`);
+      if(identity.is_model===false&&recommendations.status!=='current'&&(linked||recommendations.status!=='missing'||Boolean(state.capability_recommendations_sha256)))return result(false,`Relatório de recomendações de capacidades ${recommendations.status}; reavalie contra o contexto atual antes de apresentar recomendações como correntes.`);
     }
     inspectSpecialist(repo);
     let selectedInterface, supplementalResearch;
@@ -96,7 +96,7 @@ function checkPhase(repo, phase, draft = null) {
     }
     draftStage = 'consultas de domínio';
     if (!Array.isArray(plan.consultation_paths) || !plan.consultation_paths.length) throw new Error('Consulta do especialista por funcionalidade ausente.');
-    const consulted = plan.consultation_paths.map(path => { const record = readDocument(repo, path); inspectConsultation(repo, record); return record.feature_id; });
+    const consulted = plan.consultation_paths.map(path => {const record=readDocument(repo,path);const inspected=inspectConsultation(repo,record);if(linked&&path!=='references/domain-consultations/'+inspected.feature_id+'.json')throw Error('Consulta anexada exige o registro atual do identificador.');return inspected.feature_id;});
     if (new Set(consulted).size !== consulted.length || plan.phases.some(phase => !consulted.includes(phase.id))) throw new Error('Cada fase funcional exige consulta atual do especialista.');
     if (plan.context_sha256 !== contextHash || new Set(plan.phases.map(p => p.id)).size !== plan.phases.length) throw new Error('plano divergente');
     if (draft) {

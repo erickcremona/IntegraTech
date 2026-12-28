@@ -38,6 +38,7 @@ import { assessContext, inspectPreparation } from './lib/domain-specialist.mjs';
 import { collectTechnicalResearch,revalidateTechnicalResearch,inspectTechnicalResearch,inspectTechnicalResearchDraft,readTechnicalJson,readTechnicalFile,technicalResearchHash } from './lib/technical-research.mjs';
 import { collectResearch, verifyResearch, diagnoseResearch } from './lib/domain-research.mjs';
 import { currentCapabilityCheck } from './lib/current-capability-check.mjs';
+import {collectAttachedResearch,diagnoseAttachedResearch,checkAttachedSpecialist,inspectBoundSelection} from './lib/attached-capability-binding.mjs';
 import { historicalCatalogDiagnostic } from './lib/historical-catalog-diagnostic.mjs';
 import { inspectCapabilityRecommendations } from './lib/capability-recommendations.mjs';
 import { capabilityRecommendationsStatus } from './lib/capability-recommendations.mjs';
@@ -83,6 +84,7 @@ const help = `IntegraTech Toolkit — Node.js >=24.14.0
   sdd-status [--repo PATH]
   capability-status [--repo PATH]
   capability-report --repo PATH --preparation-file PATH
+  capability-report --project ID --preparation-file references/current-COLLECTED.json
   sdd-complete --id TASK_ID --run-id RUN_ID [--repo PATH]
   ui-capabilities
   ui-design-hash [--proposal ID] [--repo PATH]
@@ -128,12 +130,16 @@ const help = `IntegraTech Toolkit — Node.js >=24.14.0
   current-capability-check --project ID --preparation-file REFERENCES_RELATIVE_JSON [--repo TOOLKIT]
   historical-catalog-diagnose --repo TOOLKIT --project ID --preparation-file REFERENCES_RELATIVE_JSON
   research-collect --context-file PATH --preparation-file PATH --output PATH
+  research-diagnose --project ID --preparation-file references/current-INPUT.json [--offline]
+  research-collect --project ID --preparation-file references/current-INPUT.json --output references/current-COLLECTED.json
   technical-research-diagnose --context-file PATH --decision-file PATH --preparation-file PATH --technical-research-file PATH
   technical-research-collect --context-file PATH --decision-file PATH --preparation-file PATH --technical-research-file PATH --output PATH
   technical-research-revalidate --context-file PATH --decision-file PATH --preparation-file PATH --technical-research-file PATH --output PATH
   technical-research-check --context-file PATH --decision-file PATH --preparation-file PATH --technical-research-file PATH [--repo PATH]
   specialist-check --context-file PATH --preparation-file PATH
   specialist-prepare --repo PATH --preparation-file PATH
+  specialist-check --project ID --preparation-file references/current-COLLECTED.json
+  specialist-prepare --project ID --preparation-file references/current-COLLECTED.json
   specialist-status [--repo PATH]
   consultation-record --repo PATH --file PATH
   consultation-check --repo PATH --file PATH
@@ -209,7 +215,7 @@ export async function main(argv, services = {}) {
     'attach-project':['repo','id','source','name','provider','context-file','dry-run'], 'attached-projects':['repo'], 'project-status':['repo','project'],
     help: [], 'create-project': ['repo', 'name', 'target', 'provider', 'dry-run', 'context-file', 'technology-file', 'preparation-file'], precheck: ['repo', 'phase'], route: ['category','request','last-asset'], providers: [], hash: ['file'],
     onboarding: ['repo', 'name', 'context-file'], 'adopt-project': ['repo', 'name', 'context-file', 'dry-run', 'technology-file', 'provider', 'preparation-file', 'details', 'progress'], 'technology-check': ['repo', 'context-file', 'decision-file'], 'restore-adoption': ['journal', 'dry-run'],
-    'current-capability-check': ['repo','project','preparation-file'], 'historical-catalog-diagnose': ['repo','project','preparation-file'], 'research-diagnose': ['context-file', 'preparation-file', 'offline'], 'research-collect': ['context-file', 'preparation-file', 'output'], 'specialist-check': ['context-file', 'preparation-file'], 'specialist-prepare': ['repo', 'preparation-file'], 'specialist-status': ['repo', 'full'], 'consultation-record': ['repo', 'file'], 'consultation-check': ['repo', 'file'], 'coherence-snapshot': ['repo'], 'coherence-run': ['repo', 'full'], 'coherence-check': ['repo', 'report-file'], 'coherence-status': ['repo'],
+    'current-capability-check': ['repo','project','preparation-file'], 'historical-catalog-diagnose': ['repo','project','preparation-file'], 'research-diagnose': ['repo','project','context-file', 'preparation-file', 'offline'], 'research-collect': ['repo','project','context-file', 'preparation-file', 'output'], 'specialist-check': ['repo','project','context-file', 'preparation-file'], 'specialist-prepare': ['repo', 'preparation-file'], 'specialist-status': ['repo', 'full'], 'consultation-record': ['repo', 'file'], 'consultation-check': ['repo', 'file'], 'coherence-snapshot': ['repo'], 'coherence-run': ['repo', 'full'], 'coherence-check': ['repo', 'report-file'], 'coherence-status': ['repo'],
     doctor: ['quick', 'repo', 'provider'], dependencies: ['repo', 'provider'], 'policy-check': ['action', 'agent', 'phase', 'repo'], eval: ['mode', 'provider', 'trials', 'live'], 'run-state': ['id', 'repo'], 'close-interrupted-run': ['id', 'repo'], 'secret-scan': ['repo'],
     install: ['provider', 'target', 'dry-run'], validate: ['provider', 'repo'],
     contract: ['kind', 'file'], dispatch: ['provider', 'task', 'files', 'phase', 'repo', 'timeout'], resume: ['file'],
@@ -233,6 +239,12 @@ export async function main(argv, services = {}) {
   if (!Object.hasOwn(allowed, command) || Object.keys(options).some(key => !allowed[command].includes(key))) throw new Error('comando/opção desconhecido');
   if(command==='plan-proof-review')return planProofReview(options);
   if(command==='current-capability-check')return currentCapabilityCheck({repo:options.repo,project:options.project,preparationFile:options['preparation-file']});
+  if(['research-diagnose','research-collect','specialist-check'].includes(command)){
+    if(options.project){if(options['context-file']!==undefined&&options['context-file']!=='references/business-context.json')throw Error('O contexto deve ser o da gestão anexada.');const input={repo:options.repo,project:options.project,preparationFile:options['preparation-file'],request:services.researchRequest};if(command==='research-collect')return collectAttachedResearch({...input,output:options.output});if(command==='research-diagnose')return diagnoseAttachedResearch({...input,offline:options.offline});return checkAttachedSpecialist(input);}
+    if(options.repo!==undefined)throw Error('Informe --project para selecionar a gestão anexada.');
+  }
+  if(command==='specialist-prepare'&&options.project){const selected=inspectBoundSelection({repo:options.repo,project:options.project,preparationFile:options['preparation-file']});return prepareSpecialist({repo:selected.control,preparationFile:options['preparation-file'],request:services.researchRequest});}
+  if(command==='capability-report'&&options.project){const selected=inspectBoundSelection({repo:options.repo,project:options.project,preparationFile:options['preparation-file']});return refreshCapabilityRecommendations({repo:selected.control,preparationFile:options['preparation-file'],request:services.researchRequest});}
   if(command==='historical-catalog-diagnose')return historicalCatalogDiagnostic({repo:options.repo,project:options.project,preparationFile:options['preparation-file']});
   if(command==='native-inventory-pe'||command==='native-inventory-check')return nativeInventoryCommand(command,options);
   if(command==='native-qualification-check')return nativeQualificationCommand(options);
@@ -249,6 +261,10 @@ export async function main(argv, services = {}) {
   const consultationReasons={
     document_invalid:'Confira se o arquivo é JSON UTF-8 válido e está dentro do limite.',
     document_missing:'Confira o arquivo de consulta ou os registros locais do especialista.',
+    specialist_current_binding_invalid:'Preserve o histórico; recolha a preparação atual vinculada e prepare o especialista.',
+    consultation_current_binding_invalid:'Registre uma nova versão da consulta vinculada ao especialista atual.',
+    current_binding_collision:'Preserve os registros anteriores e escolha um identificador novo.',
+    current_binding_recovery_required:'Preserve os arquivos e confira a recuperação do par antes de continuar.',
     specialist_missing:'Conclua a preparação do especialista antes da consulta.',
     specialist_preparation_invalid:'Confira a pesquisa e o contexto vinculados ao especialista.',
     specialist_binding_mismatch:'Reconcilie o contexto e a preparação com o especialista atual.',

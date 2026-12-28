@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import { normalizeInitialContext } from './business-context.mjs';
 import { digest } from './domain-specialist.mjs';
 import { contained } from './paths.mjs';
+import {managedAttachmentForRepo,inspectBoundSelection} from './attached-capability-binding.mjs';
+import {readTechnicalFileSnapshot} from './technical-research.mjs';
 
 export const recommendationCategories = Object.freeze(['plugins', 'skills', 'agents', 'tools']);
 const contextFields = new Set(['problem', 'current_situation', 'stakeholders', 'desired_outcomes', 'success_criteria', 'scope', 'out_of_scope', 'known_rules', 'data', 'constraints', 'integrations']);
@@ -12,6 +14,22 @@ const markdownText = value => String(value).replace(/[\r\n]+/g, ' ').replace(/[\
 export function capabilityRecommendationsStatus({repo,context}={}) {
   const path='references/capability-recommendations.md';const reportPath=contained(repo,path);
   if(!existsSync(reportPath))return {status:'missing',path};
+  let attachment;
+  try{attachment=managedAttachmentForRepo(repo);}catch{return {status:'stale',path};}
+  if(attachment){
+    try{
+      const selected=inspectBoundSelection({...attachment,preparationFile:'references/domain-preparation.json'});
+      const stateFile=contained(repo,'references/project-state.json'),stateSnapshot=readTechnicalFileSnapshot(stateFile),state=JSON.parse(stateSnapshot.bytes);
+      const report=readTechnicalFileSnapshot(reportPath,256*1024),text=new TextDecoder('utf-8',{fatal:true}).decode(report.bytes);
+      const bound=text.match(/Este relatório está vinculado ao contexto SHA-256 `([a-f0-9]{64})`\./)?.[1];
+      const current=selected.result.context_sha256,contentHash=digest(report.bytes),binding=digest(selected.companionBytes);
+      const supplied=context===undefined||digest(JSON.stringify(normalizeInitialContext(context)))===current;
+      selected.assertUnchanged();
+      if(digest(stateSnapshot.bytes)!==selected.result.state_sha256||digest(readTechnicalFileSnapshot(reportPath,256*1024).bytes)!==contentHash)throw Error('snapshot changed');
+      const integrity=state.capability_recommendations_sha256;
+      return {status:bound===current&&supplied&&integrity===contentHash&&binding===state.current_capability_binding_sha256&&binding===state.capability_recommendations_current_binding_sha256?'current':'stale',path,report_context_sha256:bound,current_context_sha256:current,integrity_matches:integrity===contentHash};
+    }catch{return {status:'stale',path};}
+  }
   const text=readFileSync(reportPath,'utf8');
   const bound=text.match(/Este relatório está vinculado ao contexto SHA-256 `([a-f0-9]{64})`\./)?.[1];
   if(!bound)return {status:'unbound',path};

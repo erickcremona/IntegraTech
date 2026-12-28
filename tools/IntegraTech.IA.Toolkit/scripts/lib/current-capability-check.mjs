@@ -24,7 +24,7 @@ const limit=128*1024,skillLimit=256*1024,totalLimit=8*1024*1024;
 const comparable=(a,b)=>a.dev===b.dev&&a.ino===b.ino&&a.nlink===b.nlink&&a.size===b.size&&a.mtimeMs===b.mtimeMs&&a.ctimeMs===b.ctimeMs;
 // Duplicate keys (including escaped equivalents) are invalid. Mirrors the
 // strict historical scanner without changing its consumer.
-function parseStrict(bytes){
+export function parseStrict(bytes){
  const text=decoder.decode(bytes),value=JSON.parse(text);let pos=0;
  const space=()=>{while(pos<text.length&&/\s/.test(text[pos]))pos++;};
  const string=()=>{space();const start=pos;need(text[pos++]==='"');while(pos<text.length){const c=text[pos++];if(c==='\\'){pos++;continue;}if(c==='"')return JSON.parse(text.slice(start,pos));}throw new Error('invalid');};
@@ -41,14 +41,16 @@ const step=(reason,action)=>{try{return action();}catch{throw new Error(reason);
 const reasons=new Set(['manager_root_mismatch','project_selection_invalid','preparation_path_invalid','attachment_invalid','manager_identity_invalid','catalog_invalid','preparation_invalid','canonical_recommendation_invalid','snapshot_changed']);
 const blocked=reason_code=>({status:'blocked',reason_code:reasons.has(reason_code)?reason_code:'snapshot_changed',...flags,next_step:'Confira a gestão anexada, a preparação e o catálogo indicado. Preserve os arquivos e não avance usando este diagnóstico como aprovação.'});
 
-function diagnose({repo,project,preparationFile}={}){
+const preparationPath=value=>typeof value==='string'&&/^references\/(?:domain-preparation|current-[a-zA-Z0-9][a-zA-Z0-9_-]{0,90})\.json$/.test(value);
+export function currentPreparationPath(value){return preparationPath(value);}
+function diagnose({repo,project,preparationFile}={}, {requireReceipts=true}={}){
  const root=step('manager_root_mismatch',()=>{
   assertNoLinks(installedRoot);need(realpathSync(installedRoot)===installedRoot&&lstatSync(installedRoot).isDirectory());
   if(repo!==undefined){need(typeof repo==='string'&&repo.length>0);const requested=resolve(repo);assertNoLinks(requested);need(realpathSync(requested)===installedRoot);}
   return installedRoot;
  });
  step('project_selection_invalid',()=>need(typeof project==='string'&&/^[a-z0-9][a-z0-9-]{0,59}$/.test(project)));
- step('preparation_path_invalid',()=>need(typeof preparationFile==='string'&&/^references\/(?:domain-preparation|current-[a-zA-Z0-9][a-zA-Z0-9_-]{0,90})\.json$/.test(preparationFile)));
+ step('preparation_path_invalid',()=>need(preparationPath(preparationFile)));
  const observed=new Map(),directories=new Map();let total=0;
  const directory=path=>{
   assertNoLinks(path);const info=lstatSync(path);need(info.isDirectory()&&realpathSync(path)===path);
@@ -137,7 +139,7 @@ function diagnose({repo,project,preparationFile}={}){
      items.push({name:i.name,category:i.category,decision:i.decision,kind:role.kind,read_only:role.read_only,skill:role.skill,skill_sha256:skill(role.skill)});
     }
    }else{
-    if(['recommend','evaluate'].includes(i.decision))need(i.source_ids.length>0&&i.source_ids.every(id=>sourceIds.get(id).receipt));
+    if(['recommend','evaluate'].includes(i.decision))need(i.source_ids.length>0&&(!requireReceipts||i.source_ids.every(id=>sourceIds.get(id).receipt)));
     not_assessed++;
    }
   }
@@ -152,18 +154,27 @@ function diagnose({repo,project,preparationFile}={}){
  });
  // Second observation detects drift, not a transaction/CAS/lease/authentication
  // or protection against an adversarial noncooperating writer.
- step('snapshot_changed',()=>{
-  for(const [path,first] of observed){const now=readTechnicalFileSnapshot(path,first.max);need(comparable(first.identity,now.identity)&&now.bytes.equals(first.bytes));}
+ const assertCurrent=({skipState=false}={})=>step('snapshot_changed',()=>{
+  for(const [path,first] of observed){if(skipState&&path===contained(control,'references/project-state.json'))continue;const now=readTechnicalFileSnapshot(path,first.max);need(comparable(first.identity,now.identity)&&now.bytes.equals(first.bytes));}
   for(const [path,first] of directories){assertNoLinks(path);const info=lstatSync(path);need(info.isDirectory()&&realpathSync(path)===path&&info.dev===first.dev&&info.ino===first.ino);}
  });
+ assertCurrent();
  const result={schema_version:1,status:not_assessed||deferred?'needs_review':'structural_match',...flags,project_id:project,
   manager_identity_sha256:sha(manager.bytes),management_identity_sha256:sha(identity.bytes),source_binding_sha256:binding,state_sha256:sha(state.bytes),
   context_raw_sha256:sha(context.bytes),context_sha256:checked.context_sha256,preparation_sha256:sha(prep.bytes),preparation_semantic_sha256:checked.preparation_sha256,
   canonical_catalog_sha256:sha(catalog.bytes),local_baseline_sha256:sha(baseline.bytes),template_manifest_sha256:sha(manifest.bytes),
   read_set_sha256:sha(JSON.stringify([...observed.entries()].map(([path,snap])=>[relative(root,path).split(sep).join('/'),sha(snap.bytes)]).sort((a,b)=>a[0].localeCompare(b[0])))),
   items,not_assessed,deferred,next_step:'Confira os itens pendentes, a origem da preparação e as consultas reais. A correspondência estrutural local não autoriza uso, pesquisa, aprovação ou execução.'};
- assertSanitized(JSON.stringify(result));return result;
+ assertSanitized(JSON.stringify(result));
+ const receiptNeutral=value=>{const clean=structuredClone(value);for(const source of clean.sources)delete source.receipt;return JSON.stringify(clean);};
+ function bindingFor(path=preparationFile,bytes=prep.bytes){
+  need(preparationPath(path)&&Buffer.isBuffer(bytes)&&bytes.length>0&&bytes.length<=limit);const value=parseStrict(bytes);need(receiptNeutral(value)===receiptNeutral(prep.value));
+  const checkedBinding=inspectPreparation({context:context.value,preparation:value});
+  return {schema_version:1,kind:'current-capability-binding-v1',project_id:project,preparation_path:path,manager_identity_sha256:result.manager_identity_sha256,management_identity_sha256:result.management_identity_sha256,source_binding_sha256:binding,context_raw_sha256:result.context_raw_sha256,context_sha256:result.context_sha256,preparation_raw_sha256:sha(bytes),preparation_semantic_sha256:checkedBinding.preparation_sha256,canonical_catalog_sha256:result.canonical_catalog_sha256,items:structuredClone(items),not_assessed,deferred,binding_authenticity:'not_established',preparation_origin:'not_authenticated',approval:false,execution_authorized:false,business_authorized:false,gate_effect:'none'};
+ }
+ return {result,control,context:structuredClone(context.value),preparation:structuredClone(prep.value),preparationBytes:Buffer.from(prep.bytes),bindingFor,assertUnchanged:()=>assertCurrent(),assertStableInputs:()=>assertCurrent({skipState:true})};
 }
+export function inspectCurrentSelection(input,options){return diagnose(input,options);}
 export function currentCapabilityCheck(input){
- try{return diagnose(input);}catch(error){return blocked(error?.message);}
+ try{return diagnose(input).result;}catch(error){return blocked(error?.message);}
 }
