@@ -281,6 +281,7 @@
     "tools/IntegraTech.IA.Toolkit/tests/interface.test.mjs",
     "tools/IntegraTech.IA.Toolkit/tests/isolated-validation.test.mjs",
     "tools/IntegraTech.IA.Toolkit/tests/journey-cli.test.mjs",
+    "tools/IntegraTech.IA.Toolkit/tests/loop-graph-journey.test.mjs",
     "tools/IntegraTech.IA.Toolkit/tests/native-inventory.test.mjs",
     "tools/IntegraTech.IA.Toolkit/tests/native-qualification.test.mjs",
     "tools/IntegraTech.IA.Toolkit/tests/process-fallback.test.mjs",
