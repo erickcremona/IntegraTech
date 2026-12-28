@@ -146,3 +146,9 @@ No retorno do agente, registre quais fontes e IDs foram reconhecidos, o respons�
 Propostas usam formato livre nesta versão, com no mínimo id, status proposed, referências de origem, nós/arestas sugeridos e justificativa. Registre a revisão que autorizar a inclusão manual; a CLI não consome nem promove esse arquivo automaticamente. Não há contrato formal de proposta nem assinatura criptográfica de aceite do índice.
 
 Para IDs removidos, preserve o relatório anterior de changes/review_required: eles não existem para consulta de impacto no grafo novo. Consulte graph impact para IDs ainda existentes e relate separadamente as remoções e suas aprovações afetadas conforme o diagnóstico anterior.
+
+### Prova de jornada do modelo
+
+O teste de regressão `loop-graph-journey.test.mjs` usa uma cópia temporária do modelo, materializa um adotado fictício com tecnologia Node explicitamente escolhida para a fixture e consulta o toolkit **da cópia adotada**. A pesquisa, prontidão inicial, aprovações e respostas de revisores são fixtures sintéticas identificadas; a validação Node dos oráculos e as transições do loop são executadas de fato no host. Não há prova de provedor externo, sandbox, cliente Windows físico, domínio real ou entrega.
+
+A jornada comprova plano SDD, grafo sincronizado explicitamente antes do congelamento, dependência entre duas tarefas, falha real e correção no oráculo, revisão pendente, checkpoint com pareceres simulados, retomada somente leitura e distinção do checkpoint histórico após mudar a segunda tarefa. Corromper intencionalmente uma evidência na fixture deve bloquear a consulta e o status SDD, sem recriar recibos ou repetir trabalho. O produto e o repositório canônico permanecem intocados pelo cenário.
