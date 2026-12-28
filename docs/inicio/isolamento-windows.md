@@ -14,6 +14,18 @@ Antes de executar código candidato, valide no host Windows real a disponibilida
 
 Um resultado só pode ser `passed` quando todas as probes obrigatórias e os oráculos originais passarem. Runtime ausente, probe inconclusiva, rede não comprovada, limite excedido, arquivo fora da allowlist ou host incompatível mantém a validação bloqueada. Teste simulado, inspeção estática ou execução normal de subprocesso não substituem a prova de isolamento. Não reaproveite recibos após mudanças no candidato, nos oráculos ou na política.
 
+### Como interpretar uma prova de rede
+
+Antes do ensaio, defina a fronteira (rede externa, interface local, loopback e outras comunicações aplicáveis), o resultado esperado e o critério de evidência independente. Use alvos fictícios controlados, com controles positivos antes e depois que demonstrem que o destino funciona e distingam a tentativa do worker da conexão de controle. Vincule observação, identidade efetiva, destino autorizado para a sonda, intervalo, política e resultado ao candidato; não exponha endereços privados, dados reais, tokens ou logs brutos.
+
+Separe o que aconteceu do julgamento do oráculo: uma conexão indevida observada é falha; uma negação explícita ou evento de enforcement estritamente correlacionado permite avaliar aquela fronteira após conferir os demais controles; timeout isolado não comprova bloqueio. Recusa, destino inalcançável, erro genérico, ausência de evento ou observação ambígua mantêm o resultado inconclusivo quando não há outra prova suficiente da política efetiva. Não confunda ausência de conexão observada com isolamento universal, nem ajuste limites ou oráculos apenas para obter um resultado verde. Provas de arquivos, identidade, limites, limpeza e rede permanecem separadas.
+
+Se o diagnóstico não permite distinguir as hipóteses, preservar a tentativa e não repetir o mesmo ensaio sem nova hipótese verificável. Recomende a alternativa mais simples que mantenha o mesmo requisito: observação independente, outro ambiente comprovadamente disponível ou novo perfil de isolamento com revisão/aceite próprios. Eventual instrumentação temporária de auditoria exige autorização específica apenas no ambiente descartável, escopo mínimo, confirmação de restauração e nenhuma redução das proteções. Não alterar a máquina do usuário nem habilitar permissões de rede para obter sucesso.
+
+### Compilação e uso do produto são contextos diferentes
+
+A prova do ambiente de compilação não qualifica automaticamente o produto instalado. Isole a construção e a verificação de ferramentas no ambiente aprovado; quando adequado, entregue artefato preparado para uso simples sem exigir ferramentas de desenvolvimento, virtualização ou mudanças de segurança do usuário. Valide de forma independente o instalador, o runtime nas plataformas suportadas e as fronteiras exigidas pelo produto. Se o ambiente adequado não estiver disponível, preserve a evidência, explique em linguagem comum a pendência e avance trabalhos independentes; não declare prontidão nem substitua o perfil silenciosamente.
+
 ## Revisão e integração ao projeto
 
 O plano aprovado define os pareceres obrigatórios. Preserve integralmente os pareceres e as provas de segurança exigidos para o fluxo; para novas adoções, determine esse conjunto pelo risco e registre-o no plano, sem copiar automaticamente papéis ou contagens de outro produto. A revisão independente de segurança deve avaliar se as provas de rede e de isolamento são suficientes. Se não puder confirmar a evidência, mantenha o gate bloqueado.
