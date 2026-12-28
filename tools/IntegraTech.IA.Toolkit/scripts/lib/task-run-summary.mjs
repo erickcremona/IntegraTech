@@ -147,6 +147,10 @@ export function taskRunSummary({ repo, state }) {
 export function traceabilitySummary(report) {
   const changes = report?.changes ?? {};
   const count = key => Array.isArray(changes[key]) ? changes[key].length : 0;
+  const codes = items => [...new Set((items ?? []).map(item => item.code).filter(code => typeof code === 'string'))].sort();
+  const next_action = ['planned','needs_review'].includes(report?.status) ? 'review_graph_before_freeze'
+    : report?.status === 'blocked' ? 'reconcile_graph_without_changing_gates'
+    : report?.warnings?.length || report?.suggestions?.length ? 'review_traceability_gaps' : 'none';
   return {
     status: report?.status ?? 'unknown',
     changes: {
@@ -157,6 +161,9 @@ export function traceabilitySummary(report) {
     review_required: report?.review_required?.length ?? 0,
     warnings: report?.warnings?.length ?? 0,
     suggestions: report?.suggestions?.length ?? 0,
+    warning_codes: codes(report?.warnings),
+    suggestion_codes: codes(report?.suggestions),
+    next_action,
     errors: (report?.errors ?? []).map(error => error.code).filter(code => typeof code === 'string')
   };
 }

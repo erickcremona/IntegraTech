@@ -111,3 +111,46 @@ test('sync: graph validate também detecta metadata de ownership adulterada',asy
  const g=f.graph();g.sync.nodes[0].sha256='0'.repeat(64);f.save('references/traceability-graph.json',g);
  assert.equal(validateGraph({repo:f.repo}).status,'blocked');
 });
+
+function v2Fixture(){
+ const f=fixture(); const contextHash=f.plan.context_sha256;
+ const spec={schema_version:1,context_sha256:contextHash,requirements:['a','b'].map(id=>({id,description:`Pedido ${id}`,scenarios:[{id:`scenario-${id}`,given:'Pedido válido',when:'Registrar',then:'Pedido salvo'}]}))};
+ const sp='references/functional-spec.json',dp='references/technical-design.json'; f.save(sp,spec);
+ const specHash=digest(readFileSync(join(f.repo,sp)));
+ f.save(dp,{schema_version:1,context_sha256:contextHash,specification_sha256:specHash,architecture:['Camada local'],decisions:['Sem serviço externo'],validation_strategy:['Testes de comportamento']});
+ const task=(id,paths)=>({id:`task-${id}`,requirement_ids:[id],scenario_ids:[`scenario-${id}`],owner:'application-engineer',read_files:['tests'],write_files:['src'],deliverables:['Pedido salvo'],validation_commands:['node --test tests/shared.test.mjs'],test_paths:paths});
+ const plan={schema_version:2,context_sha256:contextHash,objective:f.plan.objective,scope:f.plan.scope,out_of_scope:[],risks:[],consultation_paths:['references/consultation.json'],specification_path:sp,specification_sha256:specHash,design_path:dp,design_sha256:digest(readFileSync(join(f.repo,dp))),phases:[{id:'phase',deliverables:['Pedidos'],acceptance_criteria:['Validar'],validation_commands:['node --test tests/shared.test.mjs'],depends_on:[],tasks:[task('a',['tests/shared.test.mjs','tests/future.test.mjs']),task('b',['tests/shared.test.mjs'])]}]};
+ f.save(f.state.plan_path,plan); const approval=f.read(f.state.approval_path);approval.plan_sha256=digest(readFileSync(join(f.repo,f.state.plan_path)));f.save(f.state.approval_path,approval);
+ return {...f,plan,spec,sp,dp};
+}
+test('SDD v2 grafo liga somente declarações explícitas de teste por tarefa e aprovação exata, não declara execução',async()=>{
+ const f=v2Fixture(); const {syncGraph}=await import(moduleUrl);const {graphImpact,validateGraph}=await import('../scripts/lib/traceability-graph.mjs');
+ assert.equal(syncGraph({repo:f.repo}).status,'synced'); const g=f.graph();const planned=g.nodes.filter(n=>n.kind==='test');assert.equal(planned.length,3);
+ assert.equal(existsSync(join(f.repo,'tests/future.test.mjs')),false);assert.ok(planned.every(n=>n.source.path===f.state.plan_path&&/\/test_paths\/\d+$/.test(n.source.pointer)));
+ const req=g.nodes.find(n=>n.source.path===f.sp&&n.source.pointer==='/requirements/0');const impact=graphImpact({repo:f.repo,id:req.id});assert.equal(impact.affected.filter(n=>n.kind==='test').length,2);assert.equal(impact.review_required.length,1);
+ assert.equal(validateGraph({repo:f.repo}).warnings.filter(w=>w.code==='test_declaration_only').length,3);assert.equal(syncGraph({repo:f.repo}).status,'unchanged');
+ const ids=planned.map(n=>n.id).sort();f.plan.phases[0].tasks[0].test_paths.reverse();f.save(f.state.plan_path,f.plan);const approval=f.read(f.state.approval_path);approval.plan_sha256=digest(readFileSync(join(f.repo,f.state.plan_path)));f.save(f.state.approval_path,approval);
+ const result=syncGraph({repo:f.repo,dryRun:true});assert.equal(result.status,'needs_review');assert.deepEqual(result.proposed_graph.nodes.filter(n=>n.kind==='test').map(n=>n.id).sort(),ids);assert.deepEqual(f.graph(),g);
+});
+test('SDD v2 grafo não renova vínculos quando especificação ou desenho divergem do plano aprovado',async()=>{
+ const {syncGraph}=await import(moduleUrl);
+ for(const key of ['sp','dp']){const f=v2Fixture();assert.equal(syncGraph({repo:f.repo}).status,'synced');const before=f.graph();const path=f[key];f.save(path,readFileSync(join(f.repo,path),'utf8')+'\n');const result=syncGraph({repo:f.repo,acceptChanges:true});assert.equal(result.status,'blocked');assert.ok(result.review_required.length>0);assert.deepEqual(f.graph(),before);}
+});
+test('requisito de contexto alcança aceites cujo hash inclui o contexto, sem inferir tarefa',async()=>{
+ const f=v2Fixture();const {syncGraph}=await import(moduleUrl);const {graphImpact}=await import('../scripts/lib/traceability-graph.mjs');assert.equal(syncGraph({repo:f.repo}).status,'synced');const req=f.graph().nodes.find(n=>n.source.path===f.state.context_path&&n.source.pointer==='/scope/0');const impact=graphImpact({repo:f.repo,id:req.id});assert.equal(impact.review_required.length,2);assert.equal(impact.affected.some(n=>n.kind==='task'),false);
+});
+test('SDD v2 grafo não inventa vínculo de requisito que não consta na especificação',async()=>{
+ const f=v2Fixture();f.plan.phases[0].tasks[0].requirement_ids=['desconhecido'];f.save(f.state.plan_path,f.plan);const approval=f.read(f.state.approval_path);approval.plan_sha256=digest(readFileSync(join(f.repo,f.state.plan_path)));f.save(f.state.approval_path,approval);
+ const {syncGraph}=await import(moduleUrl);const before=f.graph();const result=syncGraph({repo:f.repo});assert.equal(result.status,'blocked');assert.ok(result.errors.some(e=>e.code==='task_requirement_unknown'));assert.deepEqual(f.graph(),before);
+});
+test('retomada apresenta enriquecimento do grafo sem escrever artefato inventariado',async()=>{
+ const f=v2Fixture();f.save('references/project-state.json',{...f.state,scope_status:'pending',plan_gate:'pending'});const {main}=await import('../scripts/toolkit.mjs');const before=readFileSync(join(f.repo,'references/traceability-graph.json'));
+ const result=await main(['precheck','--phase','discovery','--repo',f.repo]);assert.equal(result.status,'ready');assert.equal(result.traceability.status,'planned');assert.ok(result.traceability.warning_codes?.includes('test_declaration_only'));assert.equal(result.traceability.next_action,'review_graph_before_freeze');assert.deepEqual(readFileSync(join(f.repo,'references/traceability-graph.json')),before);assert.equal(existsSync(join(f.repo,'references/traceability-graph.json.lock')),false);
+});
+test('requisito com testes apenas declarados permanece advertido, sem confundir cobertura real',async()=>{
+ const f=v2Fixture();const {syncGraph}=await import(moduleUrl);const {validateGraph}=await import('../scripts/lib/traceability-graph.mjs');assert.equal(syncGraph({repo:f.repo}).status,'synced');const req=f.graph().nodes.find(n=>n.source.path===f.sp&&n.source.pointer==='/requirements/0');assert.ok(validateGraph({repo:f.repo}).warnings.some(w=>w.code==='requirement_with_declared_tests_only'&&w.node===req.id));
+});
+test('grafo acima da capacidade informa limite, preserva índice e não muda gate de descoberta',async()=>{
+ const f=v2Fixture();f.plan.phases[0].tasks[0].test_paths=Array.from({length:251},(_,i)=>`tests/case-${i}.test.mjs`);f.save(f.state.plan_path,f.plan);const approval=f.read(f.state.approval_path);approval.plan_sha256=digest(readFileSync(join(f.repo,f.state.plan_path)));f.save(f.state.approval_path,approval);const {syncGraph}=await import(moduleUrl);const before=f.graph();const result=syncGraph({repo:f.repo});assert.equal(result.status,'blocked');assert.equal(result.errors[0].code,'graph_capacity_exceeded');assert.deepEqual(f.graph(),before);
+ f.save('references/project-state.json',{...f.state,scope_status:'pending',plan_gate:'pending'});const {main}=await import('../scripts/toolkit.mjs');const observed=await main(['precheck','--phase','discovery','--repo',f.repo]);assert.equal(observed.status,'ready');assert.equal(observed.traceability.status,'blocked');assert.deepEqual(f.graph(),before);
+});

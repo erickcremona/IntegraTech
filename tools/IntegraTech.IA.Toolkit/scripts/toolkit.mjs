@@ -269,7 +269,7 @@ export async function main(argv, services = {}) {
   const requestedRoot=command==='product-status'?resolve(options.repo??repoRoot):undefined;
   if(options.project){selection=attachedProject({repo:resolve(options.repo??repoRoot),id:options.project});options.repo=selection.repo;}
   const automatic = ['precheck', 'loop-start', 'loop-advance', 'specialist-status', 'coherence-run'].includes(command)
-    ? syncGraph({ repo: resolve(options.repo ?? repoRoot) }) : undefined;
+    ? syncGraph({ repo: resolve(options.repo ?? repoRoot), dryRun: true }) : undefined;
   const withTraceability = (result, taskRun = false) => {
     const repo = resolve(options.repo ?? repoRoot);
     const compact = taskRun && !options.full && result?.task_id ? taskRunSummary({ repo, state: result }) : result;
