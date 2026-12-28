@@ -1,5 +1,8 @@
 import { spawn } from 'node:child_process';
-import { readFileSync, existsSync, statSync, mkdtempSync, writeFileSync, openSync, closeSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readTechnicalFileSnapshot } from './technical-research.mjs';
+import { assertNoLinks } from './paths.mjs';
+import { readFileSync, statSync, lstatSync, mkdtempSync, writeFileSync, openSync, closeSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadSchema } from './contracts.mjs';
@@ -22,15 +25,17 @@ export function buildInvocation(provider, { workspace, schemaPath, outputPath, j
   return { command: provider, args, cwd: workspace, shell: false, outputPath: provider === 'codex' ? outputPath : undefined };
 }
 export function runProcess({ command, args, cwd, input = '', outputPath, timeoutMs = 120000, platform = process.platform, spawnProcess = spawn }) {
+  const outputAbsent=()=>{if(!outputPath)return;assertNoLinks(outputPath);try{lstatSync(outputPath);throw new Error('provider output already exists');}catch(error){if(error.code!=='ENOENT')throw error;}};
+  try{outputAbsent();}catch{return Promise.resolve({code:null,stdout:'',error:'OUTPUT_UNVERIFIED',process_started:false});}
   return new Promise(resolve => {
     let child, killer, fallbackTimer, finalizeTimer, fileMonitor, captureDirectory, capturePaths, fileMode = false;
     let stdout = '', stderr = '', timedOut = false, overflow = false, settled = false, stopping = false, receivedBytes = 0;
-    let terminationStatus = 'not_requested', terminalError;
+    let terminationStatus = 'not_requested', terminalError, processStarted=false;
     const spawned = new WeakSet();
     const hasStarted = current => !!current && (spawned.has(current) || Number.isInteger(current.pid) && current.pid > 0);
     const mayFallback = current => !fileMode && !settled && !stopping && !timedOut && !hasStarted(current);
     const cleanupFiles = () => { if (captureDirectory) { try { rmSync(captureDirectory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {} captureDirectory = null; } };
-    const finish = value => { if (!settled) { settled = true; clearTimeout(timer); clearTimeout(fallbackTimer); clearTimeout(finalizeTimer); clearInterval(fileMonitor); cleanupFiles(); resolve(value); } };
+    const finish = value => { if (!settled) { settled = true; clearTimeout(timer); clearTimeout(fallbackTimer); clearTimeout(finalizeTimer); clearInterval(fileMonitor); cleanupFiles(); resolve({...value,process_started:processStarted||hasStarted(child)}); } };
     const stop = () => {
       if (stopping) return;
       stopping = true;
@@ -73,6 +78,7 @@ export function runProcess({ command, args, cwd, input = '', outputPath, timeout
         const fds = [openSync(capturePaths.input, 'r'), openSync(capturePaths.stdout, 'w'), openSync(capturePaths.stderr, 'w')];
         descriptors.push(...fds);
         fileMode = true;
+        try{outputAbsent();}catch{finish({code:null,stdout:'',error:'OUTPUT_UNVERIFIED'});return;}
         child = spawnProcess(command, args, { cwd, shell: false, windowsHide: true, stdio: fds });
       } catch (error) {
         finish({ code: null, error: error.code ?? 'SPAWN_FAILED', stdout: '' });
@@ -85,7 +91,8 @@ export function runProcess({ command, args, cwd, input = '', outputPath, timeout
       }, 100);
     };
     const attach = current => {
-      current.on('spawn', () => spawned.add(current));
+      if(hasStarted(current))processStarted=true;
+      current.on('spawn', () => {spawned.add(current);processStarted=true;});
       current.on('error', error => {
         if (settled) return;
         if (error.code === 'EPERM' && mayFallback(current)) {
@@ -121,11 +128,19 @@ export function runProcess({ command, args, cwd, input = '', outputPath, timeout
             else stdout = readFileSync(capturePaths.stdout, 'utf8');
           } catch {}
         }
-        if (code === 0 && outputPath && existsSync(outputPath)) {
-          if (statSync(outputPath).size <= 2 * 1024 * 1024) stdout = readFileSync(outputPath, 'utf8'); else overflow = true;
+        let rawOutputSnapshot;
+        if(code===0&&outputPath&&!timedOut&&!overflow&&!terminalError){
+          try{
+            let st;try{st=lstatSync(outputPath);}catch(error){if(error.code!=='ENOENT')throw error;}
+            if(st){
+              if(!st.isFile()||st.nlink!==1)throw new Error('provider output not regular');
+              if(st.size>2*1024*1024)overflow=true;
+              else{const observed=readTechnicalFileSnapshot(outputPath,2*1024*1024);rawOutputSnapshot={identity:observed.identity,sha256:createHash('sha256').update(observed.bytes).digest('hex')};stdout=observed.bytes.toString('utf8');}
+            }
+          }catch{terminalError='OUTPUT_UNVERIFIED';stdout='';}
         }
         // Raw stderr is intentionally not propagated to persisted reports.
-        finish({ code, stdout, timedOut, overflow, termination_status: terminationStatus, ...(terminalError ? { error: terminalError } : {}) });
+        finish({ code, stdout, timedOut, overflow, termination_status: terminationStatus, ...(rawOutputSnapshot?{raw_output_snapshot:rawOutputSnapshot}:{}), ...(terminalError ? { error: terminalError } : {}) });
       });
     };
     try {

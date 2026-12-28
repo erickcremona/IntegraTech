@@ -110,7 +110,7 @@ test('N2+ architecture impact adds an independent architecture review and persis
         active++; maximum = Math.max(maximum, active);
         await new Promise(resolve => setImmediate(resolve));
         active--;
-        return { code: 0, stdout: JSON.stringify({ schema_version: 1, task_id: taskId, review_type: type, verdict: 'approved', findings: [], residual_risk: '' }) };
+        return { code: 0, stdout: JSON.stringify({ schema_version: 1, task_id: taskId, review_type: type, verdict: 'approved', findings: [], residual_risk: '', ux_assessment: null }) };
       }
     }) });
     assert.deepEqual(calls, ['code', 'security', 'architecture', 'data']);

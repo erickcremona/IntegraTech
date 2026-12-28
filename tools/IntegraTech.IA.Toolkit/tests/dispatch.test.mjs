@@ -4,6 +4,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 const toolkit = new URL('../', import.meta.url);
+const codexWire = review => ({...review,ux_assessment:null});
+async function observedRaw(path){const {readTechnicalFileSnapshot}=await import(new URL('scripts/lib/technical-research.mjs',toolkit));const {createHash}=await import('node:crypto');const ob=readTechnicalFileSnapshot(path,2*1024*1024);return {identity:ob.identity,sha256:createHash('sha256').update(ob.bytes).digest('hex')};}
 function fixture() {
   const repo = mkdtempSync(join(tmpdir(), 'integratech-dispatch-'));
   mkdirSync(join(repo, 'references'));
@@ -23,7 +25,7 @@ test('dispatcher: revisão validada produz handoff comum em ambos provedores', a
       runner: async invocation => {
         assert.equal(invocation.shell, false);
         assert.ok(invocation.input.includes('base neutra'));
-        return { code: 0, stdout: provider === 'claude' ? JSON.stringify({ type: 'result', is_error: false, structured_output: review }) : JSON.stringify(review) };
+        return { code: 0, stdout: provider === 'claude' ? JSON.stringify({ type: 'result', is_error: false, structured_output: review }) : JSON.stringify(codexWire(review)) };
       } });
     assert.equal(result.status, 'completed');
     const handoff = JSON.parse(readFileSync(result.handoff, 'utf8'));
@@ -72,7 +74,7 @@ test('dispatcher: bloqueia escopo, gate, executor mutante, escape e segredos', a
   const { dispatch } = await import(new URL('scripts/lib/dispatcher.mjs', toolkit));
   const { repo, task, review } = fixture();
   const opts = { repo, task, provider: 'codex', phase: 'toolkit', files: ['README.md'],
-    probe: async () => ({ status: 'available' }), runner: async () => ({ code: 0, stdout: JSON.stringify(review) }) };
+    probe: async () => ({ status: 'available' }), runner: async () => ({ code: 0, stdout: JSON.stringify(codexWire(review)) }) };
   assert.equal((await dispatch({ ...opts, phase: 'business' })).status, 'blocked');
   assert.equal((await dispatch({ ...opts, task: { ...task, human_gate: 'pending' } })).status, 'blocked');
   assert.equal((await dispatch({ ...opts, task: { ...task, assigned_agent: 'application-engineer' } })).status, 'blocked');
@@ -90,7 +92,7 @@ test('dispatcher: apaga saída bruta e respeita ownership de leitura', async () 
     probe: async () => ({ status: 'available' }), runner: async invocation => {
       rawPath = invocation.outputPath;
       writeFileSync(rawPath, 'invalid-sensitive-response');
-      return { code: 0, stdout: 'invalid-sensitive-response' };
+      return { code: 0, stdout: 'invalid-sensitive-response',raw_output_snapshot:await observedRaw(rawPath) };
     } });
   assert.equal(result.status, 'blocked');
   assert.equal(existsSync(rawPath), false);
@@ -107,13 +109,13 @@ test('dispatcher binds the exact package to expected hashes and rejects mutation
   const hash = value => createHash('sha256').update(value).digest('hex');
   const candidate = { sha256: hash('candidate'), hashes: { 'README.md': hash('base neutra') }, removed: [] };
   const options = { repo, task, candidate, provider: 'codex', phase: 'toolkit', files: ['README.md'], probe: async () => ({ status: 'available' }) };
-  const good = await dispatch({ ...options, runner: async () => ({ code: 0, stdout: JSON.stringify(review) }) });
+  const good = await dispatch({ ...options, runner: async () => ({ code: 0, stdout: JSON.stringify(codexWire(review)) }) });
   assert.equal(good.candidate_sha256, candidate.sha256);
   assert.equal(typeof good.package_sha256, 'string');
-  const stale = await dispatch({ ...options, runner: async () => { writeFileSync(join(repo, 'README.md'), 'modified during review'); return { code: 0, stdout: JSON.stringify(review) }; } });
+  const stale = await dispatch({ ...options, runner: async () => { writeFileSync(join(repo, 'README.md'), 'modified during review'); return { code: 0, stdout: JSON.stringify(codexWire(review)) }; } });
   assert.equal(stale.status, 'blocked');
   let called = false;
-  const mismatched = await dispatch({ ...options, runner: async () => { called = true; return { code: 0, stdout: JSON.stringify(review) }; } });
+  const mismatched = await dispatch({ ...options, runner: async () => { called = true; return { code: 0, stdout: JSON.stringify(codexWire(review)) }; } });
   assert.equal(mismatched.status, 'blocked');
   assert.equal(called, false);
 });
@@ -140,7 +142,7 @@ test('dispatcher: known secret patterns in provider response do not persist a re
   const syntheticToken = ['ghp', 'X'.repeat(36)].join('_');
   review.residual_risk = 'Neutral example ' + syntheticToken;
   const result = await dispatch({ repo, task, provider: 'codex', phase: 'toolkit', files: ['README.md'],
-    probe: async () => ({ status: 'available' }), runner: async () => ({ code: 0, stdout: JSON.stringify(review) }) });
+    probe: async () => ({ status: 'available' }), runner: async () => ({ code: 0, stdout: JSON.stringify(codexWire(review)) }) });
   assert.equal(result.status, 'blocked');
   assert.equal(result.output, undefined);
   assert.equal(JSON.stringify(result).includes(syntheticToken), false);
@@ -179,7 +181,7 @@ test('dispatcher only accepts explicitly permitted review types; architecture ne
   for (const provider of ['codex', 'claude']) {
     const opts = { repo, task, provider, phase: 'toolkit', files: ['README.md'], reviewType: 'architecture',
       probe: async () => ({ status: 'available' }) };
-    const envelope = report => provider === 'claude' ? { type: 'result', is_error: false, structured_output: report } : report;
+    const envelope = report => provider === 'claude' ? { type: 'result', is_error: false, structured_output: report } : codexWire(report);
     const accepted = await dispatch({ ...opts, runner: async ({ input }) => {
       assert.match(input, /review_type architecture\.\nGOVERNANÇA/);
       return { code: 0, stdout: JSON.stringify(envelope({ ...review, review_type: 'architecture' })) };
@@ -366,4 +368,183 @@ test('visual inventory bounds aggregate bytes and deterministically binds the or
   }
   assert.equal((await dispatch({...f.options,files:paths})).reason_code,'review_visual_input_invalid');
   assert.equal(f.calls(),0);
+});
+
+test('Codex wire schema closes every object and normalizes only optional nulls', async () => {
+  const {codexReviewSchema, fromCodexReview}=await import(new URL('scripts/lib/codex-review-schema.mjs',toolkit));
+  const {loadSchema,validateAgainstSchema,validateContract}=await import(new URL('scripts/lib/contracts.mjs',toolkit));
+  const internal=loadSchema('review'), snapshot=JSON.stringify(internal), wireSchema=codexReviewSchema(internal);
+  const found=wireSchema.properties.findings.items;
+  function closed(schema){if(schema.properties){assert.deepEqual([...schema.required].sort(),Object.keys(schema.properties).sort());assert.equal(schema.additionalProperties,false);Object.values(schema.properties).forEach(closed);}if(schema.items)closed(schema.items);}
+  closed(wireSchema);assert.equal(JSON.stringify(internal),snapshot);
+  assert.deepEqual(found.properties.line.type,['integer','null']);
+  assert.equal(found.properties.priority.enum.includes(null),true);
+  assert.equal(wireSchema.properties.schema_version.type,'integer');
+  const review={schema_version:1,task_id:'TASK-PENDING',review_type:'code',verdict:'approved',findings:[],residual_risk:'synthetic'};
+  const wire={...review,ux_assessment:null};
+  validateAgainstSchema(wireSchema,wire);assert.deepEqual(fromCodexReview(internal,wire),review);
+  assert.throws(()=>validateAgainstSchema(wireSchema,review),/campo obrigatório/);
+  assert.throws(()=>validateAgainstSchema(wireSchema,{...wire,extra:null}),/campo adicional/);
+  assert.throws(()=>validateAgainstSchema(wireSchema,{...wire,task_id:null}),/tipo esperado/);
+  const f={severity:'medium',title:'x',evidence:'y',path:'README.md',line:null,impact:'x',recommendation:'x'};
+  const optional=Object.fromEntries(Object.keys(found.properties).filter(k=>!Object.hasOwn(f,k)).map(k=>[k,null]));
+  const wireFinding={...f,...optional};
+  const w={...wire,verdict:'changes_required',findings:[wireFinding]};
+  validateAgainstSchema(wireSchema,w);
+  const normalized=fromCodexReview(internal,w);
+  assert.deepEqual(normalized,{...review,verdict:'changes_required',findings:[f]});
+  validateContract('review',normalized,review.task_id);
+  for(const type of ['security','architecture','ux_accessibility'])assert.throws(()=>validateContract('review',{...normalized,review_type:type}));
+  assert.throws(()=>validateContract('review',{...review,review_type:'ux_accessibility'}),/aprovação UX/);
+  assert.throws(()=>validateAgainstSchema(wireSchema,{...w,findings:[{...wireFinding,severity:null}]}));
+});
+
+test('Codex wire dispatcher uses exclusive transport schema then persists only normalized review and cleans temporary files',async()=>{
+  const {dispatch}=await import(new URL('scripts/lib/dispatcher.mjs',toolkit));
+  const {repo,task,review}=fixture();let schemaPath,rawPath,checked=false;
+  const result=await dispatch({repo,task,provider:'codex',phase:'toolkit',files:['README.md'],probe:async()=>({status:'available'}),runner:async invocation=>{
+    schemaPath=invocation.args[invocation.args.indexOf('--output-schema')+1];rawPath=invocation.outputPath;
+    assert.match(schemaPath,/codex-review-schema\.tmp\.json$/);
+    const wire=JSON.parse(readFileSync(schemaPath,'utf8'));
+    assert.equal(wire.required.includes('ux_assessment'),true);assert.equal(wire.additionalProperties,false);
+    checked=true;writeFileSync(rawPath,'synthetic temporary response');
+    return {code:0,stdout:JSON.stringify({...review,ux_assessment:null}),raw_output_snapshot:await observedRaw(rawPath)};
+  }});
+  assert.equal(checked,true);assert.equal(result.status,'completed');
+  assert.deepEqual(JSON.parse(readFileSync(result.output,'utf8')),review);
+  assert.equal(existsSync(schemaPath),false);assert.equal(existsSync(rawPath),false);
+});
+
+test('Codex wire dispatcher rejects missing wire optional, extras and conditional security requirement',async()=>{
+  const {dispatch}=await import(new URL('scripts/lib/dispatcher.mjs',toolkit));
+  const {loadSchema}=await import(new URL('scripts/lib/contracts.mjs',toolkit));
+  for(const kind of ['missing','extra','security']){
+    const {repo,task,review}=fixture();let schemaPath;
+    let wire=kind==='missing'?review:{...review,ux_assessment:null,extra:null};
+    if(kind==='security'){task.assigned_agent='security-reviewer';const finding={severity:'medium',title:'x',evidence:'x',path:'README.md',line:null,impact:'x',recommendation:'x'};const keys=Object.keys(loadSchema('review').properties.findings.items.properties);wire={...review,review_type:'security',verdict:'changes_required',ux_assessment:null,findings:[Object.fromEntries(keys.map(k=>[k,Object.hasOwn(finding,k)?finding[k]:null]))]};}
+    const result=await dispatch({repo,task,provider:'codex',phase:'toolkit',files:['README.md'],probe:async()=>({status:'available'}),runner:async invocation=>{schemaPath=invocation.args[invocation.args.indexOf('--output-schema')+1];return{code:0,stdout:JSON.stringify(wire)};}});
+    assert.equal(result.status,'blocked',kind);assert.equal(result.reason_code,'contract_invalid',kind);assert.equal(result.output,undefined);assert.match(schemaPath,/codex-review-schema\.tmp\.json$/);assert.equal(existsSync(schemaPath),false);
+  }
+});
+
+test('Codex wire dispatcher preserves a replaced temporary schema and blocks output',async()=>{
+  const {dispatch}=await import(new URL('scripts/lib/dispatcher.mjs',toolkit));
+  const {renameSync}=await import('node:fs');
+  const {repo,task,review}=fixture();let schemaPath,changed=false;
+  const result=await dispatch({repo,task,provider:'codex',phase:'toolkit',files:['README.md'],probe:async()=>({status:'available'}),runner:async invocation=>{
+    schemaPath=invocation.args[invocation.args.indexOf('--output-schema')+1];assert.match(schemaPath,/codex-review-schema\.tmp\.json$/);
+    renameSync(schemaPath,schemaPath+'.original');writeFileSync(schemaPath,'foreign replacement',{flag:'wx'});changed=true;
+    return{code:0,stdout:JSON.stringify({...review,ux_assessment:null})};
+  }});
+  assert.equal(changed,true);assert.equal(result.status,'blocked');assert.equal(result.output,undefined);
+  assert.equal(readFileSync(schemaPath,'utf8'),'foreign replacement');
+});
+
+test('Codex transport schema collision is fail-closed without deleting existing bytes',async()=>{
+  const fs=(await import('node:fs')).default;
+  const {syncBuiltinESMExports}=await import('node:module');
+  const {dispatch}=await import(new URL('scripts/lib/dispatcher.mjs',toolkit));
+  const {repo,task,review}=fixture();
+  const original=fs.openSync;let hit=false,file,called=false;
+  fs.openSync=function(path,flags,...args){
+    if(typeof path==='string'&&path.endsWith('codex-review-schema.tmp.json')&&flags==='wx'&&!hit){
+      hit=true;file=path;
+      const fd=original(path,'wx',0o600);try{fs.writeFileSync(fd,'preexisting independent bytes');}finally{fs.closeSync(fd);}
+    }
+    return original(path,flags,...args);
+  };syncBuiltinESMExports();
+  try{
+    const result=await dispatch({repo,task,provider:'codex',phase:'toolkit',files:['README.md'],probe:async()=>({status:'available'}),runner:async()=>{called=true;return {code:0,stdout:JSON.stringify(codexWire(review))};}});
+    assert.equal(hit,true);assert.equal(called,false);assert.equal(result.status,'blocked');assert.equal(result.output,undefined);assert.equal(readFileSync(file,'utf8'),'preexisting independent bytes');
+  }finally{fs.openSync=original;syncBuiltinESMExports();}
+});
+
+test('dispatcher records actual harmless subprocess start and exit without persisting raw output',async()=>{
+  const {runProcess}=await import(new URL('scripts/lib/providers.mjs',toolkit));
+  const {dispatch}=await import(new URL('scripts/lib/dispatcher.mjs',toolkit));
+  const {inspectRun}=await import(new URL('scripts/lib/runs.mjs',toolkit));
+  const marker='synthetic-process-private-marker';
+  const cases=[
+    {inv:{command:process.execPath,args:['-e',`console.log(${JSON.stringify(marker)});process.exitCode=7`]},started:true,reason:'process_exit_failed',code:7},
+    {inv:{command:process.execPath,args:['-e',`console.log(${JSON.stringify(marker)})`]},started:true,reason:'invalid_json',code:0},
+    {inv:{command:join(tmpdir(),'integratech-missing-fixture-executable-0000000'),args:[]},started:false,reason:'process_not_started',code:null}
+  ];
+  for(const c of cases){
+    const response=await runProcess({...c.inv,timeoutMs:2000});
+    assert.equal(response.process_started,c.started);
+    assert.equal(response.code,c.code);
+    const {repo,task}=fixture();let calls=0;
+    const result=await dispatch({repo,task,provider:'codex',phase:'toolkit',files:['README.md'],probe:async()=>({status:'available'}),runner:async()=>{calls++;return response;}});
+    assert.equal(calls,1);assert.equal(result.status,'blocked');assert.equal(result.reason_code,c.reason);
+    const record=inspectRun(repo,result.run_id);assert.equal(record.reason_code,c.reason);assert.equal(record.exit_code,c.code);assert.equal(record.attempts,1);
+    const dir=join(repo,'qa-artifacts/runs',result.run_id);const events=readFileSync(join(dir,'events.jsonl'),'utf8');const state=readFileSync(join(dir,'state.json'),'utf8');
+    assert.equal((events+state+JSON.stringify(result)).includes(marker),false);
+    const rows=events.trim().split('\n').map(JSON.parse);assert.equal(rows.find(x=>x.type==='run_finished').exit_code??null,c.code);
+  }
+});
+test('dispatcher retains timeout, overflow and unknown process diagnosis precedence',async()=>{
+  const {dispatch}=await import(new URL('scripts/lib/dispatcher.mjs',toolkit));
+  const {inspectRun}=await import(new URL('scripts/lib/runs.mjs',toolkit));
+  const cases=[
+    [{process_started:true,code:7,timedOut:true,stdout:''},'timeout',7],
+    [{process_started:true,code:7,overflow:true,stdout:''},'output_limit',7],
+    [{code:null,error:'unknown-fixture'},'process_failed',null],
+    [{code:0,process_started:false,stdout:'{}'},'process_not_started',0]
+  ];
+  for(const [response,reason,exit]of cases){
+    const {repo,task}=fixture();const result=await dispatch({repo,task,provider:'codex',phase:'toolkit',files:['README.md'],probe:async()=>({status:'available'}),runner:async()=>response});
+    assert.equal(result.status,'blocked');assert.equal(result.reason_code,reason);assert.equal(inspectRun(repo,result.run_id).exit_code,exit);
+  }
+});
+
+test('dispatcher prelaunch foreign raw output is preserved when schema reservation collides',async()=>{
+ const fs=(await import('node:fs')).default;const {syncBuiltinESMExports}=await import('node:module');const {dirname}=await import('node:path');
+ const {dispatch}=await import(new URL('scripts/lib/dispatcher.mjs',toolkit));const {repo,task,review}=fixture();const original=fs.openSync;let raw,schema,called=false;
+ fs.openSync=function(p,flags,...args){
+  if(typeof p==='string'&&p.endsWith('codex-review-schema.tmp.json')&&flags==='wx'&&!raw){
+   schema=p;raw=join(dirname(p),'provider-response.tmp');for(const [f,b]of [[raw,'foreign raw bytes'],[p,'foreign schema bytes']]){const fd=original(f,'wx',0o600);try{fs.writeFileSync(fd,b);}finally{fs.closeSync(fd);}}
+  }return original(p,flags,...args);
+ };syncBuiltinESMExports();
+ try{const result=await dispatch({repo,task,provider:'codex',phase:'toolkit',files:['README.md'],probe:async()=>({status:'available'}),runner:async()=>{called=true;return{code:0,stdout:JSON.stringify(codexWire(review))};}});
+ assert.equal(called,false);assert.equal(result.status,'blocked');assert.equal(readFileSync(raw,'utf8'),'foreign raw bytes');assert.equal(readFileSync(schema,'utf8'),'foreign schema bytes');
+ }finally{fs.openSync=original;syncBuiltinESMExports();}
+});
+
+test('actual local subprocess outputPath refuses symlink before reading and preserves target',async t=>{
+ const fs=await import('node:fs');const {runProcess}=await import(new URL('scripts/lib/providers.mjs',toolkit));
+ const root=mkdtempSync(join(tmpdir(),'integratech-output-link-')),target=join(root,'neutral.txt'),out=join(root,'provider-response.tmp'),marker='synthetic-linked-content-must-not-be-read';
+ writeFileSync(target,marker);
+ try{fs.symlinkSync(target,out,'file');fs.unlinkSync(out);}catch(error){if(['EPERM','EACCES','ENOSYS'].includes(error.code)){t.skip('symlink unavailable on this host');return;}throw error;}
+ const result=await runProcess({command:process.execPath,args:['-e',"require('node:fs').symlinkSync(process.argv[1],process.argv[2],'file')",target,out],outputPath:out,timeoutMs:2000});
+ assert.equal(result.process_started,true);
+ assert.equal(result.error,'OUTPUT_UNVERIFIED');assert.equal(result.stdout.includes(marker),false);assert.equal(fs.lstatSync(out).isSymbolicLink(),true);assert.equal(readFileSync(target,'utf8'),marker);
+});
+
+test('dispatcher cleanup failure returns the same blocked diagnostic as persisted run',async()=>{
+ const {dispatch}=await import(new URL('scripts/lib/dispatcher.mjs',toolkit));const {inspectRun}=await import(new URL('scripts/lib/runs.mjs',toolkit));
+ const {repo,task}=fixture();let raw;
+ const result=await dispatch({repo,task,provider:'codex',phase:'toolkit',files:['README.md'],probe:async()=>({status:'available'}),runner:async invocation=>{raw=invocation.outputPath;writeFileSync(raw,'unowned synthetic bytes');return {code:0,stdout:'not json'};}});
+ assert.equal(result.status,'blocked');assert.equal(result.reason_code,'execution_failed');assert.equal(inspectRun(repo,result.run_id).reason_code,result.reason_code);assert.equal(readFileSync(raw,'utf8'),'unowned synthetic bytes');
+});
+
+test('runProcess refuses a preexisting regular output without launching the child',async()=>{
+ const {runProcess}=await import(new URL('scripts/lib/providers.mjs',toolkit));
+ const root=mkdtempSync(join(tmpdir(),'integratech-output-existing-')),out=join(root,'provider-response.tmp'),marker='foreign unmodified response';
+ writeFileSync(out,marker);let spawned=false;const result=await runProcess({command:process.execPath,args:['-e','process.exitCode=0'],outputPath:out,timeoutMs:1000,spawnProcess:()=>{spawned=true;throw new Error('must not launch');}});
+ assert.equal(spawned,false);assert.equal(result.process_started,false);assert.equal(result.error,'OUTPUT_UNVERIFIED');assert.equal(readFileSync(out,'utf8'),marker);
+});
+
+test('dispatcher cleans observed raw bytes from harmless actual subprocess but preserves replacement',async()=>{
+ const {dispatch}=await import(new URL('scripts/lib/dispatcher.mjs',toolkit));const {runProcess}=await import(new URL('scripts/lib/providers.mjs',toolkit));const {renameSync}=await import('node:fs');
+ for(const replacement of [false,true]){
+  const {repo,task,review}=fixture();let raw;
+  const result=await dispatch({repo,task,provider:'codex',phase:'toolkit',files:['README.md'],probe:async()=>({status:'available'}),runner:async invocation=>{
+    raw=invocation.outputPath;const r=await runProcess({command:process.execPath,args:['-e',"require('node:fs').writeFileSync(process.argv[1],process.argv[2],{flag:'wx'})",raw,JSON.stringify(codexWire(review))],outputPath:raw,timeoutMs:2000});
+    assert.equal(r.code,0);assert.equal(r.process_started,true);assert.ok(r.raw_output_snapshot);
+    if(replacement){renameSync(raw,raw+'.original');writeFileSync(raw,'unrelated replacement',{flag:'wx'});}
+    return r;
+  }});
+  if(replacement){assert.equal(result.status,'blocked');assert.equal(result.reason_code,'execution_failed');assert.equal(result.output,undefined);assert.equal(readFileSync(raw,'utf8'),'unrelated replacement');}
+  else{assert.equal(result.status,'completed');assert.deepEqual(JSON.parse(readFileSync(result.output,'utf8')),review);assert.equal(existsSync(raw),false);}
+ }
 });

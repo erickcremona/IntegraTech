@@ -7,7 +7,7 @@ import { contained, assertNoLinks } from './paths.mjs';
 import { atomicFileWrite } from './adoption-recovery.mjs';
 const hash = data => createHash('sha256').update(data).digest('hex');
 const terminal = ['completed', 'blocked', 'failed', 'paused', 'cancelled'];
-const diagnosticCodes = new Set(['none','contract_validated','execution_failed','interrupted_no_replay','validation_or_execution_blocked','empty_output','invalid_json','contract_invalid','identity_role_mismatch','timeout','output_limit','process_failed','package_changed']);
+const diagnosticCodes = new Set(['none','contract_validated','execution_failed','interrupted_no_replay','validation_or_execution_blocked','empty_output','invalid_json','contract_invalid','identity_role_mismatch','timeout','output_limit','process_failed','process_not_started','process_exit_failed','package_changed']);
 const safeId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,140}$/.test(value);
 function paths(repo, id) {
   if (!safeId(id)) throw new Error('identificador inválido');
@@ -35,6 +35,7 @@ function snapshot(repo, inputs) {
 export function eventRun(run, type, fields = {}) {
   if (!['run_started', 'policy_checked', 'provider_checked', 'process_finished', 'output_validated', 'run_finished'].includes(type)) throw new Error('evento inválido');
   for (const [key, value] of Object.entries(fields)) {
+    if(key==='exit_code'){if(!Number.isSafeInteger(value))throw new Error('campo de evento não permitido');continue;}
     if (!['status', 'reason_code', 'verdict', 'duration_ms'].includes(key)
       || !(typeof value === 'number' && Number.isFinite(value) || typeof value === 'string' && /^[a-z0-9_:-]{1,100}$/.test(value))) throw new Error('campo de evento não permitido');
   }
@@ -59,15 +60,16 @@ export function beginRun({ repo, taskId, provider, agent, phase, inputs = [], re
     return run;
   } catch (error) { if (JSON.parse(readFileSync(lock, 'utf8')).id === id) unlinkSync(lock); throw error; }
 }
-export function finishRun(run, { status, reason_code = 'none', verdict } = {}) {
+export function finishRun(run, { status, reason_code = 'none', verdict, exit_code } = {}) {
   if (!terminal.includes(status)) throw new Error('transição inválida');
   const state = JSON.parse(readFileSync(run.state, 'utf8'));
   if (state.status !== 'running') throw new Error('execução já encerrada');
-  eventRun(run, 'run_finished', { status, reason_code, ...(verdict ? { verdict } : {}) });
+  eventRun(run, 'run_finished', { status, reason_code, ...(exit_code===undefined?{}:{exit_code}), ...(verdict ? { verdict } : {}) });
   state.status = status; state.reason_code = reason_code;
   state.finished_at = new Date().toISOString();
   state.duration_ms = Math.max(0, Date.now() - Date.parse(state.started_at));
   if (verdict) state.verdict = verdict;
+  if(Number.isSafeInteger(exit_code))state.exit_code=exit_code;
   atomicFileWrite(run.state, JSON.stringify(state, null, 2) + '\n');
   if (existsSync(run.lock) && JSON.parse(readFileSync(run.lock, 'utf8')).id === run.id) unlinkSync(run.lock);
 }
@@ -78,7 +80,7 @@ export function inspectRun(repo, id) {
   return { id, status: state.status, snapshot_matches: snapshot(repo, state.inputs) === state.fingerprint, automatic_replay: false,
     reason_code: diagnosticCodes.has(state.reason_code) ? state.reason_code : state.reason_code ? 'diagnostic_unavailable' : null,
     ...(['code', 'security', 'data', 'architecture', 'ux_accessibility'].includes(state.review_type) ? { review_type: state.review_type } : {}),
-    attempts: state.attempts, duration_ms: state.duration_ms ?? null, tokens: null, cost: null, requires_manual_action: state.status === 'running' };
+    exit_code:Number.isSafeInteger(state.exit_code)?state.exit_code:null, attempts: state.attempts, duration_ms: state.duration_ms ?? null, tokens: null, cost: null, requires_manual_action: state.status === 'running' };
 }
 export function closeInterruptedRun(repo, id) {
   const p = paths(repo, id);

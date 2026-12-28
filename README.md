@@ -104,7 +104,7 @@ O IntegraTech ajuda a organizar esses passos, mas publicação externa, compras,
 
 [![CI geral Linux e Windows](https://github.com/erickcremona/IntegraTech/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/erickcremona/IntegraTech/actions/workflows/validate.yml?query=branch%3Amain)
 
-Os testes verificam o funcionamento do toolkit em situações controladas. Cada projeto ainda precisa das suas próprias verificações no ambiente e nas ferramentas escolhidas.
+Os testes verificam o funcionamento do toolkit em situações controladas. Cada projeto ainda precisa das suas próprias verificações no ambiente e nas ferramentas escolhidas. O diagnóstico das revisões automatizadas diferencia falha de abertura, saída do processo e resposta inválida, sem expor o conteúdo. Isso não comprova uma chamada real de IA.
 
 - [Exemplo Atendimento](docs/exemplos/atendimento/README.md): jornada reproduzível com dados fictícios, sem modelos pagos; distingue simulação de teste observado.
 - [Experiências reais e métricas de adoção](docs/validacao/adocao-e-metricas.md): evidências e limitações, não garantias universais.
