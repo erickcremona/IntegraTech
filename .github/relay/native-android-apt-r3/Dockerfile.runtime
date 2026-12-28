@@ -1,0 +1,5 @@
+# Exact descriptor; verified local base ID rechecked by host controller.
+FROM docker.io/library/ubuntu@sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a
+COPY debs/ /opt/r2-debs/
+COPY debs.sha256 apt-seeds.txt install-locked.sh verify-simulation.awk /opt/r2-recipe/
+RUN /bin/bash /opt/r2-recipe/install-locked.sh

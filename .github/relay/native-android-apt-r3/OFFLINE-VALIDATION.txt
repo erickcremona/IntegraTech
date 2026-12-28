@@ -1,0 +1,74 @@
+R3 private fixture-only correction; actual previous remote run 52367120071
+job 161973549407 was blocked BEFORE controller/download: 13/14 local tests
+in runner, context permission mutation assertion failed under umask 077.
+No apt acquisition, Docker, SDK, APK or emulator evidence/artifact.
+RED locally reproduced exact test on R2 fixture with umask 077 (exit 1).
+Cause: fixture starts mode 0600 under restrictive umask, so chmod 0600 did
+not change mode. Set explicit 0644 baseline + assert, then mutate 0600 and
+retain unchanged negative assertion. No scope, controller, security checks,
+workflow or production code changes. No external execution.
+
+Local synthetic/static checks, umask 077
+test_restricted_mode (test_apt_only.Guard.test_restricted_mode) ... ok
+test_scoped_reservation (test_apt_only.Guard.test_scoped_reservation) ... ok
+test_base_and_lock_exactness (test_apt_only.Inventory.test_base_and_lock_exactness) ... ok
+test_context_inventory_and_checkpoint (test_apt_only.Inventory.test_context_inventory_and_checkpoint) ... ok
+test_authenticated_parse (test_apt_only.Signed.test_authenticated_parse) ... ok
+test_exact_actions (test_apt_only.Simulation.test_exact_actions) ... ok
+test_limit_and_success (test_closed_diagnostic.Diagnostic.test_limit_and_success) ... ok
+test_nonzero_without_pattern_is_not_inferred (test_closed_diagnostic.Diagnostic.test_nonzero_without_pattern_is_not_inferred) ... ok
+test_ordered_hints (test_closed_diagnostic.Diagnostic.test_ordered_hints) ... ok
+test_unknown_on_duplicate_out_of_order_or_split (test_closed_diagnostic.Diagnostic.test_unknown_on_duplicate_out_of_order_or_split) ... ok
+test_context_digest_mutation (test_review_guards.Review.test_context_digest_mutation) ... ok
+test_create_uncertainty (test_review_guards.Review.test_create_uncertainty) ... ok
+test_final_lock_actual_flags_and_roundtrip (test_review_guards.Review.test_final_lock_actual_flags_and_roundtrip) ... ok
+test_lock_input_bindings (test_review_guards.Review.test_lock_input_bindings) ... ok
+
+----------------------------------------------------------------------
+Ran 14 tests in 0.030s
+
+OK
+
+Local synthetic/static checks, umask 022
+test_restricted_mode (test_apt_only.Guard.test_restricted_mode) ... ok
+test_scoped_reservation (test_apt_only.Guard.test_scoped_reservation) ... ok
+test_base_and_lock_exactness (test_apt_only.Inventory.test_base_and_lock_exactness) ... ok
+test_context_inventory_and_checkpoint (test_apt_only.Inventory.test_context_inventory_and_checkpoint) ... ok
+test_authenticated_parse (test_apt_only.Signed.test_authenticated_parse) ... ok
+test_exact_actions (test_apt_only.Simulation.test_exact_actions) ... ok
+test_limit_and_success (test_closed_diagnostic.Diagnostic.test_limit_and_success) ... ok
+test_nonzero_without_pattern_is_not_inferred (test_closed_diagnostic.Diagnostic.test_nonzero_without_pattern_is_not_inferred) ... ok
+test_ordered_hints (test_closed_diagnostic.Diagnostic.test_ordered_hints) ... ok
+test_unknown_on_duplicate_out_of_order_or_split (test_closed_diagnostic.Diagnostic.test_unknown_on_duplicate_out_of_order_or_split) ... ok
+test_context_digest_mutation (test_review_guards.Review.test_context_digest_mutation) ... ok
+test_create_uncertainty (test_review_guards.Review.test_create_uncertainty) ... ok
+test_final_lock_actual_flags_and_roundtrip (test_review_guards.Review.test_final_lock_actual_flags_and_roundtrip) ... ok
+test_lock_input_bindings (test_review_guards.Review.test_lock_input_bindings) ... ok
+
+----------------------------------------------------------------------
+Ran 14 tests in 0.028s
+
+OK
+
+Local synthetic/static checks, umask 002
+test_restricted_mode (test_apt_only.Guard.test_restricted_mode) ... ok
+test_scoped_reservation (test_apt_only.Guard.test_scoped_reservation) ... ok
+test_base_and_lock_exactness (test_apt_only.Inventory.test_base_and_lock_exactness) ... ok
+test_context_inventory_and_checkpoint (test_apt_only.Inventory.test_context_inventory_and_checkpoint) ... ok
+test_authenticated_parse (test_apt_only.Signed.test_authenticated_parse) ... ok
+test_exact_actions (test_apt_only.Simulation.test_exact_actions) ... ok
+test_limit_and_success (test_closed_diagnostic.Diagnostic.test_limit_and_success) ... ok
+test_nonzero_without_pattern_is_not_inferred (test_closed_diagnostic.Diagnostic.test_nonzero_without_pattern_is_not_inferred) ... ok
+test_ordered_hints (test_closed_diagnostic.Diagnostic.test_ordered_hints) ... ok
+test_unknown_on_duplicate_out_of_order_or_split (test_closed_diagnostic.Diagnostic.test_unknown_on_duplicate_out_of_order_or_split) ... ok
+test_context_digest_mutation (test_review_guards.Review.test_context_digest_mutation) ... ok
+test_create_uncertainty (test_review_guards.Review.test_create_uncertainty) ... ok
+test_final_lock_actual_flags_and_roundtrip (test_review_guards.Review.test_final_lock_actual_flags_and_roundtrip) ... ok
+test_lock_input_bindings (test_review_guards.Review.test_lock_input_bindings) ... ok
+
+----------------------------------------------------------------------
+Ran 14 tests in 0.029s
+
+OK
+
+Bash syntax and Python AST checks passed. Controller byte-for-byte identical to R2. R2 previous manifest and ZIP retained unchanged.
