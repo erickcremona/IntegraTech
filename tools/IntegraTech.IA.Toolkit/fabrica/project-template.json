@@ -317,6 +317,11 @@
     "tools/IntegraTech.IA.Toolkit/tests/ux-quality.test.mjs",
     "tools/IntegraTech.IA.Toolkit/tests/verify-model.test.mjs",
     "tools/IntegraTech.IA.Toolkit/tests/verify-report.test.mjs",
-    "tools/IntegraTech.IA.Toolkit/tests/zip-secret-scan.test.mjs"
+    "tools/IntegraTech.IA.Toolkit/tests/zip-secret-scan.test.mjs",
+    "docs/validacao/diagnostico-opcional-download-navegador.md",
+    "tools/IntegraTech.IA.Toolkit/scripts/lib/browser-download-diagnostic.mjs",
+    "tools/IntegraTech.IA.Toolkit/scripts/lib/playwright-download-canary.mjs",
+    "tools/IntegraTech.IA.Toolkit/tests/browser-download-diagnostic.test.mjs",
+    "tools/IntegraTech.IA.Toolkit/tests/playwright-download-canary-lifecycle.test.mjs"
   ]
 }
