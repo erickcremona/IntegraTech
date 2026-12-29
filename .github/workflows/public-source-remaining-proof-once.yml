@@ -1,0 +1,47 @@
+name: Public-source remaining exact allowlist qualification (one use)
+on:
+  push:
+    branches: [dot/public-source-remaining-proof-once]
+permissions: {}
+jobs:
+  qualification:
+    if: github.event.created == true && github.run_attempt == 1 && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Guard then observe ten additional distinct fixed public sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PYTHONDONTWRITEBYTECODE=1
+          /usr/bin/python3 relay/qualify.py
+      - name: Attest the exact closed envelope
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: ${{ runner.temp }}/public-source-remaining-proof-once/envelope.json
+          show-summary: false
+          push-to-registry: false
+      - name: Seal allowlisted evidence
+        shell: bash
+        env:
+          ATTEST_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          export PYTHONDONTWRITEBYTECODE=1
+          /usr/bin/python3 relay/seal.py
+      - name: Preserve closed envelope and attestation
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: public-source-remaining-qualification
+          path: ${{ runner.temp }}/public-source-remaining-proof-once/upload/
+          if-no-files-found: error
+          retention-days: 3
