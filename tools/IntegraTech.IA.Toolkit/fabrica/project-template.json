@@ -325,6 +325,8 @@
     "tools/IntegraTech.IA.Toolkit/tests/playwright-download-canary-lifecycle.test.mjs",
     "docs/inicio/transicao-oraculos-funcionais-off.md",
     "tools/IntegraTech.IA.Toolkit/scripts/lib/functional-oracle-epoch-off.mjs",
-    "tools/IntegraTech.IA.Toolkit/tests/functional-oracle-epoch-off.test.mjs"
+    "tools/IntegraTech.IA.Toolkit/tests/functional-oracle-epoch-off.test.mjs",
+    "tools/IntegraTech.IA.Toolkit/scripts/lib/checkout-byte-diagnostic-off.mjs",
+    "tools/IntegraTech.IA.Toolkit/tests/checkout-byte-diagnostic-off.test.mjs"
   ]
 }
