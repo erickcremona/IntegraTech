@@ -1,57 +1,73 @@
-"""Single fixed public source diagnostic. No research authority or receipts."""
-import sys,os,time,json,datetime
+"""Closed metadata-only child, bounded and reservation checked; no SDK/VM action."""
+import os,sys,hashlib,json,datetime,re
 from pathlib import Path
-from preflight_guard import verify,SAFE
-from bounded import run_bounded,BoundedFailure
-from contract import Block,require,parse,exact,canonical,check_receipt,utctime,now,stamp
-from source_observe import CHILD_DIAGNOSTIC_REASONS
-STAGES=('guard','reserve','observe')
-CLOSED={'unqualified_proxy_or_tls_policy','repo_identity','event_scope','workflow_pin','run_scope','event_repo','one_use_push','git_tree_scope','git_tree','checkout_byte_identity','checkout_not_clean','trigger_scope','reservation_expired','trigger_canonical','parent','diff_scope','manifest_pin','manifest_canonical','manifest_bytes','head','git_failed','output_bound','deadline','process_failed','cleanup_unconfirmed','child_invalid','receipt_invalid','shape','duplicate_key','json_bound','json_invalid','nonfinite'}
-def reason(e):
- return e.args[0] if isinstance(e,(Block,BoundedFailure)) and len(e.args)==1 and type(e.args[0]) is str and e.args[0] in CLOSED else 'stage_failed'
-def emit(stage,outcome,why=None):
- require(stage in STAGES and outcome in ('started','passed','blocked'),'shape')
- d={'schema':'public_source_s03alt_diagnostic_event_v1','stage':stage,'outcome':outcome}
- if why is not None:
-  require(outcome=='blocked' and why in CLOSED|CHILD_DIAGNOSTIC_REASONS|{'stage_failed'},'shape');d['reason']=why
- print(json.dumps(d,separators=(',',':')),flush=True)
-def child_result(r):
- if r.returncode==0:
-  require(not r.stderr,'child_invalid')
-  value=parse(r.stdout,4096);check_receipt(value,'s03alt')
-  return ('observed',value,None,None)
- require(r.returncode==2 and not r.stdout,'child_invalid')
- value=parse(r.stderr,4096);exact(value,{'schema','reason','http_status'})
- why=value['reason'];status=value['http_status']
- require(value['schema']=='public_source_child_diagnostic_v1' and type(why) is str and why in CHILD_DIAGNOSTIC_REASONS,'child_invalid')
- require((why=='http_not_200' and type(status) is int and 100<=status<=599 and status!=200) or (why!='http_not_200' and status is None),'child_invalid')
- return ('blocked',None,why,status)
-def run_source():
- res=run_bounded(['/usr/bin/python3','-I','-B','relay/source_observe.py','s03alt'],timeout=25,cap=4096,env=SAFE)
- return child_result(res)
-def observe_reserved(tr):
- start=now();issue,end=utctime(tr['issued_at']),utctime(tr['expires_at'])
- require(issue<=start and start+datetime.timedelta(seconds=25)<=end,'reservation_expired')
- value=run_source();finish=now()
- require(start<=finish<=end,'reservation_expired')
- return (*value,stamp(start),stamp(finish))
-def run_main():
- meta=None;owned=None;phase='guard';why=None;observation=None;http_status=None;status='blocked';passed=[];elapsed=None;started=None;begin_utc=None;end_utc=None
+from bounded import run_bounded,BoundedFailure,Result
+class Block(Exception):pass
+def need(x):
+ if not x:raise Block()
+def exact(v,keys):need(type(v) is dict and set(v)==set(keys))
+def hex64(v):return type(v) is str and re.fullmatch('[a-f0-9]{64}',v) is not None
+def sha(b):return hashlib.sha256(b).hexdigest()
+def parse(b,limit=4096):
+ need(type(b) is bytes and 0<len(b)<=limit)
+ def strict(pairs):
+  v={}
+  for k,x in pairs:need(k not in v);v[k]=x
+  return v
+ try:return json.loads(b,object_pairs_hook=strict,parse_constant=lambda _:(_ for _ in ()).throw(Block()))
+ except (UnicodeError,ValueError,TypeError):raise Block() from None
+def check_reservation(g,t,budget):
+ def utc(z):
+  need(type(z) is str and re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z',z) is not None)
+  return datetime.datetime.fromisoformat(z[:-1]+'+00:00')
+ a,b=utc(g['issued_at']),utc(g['expires_at']);need(a<=t<=b and 0<(b-a).total_seconds()<=1800 and t+datetime.timedelta(seconds=budget)<=b)
+def now():return datetime.datetime.now(datetime.timezone.utc)
+def check_receipt(res,run):
+ need(res.returncode in (0,1) and res.stderr==b'')
+ r=parse(res.stdout);exact(r,{'schema','runIdHint','attemptHint','imageVersionHint','identity','observer','qualification','gateEffect','acquisition','licenseAccepted','vmStarted','ioctlExecuted','sdk','kvm','status'})
+ need(r['schema']=='p1-runner-metadata-v1' and r['runIdHint']==run and type(r['attemptHint']) is int and r['attemptHint']==1 and type(r['imageVersionHint']) is str and re.fullmatch(r'\d{8}\.\d{1,5}\.\d{1,5}',r['imageVersionHint']) is not None and r['identity']=='unverified_self_report' and r['observer']=='not_established' and r['gateEffect']=='none')
+ for k in ('qualification','acquisition','licenseAccepted','vmStarted','ioctlExecuted'):need(r[k] is False)
+ s=r['sdk'];k=r['kvm'];need(type(s) is dict and type(k) is dict)
+ if 'status' in s:
+  exact(s,{'status','errorCategory'});need(s['status']=='blocked' and type(s['errorCategory']) is str and s['errorCategory'] in ('ValueError','FileNotFoundError','PermissionError','OSError','ParseError','UnicodeDecodeError','unknown'));sdk_ok=False
+ else:
+  exact(s,{'adb','sourceProperties','packageXml','revision','elfHeaderLinuxX64Compatible','provenance'})
+  for name,lim in [('adb',100*1024*1024),('sourceProperties',1024*1024),('packageXml',1024*1024)]:
+   v=s[name];exact(v,{'bytes','sha256'});need(type(v['bytes']) is int and 1<=v['bytes']<=lim and hex64(v['sha256']))
+  need(type(s['revision']) is str and re.fullmatch(r'\d{1,3}\.\d{1,3}\.\d{1,3}',s['revision']) is not None and s['elfHeaderLinuxX64Compatible'] is True and s['provenance']=='not_established');sdk_ok=True
+ if k.get('status')=='blocked':exact(k,{'status','ioctlExecuted'});kvm_ok=False
+ elif k.get('present') is False:exact(k,{'present','ioctlExecuted'});kvm_ok=False
+ else:
+  exact(k,{'present','characterDevice','major','minor','accessHint','ioctlExecuted'})
+  need(k['present'] is True and type(k['characterDevice']) is bool and type(k['accessHint']) is bool)
+  if k['characterDevice']:need(all(type(k[z]) is int and 0<=k[z]<=2**32-1 for z in ('major','minor')))
+  else:need(k['major'] is None and k['minor'] is None and k['accessHint'] is False)
+  kvm_ok=k['characterDevice'] is True and k['major']==10 and k['minor']==232 and k['accessHint'] is True
+ need(k['ioctlExecuted'] is False)
+ passed=sdk_ok and kvm_ok
+ need(r['status']==('metadata_observed_only' if passed else 'blocked') and res.returncode==(0 if passed else 1))
+ return r
+def read(p,n):
+ with p.open('rb') as f:b=f.read(n+1)
+ need(0<len(b)<=n);return b
+def main():
  try:
-  emit(phase,'started');tr,meta=verify(os.environ);emit(phase,'passed');passed.append(phase)
-  phase='reserve';emit(phase,'started');owned=Path(os.environ['RUNNER_TEMP']).resolve(strict=True)/'public-s03-alt-source-diagnostic-once';owned.mkdir(mode=0o700,exist_ok=False);emit(phase,'passed');passed.append(phase)
-  phase='observe';emit(phase,'started');started=time.monotonic();status,observation,why,http_status,begin_utc,end_utc=observe_reserved(tr);elapsed=round((time.monotonic()-started)*1000)
-  if status=='observed':emit(phase,'passed');passed.append(phase)
-  else:emit(phase,'blocked',why)
- except BaseException as e:
-  status='blocked';observation=None;http_status=None;why=reason(e);emit(phase,'blocked',why)
-  if started is not None:elapsed=round((time.monotonic()-started)*1000)
- if meta is not None and owned is not None:
-  report={'schema':'public_source_s03alt_diagnostic_result_v1','scope':'single_public_alternate_diagnostic_only',**meta,'source_id':'s03alt','outcome':status,'terminal_stage':phase,'reason':why,'http_status':http_status,'elapsed_ms':elapsed,'source_started_at':begin_utc,'source_finished_at':end_utc,'passed_stages':passed,'observation':observation,'source_body_persisted':False,'authority':'none','gate_effect':'none','business_authorized':False,'retry_allowed':False}
-  try:
-   b=canonical(report);require(len(b)<=4096,'json_bound')
-   with (owned/'report.json').open('xb') as f:f.write(b)
-   print(b.decode('ascii').rstrip('\n'),flush=True)
-  except BaseException:print('public_s03alt_report_blocked',file=sys.stderr,flush=True);return 2
- return 0 if status=='observed' else 2
-if __name__=='__main__':sys.exit(run_main())
+  base=Path(os.environ['RUNNER_TEMP']).resolve(strict=True)/'p1-runner-metadata-once';need(Path(__file__).resolve().parent==base)
+  g=parse(read(base/'guard.json',4096))
+  exact(g,{'schema','head','run_id','attempt','nonce','issued_at','expires_at','trigger_sha256','manifest_sha256','runner_sha256','diagnose_sha256','bounded_sha256','scope','gate_effect'})
+  need(g['schema']=='p1-runner-metadata-guard-v1' and g['scope']=='sdk_kvm_metadata_only' and g['gate_effect']=='none' and g['head']==os.environ['GITHUB_SHA'] and type(g['run_id']) is int and str(g['run_id'])==os.environ['GITHUB_RUN_ID'] and g['attempt']==1 and os.environ['GITHUB_RUN_ATTEMPT']=='1')
+  for z in ('nonce','trigger_sha256','manifest_sha256','runner_sha256','diagnose_sha256','bounded_sha256'):need(hex64(g[z]))
+  for p,k in [('runner_metadata.py','runner_sha256'),('diagnose.py','diagnose_sha256'),('bounded.py','bounded_sha256')]:need(sha(read(base/p,131072))==g[k])
+  check_reservation(g,now(),45)
+  env={k:os.environ[k] for k in ('GITHUB_ACTIONS','RUNNER_ENVIRONMENT','RUNNER_OS','RUNNER_ARCH','GITHUB_RUN_ATTEMPT','GITHUB_RUN_ID','ImageVersion') if k in os.environ}
+  env.update(PATH='/usr/bin:/bin',LANG='C.UTF-8',TZ='UTC',PYTHONDONTWRITEBYTECODE='1')
+  res=run_bounded(['/usr/bin/python3','-I','-B',str(base/'runner_metadata.py')],timeout=45,cap=4096,env=env,cwd=str(base))
+  check_reservation(g,now(),0);r=check_receipt(res,str(g['run_id']))
+  need(r['imageVersionHint']==env.get('ImageVersion'))
+  print('p1_guard='+json.dumps(g,sort_keys=True,separators=(',',':')))
+  print('p1_receipt='+json.dumps(r,sort_keys=True,separators=(',',':')))
+  print('p1_receipt_sha256='+sha(res.stdout))
+  return res.returncode
+ except BaseException:
+  print('p1_receipt_unavailable');return 2
+if __name__=='__main__':sys.exit(main())

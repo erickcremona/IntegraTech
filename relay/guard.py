@@ -1,51 +1,55 @@
-"""One-use public repository and byte-exact checkout guard. No source GET."""
-import os,subprocess,stat,json
+"""Materialize exact public-only Git blobs, no product code or network."""
+import hashlib,json,os,subprocess,datetime,sys,re
 from pathlib import Path
-from contract import *
-def regular(path,limit):
- p=Path(path);a=p.lstat()
- def key(st):return (st.st_dev,st.st_ino,st.st_mode,st.st_nlink,st.st_uid,st.st_size,st.st_mtime_ns,st.st_ctime_ns)
- require(stat.S_ISREG(a.st_mode) and a.st_nlink==1 and 0<a.st_size<=limit,'file_invalid')
- fd=os.open(p,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
- with os.fdopen(fd,'rb') as f:
-  require(key(os.fstat(f.fileno()))==key(a),'file_identity')
-  b=f.read(limit+1)
-  require(key(os.fstat(f.fileno()))==key(a) and key(p.lstat())==key(a),'file_identity')
- require(len(b)==a.st_size<=limit,'file_bound');return b
+REPO='erickcremona/IntegraTech';REF='refs/heads/dot/p1-runner-metadata-once';WORKFLOW='.github/workflows/p1-runner-metadata-once.yml'
+FILES={WORKFLOW,'relay/guard.py','relay/runner_metadata.py','relay/diagnose.py','relay/bounded.py'};MAN='relay/manifest.json';TRIGGER='relay/trigger.json'
+class Block(Exception):pass
+def need(b):
+ if not b:raise Block()
+def readjson(b):
+ def strict(pairs):
+  v={}
+  for k,x in pairs:
+   need(k not in v);v[k]=x
+  return v
+ need(len(b)<=65536);return json.loads(b,object_pairs_hook=strict)
+def sha(b):return hashlib.sha256(b).hexdigest()
 def git(*args):
- r=subprocess.run(['/usr/bin/git',*args],check=True,capture_output=True,timeout=10)
- require(len(r.stdout)<=65536 and len(r.stderr)<=65536,'git_bound');return r.stdout
-def verify_event(env,event):
- require(env.get('GITHUB_REPOSITORY')==REPO and env.get('GITHUB_REPOSITORY_ID')==str(REPO_ID) and env.get('GITHUB_REPOSITORY_OWNER_ID')==str(OWNER_ID),'repo_identity')
- require(env.get('GITHUB_EVENT_NAME')=='push' and env.get('GITHUB_REF')==REF and env.get('GITHUB_RUN_ATTEMPT')=='1' and env.get('RUNNER_ENVIRONMENT')=='github-hosted','event_scope')
- head=env.get('GITHUB_SHA');require(sha1(head) and env.get('GITHUB_WORKFLOW_SHA')==head and env.get('GITHUB_WORKFLOW_REF')==REPO+'/'+WORKFLOW+'@'+REF,'workflow_pin')
- require(isinstance(env.get('GITHUB_RUN_ID'),str) and env['GITHUB_RUN_ID'].isdigit() and 0<int(env['GITHUB_RUN_ID']) and env.get('GITHUB_JOB')=='qualification','run_scope')
- repo=event.get('repository',{});owner=repo.get('owner',{})
- require(type(repo.get('id')) is int and repo['id']==REPO_ID and type(owner.get('id')) is int and owner['id']==OWNER_ID and repo.get('full_name')==REPO and repo.get('private') is False,'event_repo')
- require(event.get('created') is True and event.get('deleted') is False and event.get('before')=='0'*40 and event.get('after')==head and event.get('ref')==REF,'one_use_push')
- return {'repository':REPO,'repository_id':REPO_ID,'owner_id':OWNER_ID,'ref':REF,'head_sha':head,'workflow_ref':env['GITHUB_WORKFLOW_REF'],'workflow_sha':head,'run_id':int(env['GITHUB_RUN_ID']),'attempt':1,'job_key':'qualification','hosted_runner':True}
-def verify(env):
- check_proxy_env(env)
- event=parse(regular(env['GITHUB_EVENT_PATH'],2*1024*1024),2*1024*1024)
- meta=verify_event(env,event)
- require(git('rev-parse','HEAD').strip().decode()==meta['head_sha'],'head')
- raw_trigger=regular(TRIGGER,4096);tr=trigger(parse(raw_trigger,4096),now());require(canonical(tr)==raw_trigger,'trigger_canonical')
- parents=git('rev-list','--parents','-n','1','HEAD').decode().strip().split()
- require(parents==[meta['head_sha'],tr['parent']],'parent')
- require(git('diff-tree','--no-commit-id','--name-status','--no-renames','-r',tr['parent'],'HEAD')==b'A\trelay/trigger.json\n','diff_scope')
- raw_manifest=regular(MANIFEST,8192);require(sha(raw_manifest)==tr['manifest_sha256'],'manifest_pin')
- manifest=parse(raw_manifest,8192);exact(manifest,FILES);require(canonical(manifest)==raw_manifest,'manifest_canonical')
- require(all(hex64(h) for h in manifest.values()),'manifest_shape')
- entries=git('ls-tree','-r','-z','--full-tree','HEAD').split(b'\0')
- paths={}
- for line in entries:
-  if not line:continue
-  info,name=line.split(b'\t',1);mode,kind,oid=info.decode().split()
-  name=name.decode();require(mode=='100644' and kind=='blob' and name not in paths and sha1(oid),'git_tree')
-  paths[name]=oid
- require(set(paths)==FILES|{TRIGGER,MANIFEST},'git_tree_scope')
- for name in paths:
-  b=regular(name,131072);git_expected=hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest()
-  require(git_expected==paths[name],'checkout_byte_identity')
-  if name in manifest:require(sha(b)==manifest[name],'manifest_bytes')
- return tr,{'trigger_sha256':sha(raw_trigger),'relay_manifest_sha256':sha(raw_manifest),**meta}
+ q=subprocess.run(['git',*args],stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=15,check=True)
+ need(len(q.stdout)<=131072 and len(q.stderr)<=65536);return q.stdout
+def exact(v,keys):need(type(v) is dict and set(v)==set(keys))
+def utc(z):
+ need(type(z) is str and z.endswith('Z'))
+ return datetime.datetime.fromisoformat(z[:-1]+'+00:00')
+def run():
+ e=os.environ;head=e.get('GITHUB_SHA');need(re.fullmatch(r'[0-9a-f]{40}',head or '') is not None)
+ need(e.get('GITHUB_REPOSITORY')==REPO and e.get('GITHUB_REPOSITORY_ID')=='1443091622' and e.get('GITHUB_REPOSITORY_OWNER_ID')=='59920435')
+ need(e.get('RUNNER_ENVIRONMENT')=='github-hosted' and e.get('GITHUB_EVENT_NAME')=='push' and e.get('GITHUB_REF')==REF and e.get('GITHUB_RUN_ATTEMPT')=='1' and e.get('GITHUB_WORKFLOW_SHA')==head and e.get('GITHUB_WORKFLOW_REF')==REPO+'/'+WORKFLOW+'@'+REF)
+ need(e.get('RUNNER_OS')=='Linux' and e.get('RUNNER_ARCH')=='X64')
+ need(e.get('GITHUB_JOB')=='observe' and re.fullmatch('[1-9][0-9]{0,19}',e.get('GITHUB_RUN_ID','')) is not None)
+ with_event=Path(e['GITHUB_EVENT_PATH']);need(with_event.stat().st_size<=65536);event=readjson(with_event.read_bytes());r=event['repository'];need(r['id']==1443091622 and r['owner']['id']==59920435 and r['full_name']==REPO and r['private'] is False and event['created'] is True and event['deleted'] is False and event['before']=='0'*40 and event['after']==head and event['ref']==REF)
+ need(git('rev-parse','HEAD').strip().decode()==head)
+ need(git('status','--porcelain=v1','--untracked-files=all','--ignored')==b'')
+ tree={}
+ for raw in git('ls-tree','-r','-z','--full-tree','HEAD').split(b'\0'):
+  if not raw:continue
+  meta,name=raw.split(b'\t',1);mode,kind,oid=meta.decode().split();path=name.decode();need(mode=='100644' and kind=='blob' and path not in tree);tree[path]=oid
+ need(set(tree)==FILES|{MAN,TRIGGER})
+ data={}
+ for p,h in tree.items():
+  b=git('cat-file','blob',h);need(hashlib.sha1(b'blob '+str(len(b)).encode()+b'\x00'+b).hexdigest()==h);data[p]=b
+ tr=readjson(data[TRIGGER]);exact(tr,{'schema','scope','parent','manifest_sha256','nonce','issued_at','expires_at'})
+ need(tr['schema']=='p1-runner-metadata-trigger-v1' and tr['scope']=='sdk_kvm_metadata_only' and re.fullmatch('[a-f0-9]{64}',tr['nonce']) is not None and sha(data[MAN])==tr['manifest_sha256'])
+ now=datetime.datetime.now(datetime.timezone.utc);a=utc(tr['issued_at']);b=utc(tr['expires_at']);need(a<=now<=b and 0<(b-a).total_seconds()<=1800)
+ need(git('rev-list','--parents','-n','1','HEAD').decode().strip().split()==[head,tr['parent']])
+ need(git('diff-tree','--no-commit-id','--name-status','--no-renames','-r',tr['parent'],'HEAD')==b'A\trelay/trigger.json\n')
+ man=readjson(data[MAN]);exact(man,FILES);need(all(sha(data[p])==v for p,v in man.items()))
+ need(sha(data['relay/runner_metadata.py'])=='a7234d46a8a0b9e89ba07c8cb30f109b1ab68ce08648431b44de993bfeadea98')
+ tmp=Path(e['RUNNER_TEMP']).resolve(strict=True)/'p1-runner-metadata-once';tmp.mkdir(exist_ok=False)
+ for p in ['relay/runner_metadata.py','relay/diagnose.py','relay/bounded.py']:
+  with (tmp/Path(p).name).open('xb') as f:f.write(data[p])
+ proof={'schema':'p1-runner-metadata-guard-v1','head':head,'run_id':int(e['GITHUB_RUN_ID']),'attempt':1,'nonce':tr['nonce'],'issued_at':tr['issued_at'],'expires_at':tr['expires_at'],'trigger_sha256':sha(data[TRIGGER]),'manifest_sha256':sha(data[MAN]),'runner_sha256':sha(data['relay/runner_metadata.py']),'diagnose_sha256':sha(data['relay/diagnose.py']),'bounded_sha256':sha(data['relay/bounded.py']),'scope':'sdk_kvm_metadata_only','gate_effect':'none'}
+ (tmp/'guard.json').write_text(json.dumps(proof,sort_keys=True,separators=(',',':'))+'\n',encoding='utf-8')
+if __name__=='__main__':
+ try:run()
+ except BaseException:print('observer_guard_blocked',file=sys.stderr);sys.exit(2)
