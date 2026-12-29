@@ -182,7 +182,7 @@ test('SDD status derives current phase and implementation readiness without rewr
  const f=fixture(t);prepareActionPlan(f);
  f.state.active_phase='design';f.state.business_implementation='blocked_until_scope_and_plan';f.save('references/project-state.json',f.state);
  const status=sddStatus(f);
- assert.deepEqual(status.project_progress,{source:'references/project-state.json + approved SDD plan/checkpoints',scope_status:'defined',plan_gate:'approved',active_phase:'register',business_implementation:'ready'});
+ assert.deepEqual(status.project_progress,{schema_version:2,source:'references/project-state.json + approved SDD plan/checkpoints',scope_status:'defined',plan_gate:'approved',active_phase:'register',business_implementation:'graph_ready',graph_readiness:'ready',plan_binding:'checked_active_approved_action_plan',candidate_plan_status:'not_assessed',architecture:{status:'assessment_required',validation_status:'not_run',baseline_status:'not_applicable'},execution_authorized:false,limits:'Grafo pronto ou checkpoints completos não autorizam iniciar, retomar ou entregar. Confira a arquitetura, o baseline e os gates de execução da tarefa.'});
  const stored=JSON.parse(readFileSync(join(f.repo,'references/project-state.json'),'utf8'));
  assert.equal(stored.active_phase,'design');assert.equal(stored.business_implementation,'blocked_until_scope_and_plan');
 });
@@ -982,4 +982,29 @@ test('graph evidence rejects paired forged inventory and test attestation hashes
  const file=`qa-artifacts/loops/${id}/state.json`,stored=JSON.parse(readFileSync(join(f.repo,file),'utf8'));stored.engineering.files.find(x=>x.path==='src/request.test.mjs').sha256='a'.repeat(64);stored.engineering.validation.test_files.find(x=>x.path==='src/request.test.mjs').sha256='a'.repeat(64);f.save(file,stored);
  assert.equal(engineeringStatus({repo:f.repo,id}).delivery_valid,true);assert.throws(()=>completeSDDTask({repo:f.repo,id:'register-task',runId:id}),/execução observada/);
  const before=readFileSync(join(f.repo,file));const projected=await f.inspect();assert.equal(projected.status,'blocked');assert.equal(projected.reason_code,'candidate_inventory_unverified');assert.equal(projected.delivery_valid,false);assert.equal(projected.tests[0].evidence,'not_verified');assert.deepEqual(readFileSync(join(f.repo,file)),before);
+});
+
+test('attached SDD graph-ready differs from architecture migration baseline readiness after source drift',async t=>{
+ const f=await attachedFixture(t);const {architectureDigest}=await import('../scripts/lib/architecture-decision.mjs');
+ const {architectureSourceSnapshot}=await import('../scripts/lib/architecture-inspection.mjs');
+ const {generationOptions}=await import('./generation-fixture.mjs');
+ const args=generationOptions({name:'Atendimento',presentation:'worker',context:fullContext,decisionRepo:f.repo});
+ f.save('references/technology-decision.json',args.technologyDecision);
+ const d=args.architectureDecision;d.mode='evolution';d.source_binding_sha256=f.state.source_binding_sha256;d.migration={from_profile:'simple-application',baseline_sha256:architectureSourceSnapshot(f.repo),phases:['register','list'],compatibility:['Preserve owner association'],rollback:['Restore compatible old service and validate ownership'],data_changes:false,irreversible:false,validation_profile:'node-tests-v1'};d.approval.decision_sha256=architectureDigest(d);
+ f.save('references/architecture-decision.json',d);Object.assign(f.state,{architecture_mode:'managed-v1',architecture_path:'references/architecture-decision.json',technology_decision_path:'references/technology-decision.json'});f.save('references/project-state.json',f.state);
+ f.plan.architecture_sha256=architectureDigest(d);for(const task of f.plan.phases.flatMap(phase=>phase.tasks))task.architecture_impact={classification:'N1',rationale:'Alteração localizada em módulo existente.',signals:['local_change','single_module'],affected_modules:['request'],evidence_requirement_ids:task.requirement_ids,decision_refs:[]};f.approval.plan_sha256=f.save(f.state.plan_path,f.plan);f.save(f.state.approval_path,f.approval);
+ f.api.prepareActionPlan(f);
+ const status=f.api.sddStatus(f);assert.deepEqual(status.ready,['register-task']);assert.equal(status.project_progress.business_implementation,'graph_ready');assert.equal(status.project_progress.architecture.status,'migration_pending');assert.equal(status.project_progress.architecture.validation_status,'not_run');assert.equal(status.project_progress.architecture.baseline_status,'matches');assert.equal(status.project_progress.execution_authorized,false);
+ const delegation=f.api.sddDelegation({repo:f.repo,id:'register-task'});assert.doesNotThrow(()=>f.api.assertSDDTask({repo:f.repo,delegation,phase:'business',starting:true}));
+ f.save('src/request.mjs','export const value = 99;');
+ const before=readFileSync(join(f.repo,'references/project-state.json'));
+ const drift=f.api.sddStatus(f);assert.deepEqual(drift.ready,['register-task']);assert.deepEqual(drift.completed,[]);assert.equal(drift.project_progress.business_implementation,'blocked_architecture_baseline');assert.equal(drift.project_progress.architecture.baseline_status,'drift_before_first_run');assert.equal(drift.project_progress.architecture.validation_status,'not_run');assert.equal(drift.project_progress.execution_authorized,false);assert.equal(drift.project_progress.architecture.source_sha256,architectureSourceSnapshot(f.repo));
+ assert.throws(()=>f.api.assertSDDTask({repo:f.repo,delegation,phase:'business',starting:true}),/baseline alterado/);
+ assert.deepEqual(readFileSync(join(f.repo,'references/project-state.json')),before);assert.equal(existsSync(join(f.repo,'qa-artifacts/loops',delegation.task_id)),false);
+ // A legitimate migration may change its baseline after the first real
+ // SDD run exists. The status does not invent a new block or a new approval.
+ f.save('src/request.mjs','export const value = 1;\n');
+ f.api.startTask({repo:f.repo,delegation,phase:'business',provider:'codex'});
+ f.save('src/request.mjs','export const value = 2;\n');
+ const resumed=f.api.sddStatus(f);assert.equal(resumed.project_progress.architecture.baseline_status,'drift_with_existing_run');assert.notEqual(resumed.project_progress.business_implementation,'blocked_architecture_baseline');assert.equal(resumed.project_progress.execution_authorized,false);
 });

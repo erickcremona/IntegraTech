@@ -1,5 +1,5 @@
 import {verifyNativeReviewRecord} from './native-review.mjs';
-import {architectureCurrent,architectureSourceSnapshot,architectureEstablished} from './architecture-inspection.mjs';
+import {architectureCurrent,architectureSourceSnapshot,architectureEstablished,architectureStatus} from './architecture-inspection.mjs';
 import {isDeepStrictEqual} from 'node:util';
 import {readFileSync,lstatSync,existsSync,mkdirSync,unlinkSync,realpathSync,readdirSync} from 'node:fs';
 import {dirname} from 'node:path';
@@ -77,6 +77,14 @@ export function assertSDDTask({repo,delegation,phase,starting=false}){
  for(const dependency of action.tasks.find(task=>task.id===delegation.sdd.task_id).depends_on)verifyReceipt(repo,action,dependency);
  verifySDDFrontier(repo,action,starting?null:delegation);
 }
+// Retain the exact start gate condition. This is a read-only projection,
+// never a replacement for assertSDDTask or the actual execution gates.
+function migrationBaselineStatus(repo,action,architecture,source){
+ if(!architecture||architecture.decision.mode!=='evolution')return 'not_applicable';
+ if(architectureEstablished(repo,architecture.decision))return 'historically_established';
+ if(architecture.decision.migration.baseline_sha256===source)return 'matches';
+ return action.tasks.some(task=>existsSync(contained(repo,`qa-artifacts/loops/${sddDelegation({repo,id:task.id}).task_id}/state.json`)))?'drift_with_existing_run':'drift_before_first_run';
+}
 export function sddStatus({repo}){
  if(!sddRequired(repo))return {status:'migration_required',workflow:'legacy-v1',sdd:false};
  const {action,path,plan}=actionPlan(repo);const completed=[];
@@ -88,7 +96,11 @@ export function sddStatus({repo}){
  const projectState=sddRead(repo,'references/project-state.json').value;
  const status=completed.length===action.tasks.length?'completed':'in_progress';
  const activePhase=phases.find(phase=>!phase.completed)?.id??'completed';
- return {status,path,completed,phases,ready,project_progress:{source:'references/project-state.json + approved SDD plan/checkpoints',scope_status:projectState.scope_status,plan_gate:projectState.plan_gate,active_phase:activePhase,business_implementation:status==='completed'?'completed':ready.length?'ready':'blocked'},capability_recommendations:capabilityRecommendationsStatus({repo})};
+ const currentArchitecture=architectureCurrent(repo),observedArchitecture=architectureStatus({repo});
+ const architecture={status:observedArchitecture.status,validation_status:observedArchitecture.validation_status??'not_run',baseline_status:observedArchitecture.status==='blocked'?'unknown':migrationBaselineStatus(repo,action,currentArchitecture,observedArchitecture.source_sha256),...(observedArchitecture.decision_sha256?{decision_sha256:observedArchitecture.decision_sha256}:{}),...(observedArchitecture.source_sha256?{source_sha256:observedArchitecture.source_sha256}:{})};
+ const blockedBaseline=architecture.baseline_status==='drift_before_first_run';
+ const architectureChanged=architecture.status==='blocked'||(currentArchitecture?.decision_sha256??null)!==(observedArchitecture.decision_sha256??null);
+ return {status,path,completed,phases,ready,project_progress:{schema_version:2,source:'references/project-state.json + approved SDD plan/checkpoints',scope_status:projectState.scope_status,plan_gate:projectState.plan_gate,active_phase:activePhase,business_implementation:architectureChanged?'blocked_architecture':blockedBaseline?'blocked_architecture_baseline':status==='completed'?'completed':ready.length?'graph_ready':'blocked',graph_readiness:status==='completed'?'checkpoints_completed':ready.length?'ready':'blocked',plan_binding:'checked_active_approved_action_plan',candidate_plan_status:'not_assessed',architecture,execution_authorized:false,limits:'Grafo pronto ou checkpoints completos não autorizam iniciar, retomar ou entregar. Confira a arquitetura, o baseline e os gates de execução da tarefa.'},capability_recommendations:capabilityRecommendationsStatus({repo})};
 }
 
 export function verifySDDFrontier(repo,action,delegation){
