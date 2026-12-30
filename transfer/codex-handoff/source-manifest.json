@@ -1,0 +1,235 @@
+{
+  "schema": "codex-inactive-handoff-v1",
+  "target_base_commit": "c1b89c2f054292326973fd395c1da2d4e7c81876",
+  "target_base_tree": "7b326a2b687bb4925d56623e1a5f12ac90310dbf",
+  "p1_reference_base_commit": "c5150fffe0be6a893f018e9bfd6e18c4e7447178",
+  "research_reference_base_commit": "cb965649d5266a99f9491b6642b72471e6ed1ec9",
+  "active_import": false,
+  "gate_effect": "none",
+  "files": [
+    {
+      "path": "p1-off/lib/native-android-observer-fixture.mjs.txt",
+      "logical_path": "p1-off/lib/native-android-observer-fixture.mjs",
+      "sha256": "727c24fb655801272fcf08cade481ded1739e76353519cb44bccf59df2556c70",
+      "bytes": 2527,
+      "scope": "synthetic_only_reference"
+    },
+    {
+      "path": "p1-off/lib/native-android-runner-v2-lab.mjs.txt",
+      "logical_path": "p1-off/lib/native-android-runner-v2-lab.mjs",
+      "sha256": "1c488324487454ee425ef8af91e57f48c6cceb84eb567f72e99d8b391cd7f0c8",
+      "bytes": 12739,
+      "scope": "synthetic_only_reference"
+    },
+    {
+      "path": "p1-off/tests/native-android-observer-fixture.test.mjs.txt",
+      "logical_path": "p1-off/tests/native-android-observer-fixture.test.mjs",
+      "sha256": "96949c864e4e2ccf838877f089d085b0668e67b3bd69ea51be3c5af1bd438c04",
+      "bytes": 1455,
+      "scope": "synthetic_only_reference"
+    },
+    {
+      "path": "p1-off/tests/native-android-runner-v2-lab.test.mjs.txt",
+      "logical_path": "p1-off/tests/native-android-runner-v2-lab.test.mjs",
+      "sha256": "1d6b505b21589c36c98d198526fae3911e3e4f02dd8101f57cb001b28d068e2b",
+      "bytes": 11748,
+      "scope": "synthetic_only_reference"
+    },
+    {
+      "path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/scripts/lib/public-observation-causal-lease.mjs.txt",
+      "logical_path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/scripts/lib/public-observation-causal-lease.mjs",
+      "sha256": "3aba0c18324c2d849b8cf448d35228119bddd2a7d374014671b43224bca73075",
+      "bytes": 4594,
+      "scope": "older_base_off_source_reference"
+    },
+    {
+      "path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/scripts/lib/public-observation-confidential-body.mjs.txt",
+      "logical_path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/scripts/lib/public-observation-confidential-body.mjs",
+      "sha256": "a6d50c90e35ce4b25664c146cd27c5426355de83270f07e9461d024e180a0d90",
+      "bytes": 10380,
+      "scope": "older_base_off_source_reference"
+    },
+    {
+      "path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/scripts/lib/public-observation-live-journal.mjs.txt",
+      "logical_path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/scripts/lib/public-observation-live-journal.mjs",
+      "sha256": "2268804100a030a7032632d0d0a7ed23482d2f4475dfa7cf11c4a607668abf84",
+      "bytes": 12071,
+      "scope": "older_base_off_source_reference"
+    },
+    {
+      "path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/scripts/lib/public-observation-live-writer.mjs.txt",
+      "logical_path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/scripts/lib/public-observation-live-writer.mjs",
+      "sha256": "7cc84daf5932d4faaa6226f13a0cc12bc5fde4a52aee101f775a7514884841f3",
+      "bytes": 15088,
+      "scope": "older_base_off_source_reference"
+    },
+    {
+      "path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/scripts/lib/public-observation-local-candidate-store.mjs.txt",
+      "logical_path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/scripts/lib/public-observation-local-candidate-store.mjs",
+      "sha256": "02313fa368a8fd372e10e8e84d11c1574d25a1bce30463ec866fbe4acef1c5fc",
+      "bytes": 10367,
+      "scope": "older_base_off_source_reference"
+    },
+    {
+      "path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/scripts/lib/public-observation-local-causal-body-lab.mjs.txt",
+      "logical_path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/scripts/lib/public-observation-local-causal-body-lab.mjs",
+      "sha256": "f42c0785a13f2fd84f7cafbe42a6f161a1be94d270ab35736dc5883dcb36a492",
+      "bytes": 6731,
+      "scope": "older_base_off_source_reference"
+    },
+    {
+      "path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/scripts/lib/public-observation-local-writer-cms.mjs.txt",
+      "logical_path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/scripts/lib/public-observation-local-writer-cms.mjs",
+      "sha256": "e6c6176d06de49626719d3d22cf39d1c1dc45c6c4fa8f1ee40de611ae2880ddd",
+      "bytes": 11964,
+      "scope": "older_base_off_source_reference"
+    },
+    {
+      "path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/scripts/lib/public-observation-official-metadata.mjs.txt",
+      "logical_path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/scripts/lib/public-observation-official-metadata.mjs",
+      "sha256": "a796128052bafc144b2f67aafc8356c7255e246e2beadba6741fcaed1ce4e807",
+      "bytes": 16508,
+      "scope": "older_base_off_source_reference"
+    },
+    {
+      "path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/scripts/lib/public-observation-policy.mjs.txt",
+      "logical_path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/scripts/lib/public-observation-policy.mjs",
+      "sha256": "d1d9c2f40822732d2ca847ec77f8e38dc3a8dbbccd8cd9bc61c07c77c63077d2",
+      "bytes": 8756,
+      "scope": "older_base_off_source_reference"
+    },
+    {
+      "path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/scripts/lib/public-observation-private-draft-journal.mjs.txt",
+      "logical_path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/scripts/lib/public-observation-private-draft-journal.mjs",
+      "sha256": "2dc25629fe04d2f4c2b862351653261f9bbb1d5c78dd259d1b1b48705ff42e9c",
+      "bytes": 13700,
+      "scope": "older_base_off_source_reference"
+    },
+    {
+      "path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/scripts/lib/public-observation-provenance-v3.mjs.txt",
+      "logical_path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/scripts/lib/public-observation-provenance-v3.mjs",
+      "sha256": "015fa03d7b379590312e05ab4e05ecef904fc93a6fd907595f6f4484c3b527da",
+      "bytes": 11387,
+      "scope": "older_base_off_source_reference"
+    },
+    {
+      "path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/scripts/lib/public-observation-v32-raw-fixture-lab.mjs.txt",
+      "logical_path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/scripts/lib/public-observation-v32-raw-fixture-lab.mjs",
+      "sha256": "5a2efc84163a82de8c1b01f4b8615071224d6b24e2c0ee18a065293d7772c536",
+      "bytes": 16643,
+      "scope": "older_base_off_source_reference"
+    },
+    {
+      "path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/scripts/lib/public-observation-verifier.mjs.txt",
+      "logical_path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/scripts/lib/public-observation-verifier.mjs",
+      "sha256": "6627f9375d7e5bca0559e3d352b55c11038b8982f0e4331f11cdbf886cdc3755",
+      "bytes": 15936,
+      "scope": "older_base_off_source_reference"
+    },
+    {
+      "path": "public-observation-off/reconciliation-reference/current-capability-check.mjs.txt",
+      "logical_path": "public-observation-off/reconciliation-reference/current-capability-check.mjs",
+      "sha256": "d4dec712d7f2752ce35461f9fad3dc5b0ce900dee6dabd3a0fe2b196c55e28d0",
+      "bytes": 18630,
+      "scope": "older_base_conflict_reference_do_not_overwrite"
+    },
+    {
+      "path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/tests/public-observation-live-journal.test.mjs.txt",
+      "logical_path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/tests/public-observation-live-journal.test.mjs",
+      "sha256": "38a21745508392e5b7b300f5f46ca8c5087c91e9a7a8f0fb9f2ac0598a0553a7",
+      "bytes": 13965,
+      "scope": "older_base_synthetic_test_reference"
+    },
+    {
+      "path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/tests/public-observation-live-writer.test.mjs.txt",
+      "logical_path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/tests/public-observation-live-writer.test.mjs",
+      "sha256": "2d2f4a45033d46fefc87b15a88998e7e05238234c56806406468034482e3302f",
+      "bytes": 27788,
+      "scope": "older_base_synthetic_test_reference"
+    },
+    {
+      "path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/tests/public-observation-local-policy-fixture.mjs.txt",
+      "logical_path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/tests/public-observation-local-policy-fixture.mjs",
+      "sha256": "40b7e448cb0bf01a143dd3050b26ba59096daf7d2e7d783fb5332d24486310a8",
+      "bytes": 3065,
+      "scope": "older_base_synthetic_test_reference"
+    },
+    {
+      "path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/tests/public-observation-local-writer-cms.test.mjs.txt",
+      "logical_path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/tests/public-observation-local-writer-cms.test.mjs",
+      "sha256": "554559fda81d1722f740bbe0208af3593abcf652ffbd671b840197904a818592",
+      "bytes": 33629,
+      "scope": "older_base_synthetic_test_reference"
+    },
+    {
+      "path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/tests/public-observation-private-draft-journal.test.mjs.txt",
+      "logical_path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/tests/public-observation-private-draft-journal.test.mjs",
+      "sha256": "6dcb9d2847a7f3590995d39364be42d07da3b65e31b451594e03d1d3654dd89a",
+      "bytes": 12698,
+      "scope": "older_base_synthetic_test_reference"
+    },
+    {
+      "path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/tests/public-observation-v32-raw-fixture-lab.test.mjs.txt",
+      "logical_path": "public-observation-off/model/tools/IntegraTech.IA.Toolkit/tests/public-observation-v32-raw-fixture-lab.test.mjs",
+      "sha256": "0132362d8576916ac906f196187b27ca6f4172ee0f2144c57e4a59dad25f771c",
+      "bytes": 15914,
+      "scope": "older_base_synthetic_test_reference"
+    },
+    {
+      "path": "public-observation-off/python/bridge.py.txt",
+      "logical_path": "public-observation-off/python/bridge.py",
+      "sha256": "9bccb5745a8dbbf496839deadf6c17db513617dd5249fa3b68707f71f099ed2a",
+      "bytes": 1502,
+      "scope": "offline_fictional_code_or_test_reference"
+    },
+    {
+      "path": "public-observation-off/python/cross_check.py.txt",
+      "logical_path": "public-observation-off/python/cross_check.py",
+      "sha256": "ecdef51f9c54da6c412d67b1e170ebb930d17bb70ffb5a3fc85871354a1fe3ad",
+      "bytes": 1654,
+      "scope": "offline_fictional_code_or_test_reference"
+    },
+    {
+      "path": "public-observation-off/python/test_timing.py.txt",
+      "logical_path": "public-observation-off/python/test_timing.py",
+      "sha256": "f41cfa026c8a973b46e33a0fbc00a5900306f78858df02e28e1064866376a267",
+      "bytes": 8042,
+      "scope": "offline_fictional_code_or_test_reference"
+    },
+    {
+      "path": "public-observation-off/python/test_timing_v32.py.txt",
+      "logical_path": "public-observation-off/python/test_timing_v32.py",
+      "sha256": "4e2b00c6be4aa61fdc0670f8ead1b4e248e2b14f9cd732479174c60bd5a93fa2",
+      "bytes": 6034,
+      "scope": "offline_fictional_code_or_test_reference"
+    },
+    {
+      "path": "public-observation-off/python/test_transport.py.txt",
+      "logical_path": "public-observation-off/python/test_transport.py",
+      "sha256": "f9d97ff2de4b486215cdeb921154c9d3fcbe94cc0521f61cf4634c1577f212b8",
+      "bytes": 10156,
+      "scope": "offline_fictional_code_or_test_reference"
+    },
+    {
+      "path": "public-observation-off/python/timing_v31.py.txt",
+      "logical_path": "public-observation-off/python/timing_v31.py",
+      "sha256": "d65fdb40b577e27b3937f9150b72c41b84ee393f5b7274c9acb58002971736e7",
+      "bytes": 9040,
+      "scope": "offline_fictional_code_or_test_reference"
+    },
+    {
+      "path": "public-observation-off/python/timing_v32.py.txt",
+      "logical_path": "public-observation-off/python/timing_v32.py",
+      "sha256": "452991f5c3df2abba1ed86f7eebef7e9d4c220bdc0bb6ff8ac3bf1cea4582bf3",
+      "bytes": 4209,
+      "scope": "offline_fictional_code_or_test_reference"
+    },
+    {
+      "path": "public-observation-off/python/transport.py.txt",
+      "logical_path": "public-observation-off/python/transport.py",
+      "sha256": "0036b05aac485f2f60a61b189ab700566d562c32ff4db1c098e3adb0b4c5c51c",
+      "bytes": 15605,
+      "scope": "offline_fictional_code_or_test_reference"
+    }
+  ]
+}

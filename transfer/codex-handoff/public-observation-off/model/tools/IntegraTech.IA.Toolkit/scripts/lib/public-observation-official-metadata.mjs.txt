@@ -1,0 +1,151 @@
+// OFF structural bridge for public GitHub REST records. A caller can supply
+// these bytes, so even exact matching data never authenticates an official
+// lookup or creates a verification brand. Future live adapter must acquire
+// them independently against a compiled, reviewed policy and reservation.
+import {createHash,X509Certificate} from 'node:crypto';
+import {inspectPublicObservationPolicy} from './public-observation-policy.mjs';
+import {parseStrict} from './current-capability-check.mjs';
+import {isIP} from 'node:net';
+const fail=()=>{throw Error('official_public_metadata_invalid');};
+const need=x=>{if(!x)fail();};
+const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+const exact=(x,k)=>need(object(x)&&Object.keys(x).length===k.length&&k.every(y=>Object.hasOwn(x,y)));
+const has=(x,k)=>need(object(x)&&k.every(y=>Object.hasOwn(x,y)));
+const id=x=>Number.isSafeInteger(x)&&x>0;
+const sha40=x=>typeof x==='string'&&/^[0-9a-f]{40}$/.test(x);
+const sha64=x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x);
+const word=x=>typeof x==='string'&&/^[a-z0-9][a-z0-9_-]{0,79}$/.test(x);
+const simple=x=>typeof x==='string'&&x.length<=100&&/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(x)&&!x.endsWith('.');
+const filePath=x=>typeof x==='string'&&x.length>=1&&x.length<=180&&x.split('/').every(s=>s!=='.'&&s!=='..'&&/^[A-Za-z0-9_.-]+$/.test(s));
+const refName=x=>typeof x==='string'&&/^refs\/heads\/[A-Za-z0-9][A-Za-z0-9/_-]{0,120}$/.test(x)&&!x.includes('//')&&!x.endsWith('/');
+const name=x=>typeof x==='string'&&x.length>0&&x.length<=160&&/^[\x20-\x7e]+$/.test(x);
+const hash=(b,algorithm='sha256')=>createHash(algorithm).update(b).digest('hex');
+const blob=b=>hash(Buffer.concat([Buffer.from('blob '+b.length+'\0'),b]),'sha1');
+const stable=v=>Array.isArray(v)?v.map(stable):object(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])])):v;
+const wire=v=>Buffer.from(JSON.stringify(stable(v))+'\n');
+const same=(a,b)=>wire(a).equals(wire(b));
+const matches=(x,subset)=>{has(x,Object.keys(subset));need(Object.entries(subset).every(([k,v])=>same(x[k],v)));};
+function read(bytes){need(Buffer.isBuffer(bytes)&&bytes.length>0&&bytes.length<=1048576);const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);need(Buffer.from(text).equals(bytes));const v=parseStrict(bytes);need(object(v));return v;}
+function utc(x){need(typeof x==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(x));const point=Date.parse(x);need(Number.isFinite(point)&&new Date(point).toISOString()===x.slice(0,-1)+'.000Z');return point;}
+function requestUtc(x){need(typeof x==='string');const m=/^([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.([0-9]{1,6}))?Z$/.exec(x);need(m);return BigInt(utc(m[1]+'Z'))*1000n+BigInt((m[2]??'').padEnd(6,'0'));}
+function publicUrl(x){need(typeof x==='string'&&x.length<=2048&&!/[?#\\]/.test(x));const u=new URL(x);need(u.protocol==='https:'&&u.href===x&&!u.username&&!u.password&&!u.port&&!isIP(u.hostname)&&u.hostname.includes('.')&&!/(?:^|\.)(?:localhost|local|internal|lan|test|invalid|example)$/.test(u.hostname));return x;}
+function chronology(...a){const t=a.map(utc);for(let i=1;i<t.length;i++)need(t[i]>=t[i-1]);}
+function bind(policy,r){
+ exact(policy,['repository','repository_id','owner_id','owner','workflow_path','workflow_id','job_key','runner_label','runner_group','parent_sha','code_blobs','trigger_path','trigger_schema','trigger_scope','manifest_path','manifest_sha256','allowed_urls','steps']);
+ const p=policy;need(typeof p.repository==='string'&&p.repository.split('/').length===2&&p.repository.split('/').every(simple)&&p.repository.split('/')[0]===p.owner&&id(p.repository_id)&&id(p.owner_id)&&id(p.workflow_id)&&/^\.github\/workflows\/[A-Za-z0-9_-]+\.yml$/.test(p.workflow_path)&&/^[a-zA-Z0-9_-]{1,64}$/.test(p.job_key)&&name(p.runner_label)&&p.runner_label!=='self-hosted'&&name(p.runner_group)&&sha40(p.parent_sha)&&filePath(p.trigger_path));
+ need(Array.isArray(p.code_blobs)&&p.code_blobs.length>=1&&p.code_blobs.length<=32);
+ const blobs=new Map();for(const x of p.code_blobs){exact(x,['path','mode','sha']);need(filePath(x.path)&&x.mode==='100644'&&sha40(x.sha)&&!blobs.has(x.path)&&x.path!==p.trigger_path);blobs.set(x.path,x.sha);}
+ need(blobs.has(p.workflow_path)&&filePath(p.manifest_path)&&p.manifest_path!==p.trigger_path&&blobs.has(p.manifest_path)&&sha64(p.manifest_sha256)&&word(p.trigger_schema)&&word(p.trigger_scope));
+ need(Array.isArray(p.allowed_urls)&&p.allowed_urls.length>=1&&p.allowed_urls.length<=12&&new Set(p.allowed_urls).size===p.allowed_urls.length);p.allowed_urls.forEach(publicUrl);
+ need(Array.isArray(p.steps)&&p.steps.length>=1&&p.steps.length<=24);
+ let previous=0;for(const x of p.steps){exact(x,['number','name']);need(id(x.number)&&x.number>previous&&name(x.name));previous=x.number;}
+ exact(r,['head_sha','ref','request_sha256','run_id','job_id','tree_sha','trigger_blob_sha']);need(sha40(r.head_sha)&&sha40(r.tree_sha)&&sha40(r.trigger_blob_sha)&&sha64(r.request_sha256)&&refName(r.ref)&&id(r.run_id)&&id(r.job_id)&&r.head_sha!==p.parent_sha);
+ blobs.set(p.trigger_path,r.trigger_blob_sha);
+ const api='https://api.github.com/repos/'+p.repository,run=api+'/actions/runs/'+r.run_id;
+ const urls=Object.freeze({repo:api,run,attempt:run+'/attempts/1',attemptJobs:run+'/attempts/1/jobs',job:api+'/actions/jobs/'+r.job_id,commit:api+'/git/commits/'+r.head_sha,tree:api+'/git/trees/'+r.tree_sha+'?recursive=1',trigger:api+'/git/blobs/'+r.trigger_blob_sha,manifest:api+'/git/blobs/'+blobs.get(p.manifest_path)});
+ return {p,r,api,branch:r.ref.slice('refs/heads/'.length),blobs,urls};
+}
+export function inspectOfficialPublicObservationEndpoints(input){
+ try{exact(input,['policy','reservation']);const b=bind(input.policy,input.reservation);return Object.freeze({status:'structural_only',authority:'none',urls:b.urls});}
+ catch{fail();}
+}
+function repoMatch(v,{p,api},root=false){
+ matches(v,{id:p.repository_id,full_name:p.repository,private:false,url:api});matches(v.owner,{id:p.owner_id,login:p.owner});
+ if(root)matches(v,{visibility:'public'});
+}
+function runMatch(v,b,attempt=false){
+ const {p,r,api,branch,urls}=b;
+ matches(v,{id:r.run_id,workflow_id:p.workflow_id,path:p.workflow_path,run_attempt:1,event:'push',status:'completed',conclusion:'success',head_sha:r.head_sha,head_branch:branch,url:urls.run,workflow_url:api+'/actions/workflows/'+p.workflow_id});
+ need(v.jobs_url===(attempt?urls.attemptJobs:urls.run+'/jobs'));
+ matches(v.head_commit,{id:r.head_sha,tree_id:r.tree_sha});need(Array.isArray(v.referenced_workflows)&&v.referenced_workflows.length===0);
+ repoMatch(v.repository,b);repoMatch(v.head_repository,b);need(name(v.name));
+ chronology(v.created_at,v.run_started_at);chronology(v.created_at,v.updated_at);
+ return {created_at:v.created_at,run_started_at:v.run_started_at,updated_at:v.updated_at,name:v.name};
+}
+function jobMatch(j,b,run){
+ const {p,r,branch,urls}=b;
+ matches(j,{id:r.job_id,run_id:r.run_id,run_attempt:1,head_sha:r.head_sha,head_branch:branch,status:'completed',conclusion:'success',name:p.job_key,workflow_name:run.name,runner_group_name:p.runner_group,labels:[p.runner_label],run_url:urls.run,url:urls.job});
+ chronology(run.created_at,j.created_at,j.started_at,j.completed_at);chronology(run.run_started_at,j.started_at);
+ need(Array.isArray(j.steps)&&j.steps.length===p.steps.length);
+ let previous=j.started_at;
+ const steps=j.steps.map((x,i)=>{matches(x,{...p.steps[i],status:'completed',conclusion:'success'});chronology(previous,x.started_at,x.completed_at,j.completed_at);previous=x.completed_at;return {number:x.number,name:x.name,started_at:x.started_at,completed_at:x.completed_at};});
+ return {id:j.id,run_id:j.run_id,run_attempt:j.run_attempt,head:j.head_sha,ref:'refs/heads/'+j.head_branch,started_at:j.started_at,created_at:j.created_at,completed_at:j.completed_at,steps};
+}
+function treeMatch(c,t,b){
+ const {p,r,api,blobs}=b;
+ matches(c,{sha:r.head_sha,url:api+'/git/commits/'+r.head_sha});
+ matches(c.tree,{sha:r.tree_sha,url:api+'/git/trees/'+r.tree_sha});need(Array.isArray(c.parents)&&c.parents.length===1);matches(c.parents[0],{sha:p.parent_sha,url:api+'/git/commits/'+p.parent_sha});
+ matches(t,{sha:r.tree_sha,truncated:false,url:api+'/git/trees/'+r.tree_sha});need(Array.isArray(t.tree)&&t.tree.length>=blobs.size&&t.tree.length<=96);
+ const dirs=new Set(['']);for(const path of blobs.keys()){const parts=path.split('/');for(let i=1;i<parts.length;i++)dirs.add(parts.slice(0,i).join('/'));}
+ const m=new Map();for(const x of t.tree){
+  has(x,['path','mode','type','sha','url']);need(filePath(x.path)&&!m.has(x.path)&&sha40(x.sha));
+  if(x.type==='blob'){need(blobs.get(x.path)===x.sha&&x.mode==='100644');}
+  else{need(x.type==='tree'&&dirs.has(x.path)&&x.mode==='040000');}
+  need(x.url===api+'/git/'+(x.type==='tree'?'trees/':'blobs/')+x.sha);m.set(x.path,x);
+ }
+ need(m.size===blobs.size+dirs.size-1);
+ for(const [k,v] of blobs)need(m.get(k)?.sha===v);
+ for(const k of dirs)if(k)need(m.get(k)?.type==='tree');
+ // Independently compute SHA-1 git tree objects from exact recursive entries;
+ // do not accept a self-reported root or an omitted/added file.
+ const byParent=new Map([...dirs].map(d=>[d,[]]));
+ for(const x of m.values()){const k=x.path.lastIndexOf('/'),d=k<0?'':x.path.slice(0,k),n=x.path.slice(k+1);need(byParent.has(d));byParent.get(d).push({name:n,...x});}
+ const digest=new Map();for(const d of [...dirs].sort((a,b)=>b.length-a.length)){
+  const children=byParent.get(d);
+  children.sort((a,b)=>Buffer.compare(Buffer.from(a.name+(a.type==='tree'?'/':'')),Buffer.from(b.name+(b.type==='tree'?'/':''))));
+  const payload=Buffer.concat(children.map(x=>{const h=x.type==='tree'?digest.get(x.path):x.sha;need(h===x.sha);return Buffer.concat([Buffer.from((x.type==='tree'?'40000':'100644')+' '+x.name+'\0'),Buffer.from(h,'hex')]);}));
+  const actual=hash(Buffer.concat([Buffer.from('tree '+payload.length+'\0'),payload]),'sha1');
+  need(actual===(d?m.get(d).sha:r.tree_sha));digest.set(d,actual);
+ }
+}
+function triggerMatch(input,b,v3=null){
+ const {p,r,blobs}=b;
+ const {triggerBytes,manifestBytes,requestBytes}=input;
+ for(const raw of [triggerBytes,manifestBytes,requestBytes])need(Buffer.isBuffer(raw)&&raw.length>0&&raw.length<=65536);
+ need(triggerBytes.length<=8192&&requestBytes.length<=8192&&hash(manifestBytes)===p.manifest_sha256&&blob(manifestBytes)===blobs.get(p.manifest_path)&&blob(triggerBytes)===r.trigger_blob_sha&&hash(requestBytes)===r.request_sha256);
+ // Both inputs and the embedded request must agree byte-for-byte with the
+ // canonical closed public wire. A different trigger cannot satisfy this
+ // exact binding; replay of the same one still requires a private journal CAS.
+ const trigger=read(triggerBytes),request=read(requestBytes);need(wire(trigger).equals(triggerBytes)&&wire(request).equals(requestBytes));
+ exact(trigger,['schema','scope','parent','manifest_sha256','request']);
+ matches(trigger,{schema:p.trigger_schema,scope:p.trigger_scope,parent:p.parent_sha,manifest_sha256:p.manifest_sha256});need(wire(trigger.request).equals(requestBytes));
+ if(v3){
+  exact(request,['schema','request_id','nonce','purpose','source','recipient_certificate_sha256','recipient_certificate_der_base64','deadline_ms']);
+  need(request.schema==='public-source-body-request-v3'&&/^[0-9a-f]{32}$/.test(request.request_id)&&sha64(request.nonce)&&v3.purposes.includes(request.purpose)&&request.deadline_ms===v3.clock.remote_read_ms&&sha64(request.recipient_certificate_sha256));
+  exact(request.source,['alias','requested_url','final_url','max_bytes','format']);const source=v3.sources.find(z=>z.alias===request.source.alias);
+  need(source&&request.source.requested_url===source.url&&request.source.final_url===source.url&&request.source.max_bytes===source.max_bytes&&request.source.format===source.format);
+  const enc=request.recipient_certificate_der_base64;need(typeof enc==='string'&&enc.length<=2732&&/^[A-Za-z0-9+/]+={0,2}$/.test(enc));const der=Buffer.from(enc,'base64');need(der.length>0&&der.length<=2048&&der.toString('base64')===enc&&hash(der)===request.recipient_certificate_sha256);
+  const cert=new X509Certificate(der);need(cert.raw.equals(der)&&cert.publicKey.asymmetricKeyType==='rsa'&&cert.publicKey.asymmetricKeyDetails.modulusLength===3072&&cert.publicKey.asymmetricKeyDetails.publicExponent===65537n&&cert.checkIssued(cert)&&cert.verify(cert.publicKey));return;
+ }
+ exact(request,['schema','request_id','nonce','purpose','issued_at','expires_at','source']);
+ need(request.schema==='public-source-observation-request-v1'&&typeof request.request_id==='string'&&/^[0-9a-f]{32}$/.test(request.request_id)&&sha64(request.nonce)&&['collect','specialist-check','specialist-prepare','capability-report'].includes(request.purpose));
+ const start=requestUtc(request.issued_at),end=requestUtc(request.expires_at);need(end>start&&end-start<=1800000000n);
+ const s=request.source;exact(s,['alias','requested_url','allowed_final_urls','max_bytes']);need(typeof s.alias==='string'&&/^s(?:0[1-9]|1[0-2])$/.test(s.alias)&&p.allowed_urls.includes(publicUrl(s.requested_url))&&same(s.allowed_final_urls,[s.requested_url])&&s.max_bytes===1048576);
+}
+const kinds=['repo','run','attempt','attemptJobs','job','commit','tree'];
+function inspectMetadata(input,v3=null){
+ try{
+  exact(input,['policy','reservation',...kinds.map(x=>x+'Bytes'),'triggerBytes','manifestBytes','requestBytes']);const b=bind(input.policy,input.reservation),{p,r}=b;
+  const raw=Object.fromEntries(kinds.map(x=>[x,input[x+'Bytes']]));const j=Object.fromEntries(kinds.map(x=>[x,read(raw[x])]));
+  repoMatch(j.repo,b,true);const run=runMatch(j.run,b),attempt=runMatch(j.attempt,b,true);need(same(run,attempt));
+  need(j.attemptJobs.total_count===1&&Array.isArray(j.attemptJobs.jobs)&&j.attemptJobs.jobs.length===1);const job=jobMatch(j.job,b,run),listed=jobMatch(j.attemptJobs.jobs[0],b,run);need(same(job,listed));
+  treeMatch(j.commit,j.tree,b);triggerMatch(input,b,v3);
+  const metadata={schema:'public-observation-official-metadata-v2',repo:p.repository,repo_id:p.repository_id,owner_id:p.owner_id,visibility:'public',head:r.head_sha,ref:r.ref,event:'push',attempt:1,run_id:r.run_id,job_id:job.id,job_name:p.job_key,run_status:'completed',job_status:'completed',run_conclusion:'success',job_conclusion:'success',job_run_id:job.run_id,job_run_attempt:job.run_attempt,job_head_sha:job.head,job_ref:job.ref,run_created_at:run.created_at,job_started_at:job.started_at,job_completed_at:job.completed_at,run_updated_at:run.updated_at};
+  return Object.freeze({status:'structural_only',authority:'none',approval:false,gate_effect:'none',metadataBytes:wire(metadata),raw_sha256:Object.freeze(Object.fromEntries(kinds.map(k=>[k,hash(raw[k])]))),bound_tree_sha:r.tree_sha,workflow_id:p.workflow_id,trigger_sha256:hash(input.triggerBytes),manifest_sha256:hash(input.manifestBytes),request_sha256:hash(input.requestBytes),...(v3?{job_steps:Object.freeze(job.steps.map(Object.freeze))}: {})});
+ }catch{fail();}
+}
+
+export function inspectOfficialPublicObservationMetadata(input){return inspectMetadata(input);}
+// Strict V3 adapter reuses the exact V2 repo/run/attempt/job/tree code.
+// All inputs remain caller-supplied; no official authority is asserted.
+export function inspectOfficialPublicObservationMetadataV3(input){
+ try{
+  exact(input,['policyBytes','expectedPolicySha256','codeBytes','reservation',...kinds.map(x=>x+'Bytes'),'triggerBytes','manifestBytes','requestBytes']);
+  const p=read(input.policyBytes),checked=inspectPublicObservationPolicy(input.policyBytes);need(checked.status==='structural_policy_only'&&checked.route==='remote-ciphertext'&&checked.policy_sha256===input.expectedPolicySha256);
+  const relay=p.route.relay,r=input.reservation;need(r.ref.startsWith(relay.ref_prefix)&&/^[a-f0-9]{32}$/.test(r.ref.slice(relay.ref_prefix.length)));
+  need(Array.isArray(input.codeBytes)&&input.codeBytes.length===relay.code_blobs.length);
+  for(let i=0;i<input.codeBytes.length;i++){const b=input.codeBytes[i],want=relay.code_blobs[i];need(Buffer.isBuffer(b)&&b.length>0&&b.length<=1048576&&hash(b)===want.sha256&&blob(b)===want.git_blob_sha1);if(want.path===relay.manifest_path)need(b.equals(input.manifestBytes));}
+  const {ref_prefix,code_blobs,...base}=relay,policy={...base,code_blobs:code_blobs.map(x=>({path:x.path,mode:x.mode,sha:x.git_blob_sha1})),allowed_urls:p.sources.map(x=>x.url)};
+  const {policyBytes,expectedPolicySha256,codeBytes,...rest}=input;return inspectMetadata({...rest,policy},p);
+ }catch{fail();}
+}

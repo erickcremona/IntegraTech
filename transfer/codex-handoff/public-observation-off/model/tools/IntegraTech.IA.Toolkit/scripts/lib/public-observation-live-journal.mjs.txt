@@ -1,0 +1,99 @@
+// OFF boundary: read-only structural history, never a live reservation,
+// public artifact, consumption authority, proof or writer. A future approved
+// policy/verified engine must authenticate evidence before any state change.
+import {createHash} from 'node:crypto';
+import {lstatSync,realpathSync,readdirSync} from 'node:fs';
+import {resolve,dirname} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {isIP} from 'node:net';
+import {contained,assertNoLinks} from './paths.mjs';
+import {readTechnicalFileSnapshot} from './technical-research.mjs';
+import {inspectPrivateDraftSelection,parseStrict} from './current-capability-check.mjs';
+import {publicHttps} from './domain-research.mjs';
+import {publicObservationTrustStatus} from './public-observation-verifier.mjs';
+const ROOT=resolve(fileURLToPath(new URL('../../../../',import.meta.url)));
+const PURPOSES=['collect','specialist-check','specialist-prepare','capability-report'];
+const TYPES=['reserved','dispatching','observed','consuming','consumed'];
+const REASONS=['cancelled','expired','transport_blocked','verification_blocked','policy_blocked','unknown_dispatch'];
+const MAX=256*1024,MAX_EVENTS=12*PURPOSES.length*TYPES.length;
+const H=b=>createHash('sha256').update(b).digest('hex');
+const need=x=>{if(!x)throw Error('private_live_journal_invalid');};
+const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+const exact=(x,k)=>need(object(x)&&Object.keys(x).length===k.length&&k.every(y=>Object.hasOwn(x,y)));
+const hex=(x,n=64)=>typeof x==='string'&&x.length===n&&/^[a-f0-9]+$/.test(x);
+const projectId=x=>typeof x==='string'&&/^[a-z0-9][a-z0-9-]{0,59}$/.test(x);
+const prepPath=x=>typeof x==='string'&&/^references\/current-[a-zA-Z0-9][a-zA-Z0-9_-]{0,90}\.json$/.test(x);
+const sourceId=x=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(x);
+const sort=(v,d=0)=>{need(d<=32);if(Array.isArray(v)){need(v.length<=MAX_EVENTS);return v.map(x=>sort(x,d+1));}if(object(v)){need(Object.keys(v).length<=32);return Object.fromEntries(Object.keys(v).sort().map(k=>[k,sort(v[k],d+1)]));}return v;};
+const wire=v=>Buffer.from(JSON.stringify(sort(v))+'\n');
+const same=(a,b)=>wire(a).equals(wire(b));
+const flags=Object.freeze({authority:'none',approval:false,business_authorized:false,execution_authorized:false,dispatch_authorized:false,retry_allowed:false,gate_effect:'none'});
+const hashes=['manager_instance_sha256','manager_identity_sha256','management_identity_sha256','source_binding_sha256','read_set_sha256','context_sha256','preparation_sha256','policy_sha256'];
+const HEADER=['schema','scope','project_id','preparation_path',...hashes,'sources','authority','gate_effect'];
+function checkHeader(h){exact(h,HEADER);need(h.schema==='private-public-observation-live-header-v1'&&h.scope==='private_live_event_chain_off'&&projectId(h.project_id)&&prepPath(h.preparation_path)&&hashes.every(k=>hex(h[k]))&&h.authority==='none'&&h.gate_effect==='none');
+ need(Array.isArray(h.sources)&&h.sources.length>=1&&h.sources.length<=12);const ids=new Set(),urls=new Set();for(const s of h.sources){exact(s,['source_id','url_sha256']);need(sourceId(s.source_id)&&hex(s.url_sha256)&&!ids.has(s.source_id)&&!urls.has(s.url_sha256));ids.add(s.source_id);urls.add(s.url_sha256);}}
+function parse(raw){need(Buffer.isBuffer(raw)&&raw.length>0&&raw.length<=MAX);const j=parseStrict(raw);need(wire(j).equals(raw));exact(j,['schema','header','events']);need(j.schema==='private-public-observation-live-journal-v1'&&Array.isArray(j.events)&&j.events.length<=MAX_EVENTS);checkHeader(j.header);return j;}
+export function inspectPrivateLiveObservationJournal(raw,input){
+ try{exact(input,['expected']);const j=parse(raw);checkHeader(input.expected);need(same(j.header,input.expected));
+  const states=new Map(),nonces=new Set(),requests=new Set(),requestIds=new Set(),allEvidence=new Set();let previous=H(wire(j.header)),terminal=false,consuming=null;
+  const ordered=PURPOSES.flatMap(p=>j.header.sources.map(s=>[p,s.source_id]));let next=0;const key=(p,s)=>p+'\0'+s;
+  for(let i=0;i<j.events.length;i++){
+   const e=j.events[i];need(!terminal);exact(e,['seq','previous_sha256','source_id','purpose','request_id','nonce','request_sha256','type','proof_sha256','result_sha256','reason']);
+   need(e.seq===i+1&&e.previous_sha256===previous&&sourceId(e.source_id)&&PURPOSES.includes(e.purpose)&&hex(e.request_id,32)&&hex(e.nonce)&&hex(e.request_sha256)&&[...TYPES,'terminal'].includes(e.type));
+   const id=key(e.purpose,e.source_id),prior=states.get(id);need(!consuming||consuming===id&&e.type==='consumed');
+   if(e.type==='reserved'){
+    need(!prior&&next<ordered.length&&ordered[next][0]===e.purpose&&ordered[next][1]===e.source_id&&e.proof_sha256===null&&e.result_sha256===null&&e.reason===null&&!nonces.has(e.nonce)&&!requests.has(e.request_sha256)&&!requestIds.has(e.request_id)&&!allEvidence.has(e.nonce)&&!allEvidence.has(e.request_sha256)&&!requests.has(e.nonce)&&!nonces.has(e.request_sha256)&&e.nonce!==e.request_sha256);
+    // Every source in a preceding purpose must be claimed consumed before
+    // entering the next purpose. The wire may interleave same-purpose sources.
+    const phase=PURPOSES.indexOf(e.purpose);if(phase>0)for(const p of PURPOSES.slice(0,phase))for(const s of j.header.sources)need(states.get(key(p,s.source_id))?.type==='consumed');
+    nonces.add(e.nonce);requests.add(e.request_sha256);requestIds.add(e.request_id);next++;
+   }else{
+    need(prior&&prior.request_id===e.request_id&&prior.nonce===e.nonce&&prior.request_sha256===e.request_sha256);
+    if(e.type==='terminal'){
+     need(['reserved','dispatching','observed'].includes(prior.type)&&REASONS.includes(e.reason)&&e.result_sha256===null&&e.proof_sha256===prior.proof_sha256);terminal=true;
+    }else{
+     need(TYPES.indexOf(e.type)===TYPES.indexOf(prior.type)+1&&e.reason===null);
+     if(e.type==='dispatching')need(e.proof_sha256===null&&e.result_sha256===null);
+     if(e.type==='observed'){need(hex(e.proof_sha256)&&e.result_sha256===null&&!allEvidence.has(e.proof_sha256)&&!nonces.has(e.proof_sha256)&&!requests.has(e.proof_sha256));allEvidence.add(e.proof_sha256);}
+     if(e.type==='consuming') {need(e.proof_sha256===prior.proof_sha256&&e.result_sha256===null);consuming=id;}
+     if(e.type==='consumed'){need(e.proof_sha256===prior.proof_sha256&&hex(e.result_sha256)&&!allEvidence.has(e.result_sha256)&&!nonces.has(e.result_sha256)&&!requests.has(e.result_sha256));allEvidence.add(e.result_sha256);consuming=null;}
+    }
+   }
+   states.set(id,e);previous=H(wire(e));
+  }
+  let count=0;for(const e of states.values())if(e.type==='consumed')count++;
+  return Object.freeze({status:'structural_only',chain_state:consuming?'recovery_required':terminal?'terminal':count===ordered.length?'claimed_complete':'pending',events:j.events.length,claimed_consumed:count,source_count:j.header.sources.length,journal_sha256:H(raw),...flags});
+ }catch{throw Error('private_live_journal_invalid');}
+}
+function directory(p,{privateDir=false,managerDir=false}={}){assertNoLinks(p);const s=lstatSync(p);need(s.isDirectory()&&!s.isSymbolicLink()&&realpathSync(p)===p);if(privateDir||managerDir)need(process.platform==='linux'&&s.uid===process.getuid()&&(s.mode&(privateDir?0o077:0o022))===0);return {dev:s.dev,ino:s.ino};}
+const stable=(a,b)=>a.dev===b.dev&&a.ino===b.ino;
+const sameSnapshot=(a,b)=>same(a.identity,b.identity)&&a.bytes.equals(b.bytes);
+function strictFile(path,max,privateFile=false){const f=lstatSync(path);if(privateFile)need(f.isFile()&&f.nlink===1&&f.uid===process.getuid()&&(f.mode&0o077)===0);const r=readTechnicalFileSnapshot(path,max);need(stable(f,r.identity));return r;}
+function publicUrl(s){need(typeof s==='string'&&s.length<=2048&&!s.includes('?')&&!s.includes('#'));const u=publicHttps(s);need(u.href===s&&!u.username&&!u.password&&!u.port&&!isIP(u.hostname));return s;}
+function currentBinding(project,h){
+ const root=directory(ROOT,{managerDir:true}),integratech=directory(contained(ROOT,'.integratech'),{managerDir:true}),projects=directory(contained(ROOT,'.integratech/projects'),{managerDir:true}),control=contained(ROOT,'.integratech/projects/'+project),controlId=directory(control,{managerDir:true});
+ const m=strictFile(contained(ROOT,'project.json'),128*1024),i=strictFile(contained(control,'project.json'),128*1024),l=strictFile(contained(control,'project-link.json'),128*1024),link=parseStrict(l.bytes),source=directory(link.source_root);
+ const selection=inspectPrivateDraftSelection({project,preparationFile:h.preparation_path}),p=strictFile(contained(control,h.preparation_path),128*1024),d=parseStrict(p.bytes);
+ need(selection.status==='structural_only'&&H(l.bytes)===selection.source_binding_sha256&&H(Buffer.from(JSON.stringify(d)))===selection.preparation_sha256&&d.sources.every(x=>!Object.hasOwn(x,'receipt')));
+ const used=new Set();for(const x of [...d.coverage,...d.synthesis,...(d.capability_recommendations?.items??[])])for(const id of x.source_ids)used.add(id);
+ const sources=d.sources.filter(x=>x.required||used.has(x.id)).map(x=>({source_id:x.id,url_sha256:H(publicUrl(x.url))}));
+ const expected={schema:'private-public-observation-live-header-v1',scope:'private_live_event_chain_off',project_id:project,preparation_path:h.preparation_path,manager_instance_sha256:H(wire({root,control:controlId,source})),manager_identity_sha256:H(m.bytes),management_identity_sha256:H(i.bytes),source_binding_sha256:selection.source_binding_sha256,read_set_sha256:selection.read_set_sha256,context_sha256:selection.context_sha256,preparation_sha256:selection.preparation_sha256,policy_sha256:h.policy_sha256,sources,authority:'none',gate_effect:'none'};
+ // policy_sha256 is only a structural declared digest here; OFF means no
+ // installed policy is available to authenticate it. Never elevate result.
+ return {expected,snapshot:{root,integratech,projects,controlId,source,m,i,l,p,selection}};
+}
+export function inspectManagerLiveObservationJournal(input){
+ try{
+  exact(input,['project']);const project=input.project;need(projectId(project)&&process.platform==='linux'&&publicObservationTrustStatus().status==='disabled');directory(ROOT,{managerDir:true});directory(contained(ROOT,'.integratech'),{managerDir:true});directory(contained(ROOT,'.integratech/projects'),{managerDir:true});
+  const marker=contained(ROOT,'.integratech/public-source-observations/'+project),parent=dirname(marker);
+  try{lstatSync(parent);}catch(e){if(e.code==='ENOENT')return Object.freeze({status:'absent',policy:'not_installed',...flags});throw e;}
+  const parentId=directory(parent,{privateDir:true});
+  const lockNames=['.'+project+'.live-lock','.global-live-lock','.global-release-pending.json'];const unlocked=()=>lockNames.every(name=>{try{lstatSync(contained(parent,name));return false;}catch(e){if(e.code==='ENOENT')return true;throw e;}});need(unlocked());
+  try{lstatSync(marker);}catch(e){if(e.code==='ENOENT'){need(unlocked()&&stable(parentId,directory(parent,{privateDir:true})));return Object.freeze({status:'absent',policy:'not_installed',...flags});}throw e;}
+  const markerId=directory(marker,{privateDir:true});need(same(readdirSync(marker),['live-journal.json']));
+  const path=contained(marker,'live-journal.json'),initial=strictFile(path,MAX,true),j=parse(initial.bytes),a=currentBinding(project,j.header),r=inspectPrivateLiveObservationJournal(initial.bytes,{expected:a.expected}),b=currentBinding(project,j.header);
+  need(unlocked()&&same(a.expected,b.expected)&&stable(parentId,directory(parent,{privateDir:true}))&&stable(markerId,directory(marker,{privateDir:true}))&&same(readdirSync(marker),['live-journal.json'])&&sameSnapshot(initial,strictFile(path,MAX,true)));
+  for(const k of ['root','integratech','projects','controlId','source'])need(stable(a.snapshot[k],b.snapshot[k]));for(const k of ['m','i','l','p'])need(sameSnapshot(a.snapshot[k],b.snapshot[k]));need(same(a.snapshot.selection,b.snapshot.selection));
+  return Object.freeze({...r,policy:'not_installed'});
+ }catch{return Object.freeze({status:'blocked',policy:'not_installed',...flags});}
+}

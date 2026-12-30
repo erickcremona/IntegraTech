@@ -1,0 +1,209 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash,createPrivateKey,X509Certificate} from 'node:crypto';
+import {spawnSync} from 'node:child_process';
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,cpSync,rmSync,realpathSync,readdirSync,lstatSync} from 'node:fs';
+import {join,dirname} from 'node:path';
+import {tmpdir} from 'node:os';
+import {pathToFileURL,fileURLToPath} from 'node:url';
+import {fullContext,preparationFor} from './domain-fixture.mjs';
+import {policy,wire} from './public-observation-local-policy-fixture.mjs';
+const H=b=>createHash('sha256').update(b).digest('hex');
+const prefix='tools/IntegraTech.IA.Toolkit',baseModel=fileURLToPath(new URL('../../../',import.meta.url));
+const write=(p,b)=>{mkdirSync(dirname(p),{recursive:true});writeFileSync(p,b)};
+const json=(p,v)=>write(p,JSON.stringify(v,null,2)+'\n');
+const sourceURL='https://example.edu/public/sample',body=Buffer.from('Fictional public text for isolated CMS verification.\n');
+function keyFixture(t){
+ const d=mkdtempSync(join(tmpdir(),'private-cms-key-fixture-'));t.after(()=>rmSync(d,{recursive:true,force:true}));
+ assert.equal(H(readFileSync('/usr/bin/openssl')),'f2c0a1d66c49d2c4ba6988afaa4e44a3218846152c9f2fdfe9e7680e19854a76');
+ const p=spawnSync('/usr/bin/openssl',['req','-x509','-x509v1','-newkey','rsa:3072','-sha256','-nodes','-config','/dev/null','-set_serial','1','-subj','/CN=Public observation recipient/','-days','1','-keyout',join(d,'key.pem'),'-out',join(d,'cert.pem')],{env:{PATH:'/usr/bin:/bin',HOME:d,LANG:'C',LC_ALL:'C',OPENSSL_CONF:'/dev/null'},timeout:15000});
+ assert.equal(p.status,0);const certificateBytes=new X509Certificate(readFileSync(join(d,'cert.pem'))).raw,privateKey=createPrivateKey(readFileSync(join(d,'key.pem')));rmSync(d,{recursive:true,force:true});return {certificateBytes,privateKey};
+}
+async function fixture(t){
+ const base=mkdtempSync(join(realpathSync(tmpdir()),'local-cms-writer-')),repo=join(base,'manager');t.after(()=>rmSync(base,{recursive:true,force:true}));mkdirSync(repo);
+ for(const p of ['project.json',prefix+'/scripts',prefix+'/fabrica'])cpSync(join(baseModel,p),join(repo,p),{recursive:true});
+ const lib=name=>pathToFileURL(join(repo,prefix,'scripts/lib',name+'.mjs')).href;
+ const {attachProject}=await import(lib('project-attachment'));
+ const sel=await import(lib('current-capability-check')),writer=await import(lib('public-observation-live-writer')),reader=await import(lib('public-observation-live-journal'));
+ const prep='references/current-draft.json',registry=join(repo,'.integratech/public-source-observations');
+ const attach=project=>{
+  const source=join(base,project+'-source');mkdirSync(source);write(join(source,'package.json'),'{}');const {control_root:control}=attachProject({repo,id:project,source,name:'Fiction',provider:'codex',context:fullContext});
+  const d=preparationFor();for(const s of d.sources)delete s.receipt;Object.assign(d.sources[0],{url:sourceURL,title:'Fictional fixture',publisher:'Fictional fixture',authority:'Local calibration only',findings:['Fixture only; no external research']});json(join(control,prep),d);
+  const marker=join(registry,project);mkdirSync(registry,{recursive:true,mode:0o700});mkdirSync(marker,{mode:0o700});const selection=sel.inspectPrivateDraftSelection({project,preparationFile:prep});rmSync(marker,{recursive:true});return {project,control,marker,path:join(marker,'live-journal.json'),expectedReadSetSha256:selection.read_set_sha256,preparationFile:prep,sourceId:d.sources[0].id};
+ };
+ const a=attach('fiction'),b=attach('other'),p=policy();p.sources[0].url=sourceURL;p.sources[1].url='https://www.w3.org/TR/WCAG22/';p.sources[1].format='text-utf8';
+ const policyBytes=wire(p),get=x=>JSON.parse(readFileSync(x.path)),input=(x,cert)=>({project:x.project,preparationFile:x.preparationFile,expectedReadSetSha256:x.expectedReadSetSha256,sourceId:x.sourceId,alias:'s01',purpose:'collect',policyBytes,certificateBytes:cert});
+ return {repo,lib,a,b,writer,reader,sel,policyBytes,get,input};
+}
+test('actual retained writer reservation and one-shot CMS results in OFF candidate receipt, no active receipt',async t=>{
+ const f=await fixture(t),key=keyFixture(t),api=await import(f.lib('public-observation-local-writer-cms'));
+ const initial=readFileSync(join(f.a.control,f.a.preparationFile));const issued=api.issuePrivateLocalCmsFixture(f.input(f.a,key.certificateBytes));
+ const req=JSON.parse(issued.requestBytes),j=f.get(f.a);
+ assert.equal(j.events.length,1);assert.equal(j.events[0].type,'reserved');assert.equal(j.events[0].request_sha256,H(issued.requestBytes));assert.equal(j.events[0].nonce,req.nonce);assert.equal(j.events[0].request_id,req.request_id);assert.equal(j.header.policy_sha256,H(f.policyBytes));
+ assert.deepEqual(Object.keys(req).sort(),['deadline_ms','nonce','purpose','recipient_certificate_der_base64','recipient_certificate_sha256','request_id','schema','source']);
+ assert.doesNotMatch(issued.requestBytes.toString(),/fiction|technology|read_set|policy_sha256|project_id/);
+ const sealed=api.sealPrivateLocalCmsFixture({handle:issued.handle,body});assert.deepEqual(f.get(f.a).events.map(e=>e.type),['reserved','dispatching','observed']);
+ const verified=api.consumePrivateLocalCmsFixture({handle:issued.handle,requestBytes:issued.requestBytes,...sealed,privateKey:key.privateKey});
+ assert.equal(verified.receipt.content_sha256,H(body));assert.equal(verified.receipt.semantic_review,false);assert.equal(verified.receipt.authority,'none');assert.equal(verified.receipt.approval,false);assert.equal(verified.receipt.execution_authorized,false);
+ const final=f.get(f.a);assert.deepEqual(final.events.map(e=>e.type),['reserved','dispatching','observed','consuming','consumed']);assert.equal(final.events.at(-1).result_sha256,H(wire(verified.receipt)));assert.equal(verified.journal_sha256,H(readFileSync(f.a.path)));
+ assert.equal(f.reader.inspectManagerLiveObservationJournal({project:'fiction'}).claimed_consumed,1);
+ assert.equal(f.sel.currentCapabilityCheck({repo:f.repo,project:'fiction',preparationFile:f.a.preparationFile}).status,'blocked');
+ assert.deepEqual(readFileSync(join(f.a.control,f.a.preparationFile)),initial);
+ assert.throws(()=>api.consumePrivateLocalCmsFixture({handle:issued.handle,requestBytes:issued.requestBytes,...sealed,privateKey:key.privateKey}));
+ assert.equal(H(readFileSync(f.a.path)),verified.journal_sha256);
+ // Actual manager-wide writer refuses foreign reservation replay before marker.
+ const e=j.events[0],{seq,previous_sha256,...event}=e;
+ assert.throws(()=>f.writer.initializePrivateLiveReservation({project:'other',preparationFile:f.b.preparationFile,expectedReadSetSha256:f.b.expectedReadSetSha256,policySha256:H(f.policyBytes),event}));
+ assert.throws(()=>lstatSync(f.b.marker),{code:'ENOENT'});
+});
+test('restart loses process-local lease, retains reserved event; no replay or automatic retry',async t=>{
+ const f=await fixture(t),key=keyFixture(t),api=await import(f.lib('public-observation-local-writer-cms'));
+ const {certificateBytes,policyBytes,...rest}=f.input(f.a,key.certificateBytes);
+ const literal="{..."+JSON.stringify(rest)+",certificateBytes:Buffer.from("+JSON.stringify(certificateBytes.toString('base64'))+",'base64'),policyBytes:Buffer.from("+JSON.stringify(policyBytes.toString('base64'))+",'base64')}";
+ // Issue in an actual child, exit (lease and handles are gone), then a
+ // second fresh process attempts replay with the exact public request.
+ const issueScript="import{issuePrivateLocalCmsFixture as a}from "+JSON.stringify(f.lib('public-observation-local-writer-cms'))+";const r=a("+literal+");console.log(r.requestBytes.toString('base64'))";
+ const issued=spawnSync(process.execPath,['--input-type=module','-e',issueScript],{encoding:'utf8',timeout:5000});assert.equal(issued.status,0,issued.stderr);
+ const raw=Buffer.from(issued.stdout.trim(),'base64'),head=H(readFileSync(f.a.path));assert.equal(H(raw),f.get(f.a).events[0].request_sha256);
+ const script="import{consumePrivateLocalCmsFixture as a}from "+JSON.stringify(f.lib('public-observation-local-writer-cms'))+";try{a({handle:{},requestBytes:Buffer.from("+JSON.stringify(raw.toString('base64'))+",'base64')});process.exitCode=0}catch{process.exitCode=42}";
+ assert.equal(spawnSync(process.execPath,['--input-type=module','-e',script],{encoding:'utf8',timeout:5000}).status,42);
+ assert.throws(()=>api.issuePrivateLocalCmsFixture(f.input(f.a,key.certificateBytes)));assert.equal(H(readFileSync(f.a.path)),head);assert.equal(f.get(f.a).events[0].type,'reserved');
+});
+test('wrong key after durable consuming marker stays unresolved, no second execution or result',async t=>{
+ const f=await fixture(t),key=keyFixture(t),wrong=keyFixture(t),api=await import(f.lib('public-observation-local-writer-cms'));
+ const issued=api.issuePrivateLocalCmsFixture(f.input(f.a,key.certificateBytes)),sealed=api.sealPrivateLocalCmsFixture({handle:issued.handle,body});
+ assert.throws(()=>api.consumePrivateLocalCmsFixture({handle:issued.handle,requestBytes:issued.requestBytes,...sealed,privateKey:wrong.privateKey}));
+ const j=f.get(f.a),head=H(readFileSync(f.a.path));assert.deepEqual(j.events.map(e=>e.type),['reserved','dispatching','observed','consuming']);assert.equal(j.events.at(-1).result_sha256,null);assert.equal(f.reader.inspectManagerLiveObservationJournal({project:'fiction'}).chain_state,'recovery_required');
+ assert.throws(()=>api.consumePrivateLocalCmsFixture({handle:issued.handle,requestBytes:issued.requestBytes,...sealed,privateKey:key.privateKey}));assert.equal(H(readFileSync(f.a.path)),head);
+});
+test('policy mismatch and tampered ciphertext cannot become a candidate receipt',async t=>{
+ const f=await fixture(t),key=keyFixture(t),api=await import(f.lib('public-observation-local-writer-cms'));
+ const changed=JSON.parse(f.policyBytes);changed.sources[0].url='https://example.edu/other';
+ assert.throws(()=>api.issuePrivateLocalCmsFixture({...f.input(f.a,key.certificateBytes),policyBytes:wire(changed)}));assert.throws(()=>lstatSync(f.a.marker),{code:'ENOENT'});
+ const issued=api.issuePrivateLocalCmsFixture(f.input(f.a,key.certificateBytes)),sealed=api.sealPrivateLocalCmsFixture({handle:issued.handle,body});const bad=Buffer.from(sealed.ciphertext);bad[100]^=1;
+ assert.throws(()=>api.consumePrivateLocalCmsFixture({handle:issued.handle,requestBytes:issued.requestBytes,...sealed,ciphertext:bad,privateKey:key.privateKey}));
+ assert.equal(f.get(f.a).events.some(e=>e.type==='consumed'),false);assert.throws(()=>api.consumePrivateLocalCmsFixture({handle:issued.handle,requestBytes:issued.requestBytes,...sealed,privateKey:key.privateKey}));
+});
+test('source read-set drift after actual reservation refuses local seal and poisons lease',async t=>{
+ const f=await fixture(t),key=keyFixture(t),api=await import(f.lib('public-observation-local-writer-cms'));
+ const issued=api.issuePrivateLocalCmsFixture(f.input(f.a,key.certificateBytes)),head=H(readFileSync(f.a.path));
+ const context=join(f.a.control,'references/business-context.json'),before=readFileSync(context),changed=JSON.parse(before);changed.problem+=' altered';json(context,changed);
+ assert.throws(()=>api.sealPrivateLocalCmsFixture({handle:issued.handle,body}));assert.equal(H(readFileSync(f.a.path)),head);
+ writeFileSync(context,before);assert.throws(()=>api.sealPrivateLocalCmsFixture({handle:issued.handle,body}));assert.equal(H(readFileSync(f.a.path)),head);
+});
+test('uncertain actual writer release retains reservation and marker but exposes no request',async t=>{
+ const f=await fixture(t),key=keyFixture(t);
+ const {certificateBytes,policyBytes,...rest}=f.input(f.a,key.certificateBytes);
+ const literal="{..."+JSON.stringify(rest)+",certificateBytes:Buffer.from("+JSON.stringify(certificateBytes.toString('base64'))+",'base64'),policyBytes:Buffer.from("+JSON.stringify(policyBytes.toString('base64'))+",'base64')}";
+ const script="import fs from 'node:fs';import{syncBuiltinESMExports}from 'node:module';const sync=fs.fsyncSync,remove=fs.rmdirSync;let removed=false;fs.rmdirSync=p=>{const v=remove(p);if(String(p).endsWith('.global-live-lock'))removed=true;return v};fs.fsyncSync=fd=>{if(removed&&fs.readlinkSync('/proc/self/fd/'+fd).endsWith('/public-source-observations'))throw Error('test_release_sync_failure');return sync(fd)};syncBuiltinESMExports();const {issuePrivateLocalCmsFixture:a}=await import("+JSON.stringify(f.lib('public-observation-local-writer-cms'))+");try{console.log(a("+literal+").requestBytes.toString('base64'))}catch{process.exitCode=42}";
+ const p=spawnSync(process.execPath,['--input-type=module','-e',script],{encoding:'utf8',timeout:5000});assert.equal(p.status,42,p.stderr);assert.equal(p.stdout,'');
+ const j=f.get(f.a),head=H(readFileSync(f.a.path));assert.equal(j.events[0].type,'reserved');assert.equal(j.events.length,1);
+ assert.equal(JSON.parse(readFileSync(join(dirname(f.a.marker),'.global-release-pending.json'))).journal_sha256,head);
+ assert.equal(f.reader.inspectManagerLiveObservationJournal({project:'fiction'}).status,'blocked');const api=await import(f.lib('public-observation-local-writer-cms'));assert.throws(()=>api.issuePrivateLocalCmsFixture(f.input(f.a,key.certificateBytes)));assert.equal(H(readFileSync(f.a.path)),head);
+});
+test('policy is restricted to fictional fixture identity; complete alias map mismatch exposes no request',async t=>{
+ const f=await fixture(t),key=keyFixture(t),api=await import(f.lib('public-observation-local-writer-cms'));
+ const wrongPolicy=JSON.parse(f.policyBytes);wrongPolicy.policy_id='not-the-fixture';
+ assert.throws(()=>api.issuePrivateLocalCmsFixture({...f.input(f.a,key.certificateBytes),policyBytes:wire(wrongPolicy)}));assert.throws(()=>lstatSync(f.a.marker),{code:'ENOENT'});
+ const changed=JSON.parse(f.policyBytes);changed.sources[1].url='https://example.edu/other';
+ assert.throws(()=>api.issuePrivateLocalCmsFixture({...f.input(f.a,key.certificateBytes),policyBytes:wire(changed)}));
+ // Writer reservation remains burned because real writer readback was
+ // already committed before whole-policy alias binding rejected.
+ const j=f.get(f.a);assert.equal(j.events.length,1);assert.equal(j.events[0].type,'reserved');assert.equal(j.header.policy_sha256,H(wire(changed)));
+});
+test('actual writer reservation survives injected expiry, lease poisoned and never sealed after clock recovers',async t=>{
+ const f=await fixture(t),key=keyFixture(t),{certificateBytes,policyBytes,...rest}=f.input(f.a,key.certificateBytes);
+ const literal="{..."+JSON.stringify(rest)+",certificateBytes:Buffer.from("+JSON.stringify(certificateBytes.toString('base64'))+",'base64'),policyBytes:Buffer.from("+JSON.stringify(policyBytes.toString('base64'))+",'base64')}";
+ const script="import fs from 'node:fs';import{syncBuiltinESMExports}from 'node:module';const raw=fs.readFileSync;let stale=false;fs.readFileSync=(p,...args)=>{const x=raw(p,...args);return stale&&p==='/proc/uptime'?x.replace(/^(\\d+)\\./,(s,n)=>(BigInt(n)+1801n)+'.'):x};syncBuiltinESMExports();const {issuePrivateLocalCmsFixture:a,sealPrivateLocalCmsFixture:b}=await import("+JSON.stringify(f.lib('public-observation-local-writer-cms'))+");const r=a("+literal+");let blocked=0;stale=true;try{b({handle:r.handle,body:Buffer.from('fictional')})}catch{blocked++}stale=false;try{b({handle:r.handle,body:Buffer.from('fictional')})}catch{blocked++}process.exitCode=blocked===2?0:42";
+ const p=spawnSync(process.execPath,['--input-type=module','-e',script],{encoding:'utf8',timeout:5000});assert.equal(p.status,0,p.stderr);const j=f.get(f.a);assert.deepEqual(j.events.map(e=>e.type),['reserved']);
+});
+test('lease expiry during actual durable consumed fsync never returns candidate receipt or retry',async t=>{
+ const f=await fixture(t),key=keyFixture(t),{certificateBytes,policyBytes,...rest}=f.input(f.a,key.certificateBytes);
+ const literal="{..."+JSON.stringify(rest)+",certificateBytes:Buffer.from("+JSON.stringify(certificateBytes.toString('base64'))+",'base64'),policyBytes:Buffer.from("+JSON.stringify(policyBytes.toString('base64'))+",'base64')}";
+ // Fixture key only; pass ephemeral PKCS8 over stdin (not argv/log).
+ const script="import fs from 'node:fs';import{syncBuiltinESMExports}from 'node:module';import{createPrivateKey}from 'node:crypto';const key=createPrivateKey({key:fs.readFileSync(0),type:'pkcs8',format:'der'});const raw=fs.readFileSync,sync=fs.fsyncSync;let stale=false,injected=false;fs.readFileSync=(p,...args)=>{const x=raw(p,...args);return stale&&p==='/proc/uptime'?x.replace(/^(\\d+)\\./,(s,n)=>(BigInt(n)+1801n)+'.'):x};fs.fsyncSync=fd=>{const v=sync(fd),p=fs.readlinkSync('/proc/self/fd/'+fd);if(p.endsWith('/live-journal.pending')&&JSON.parse(raw(p,'utf8')).events.at(-1).type==='consumed'){stale=true;injected=true}return v};syncBuiltinESMExports();const {issuePrivateLocalCmsFixture:a,sealPrivateLocalCmsFixture:b,consumePrivateLocalCmsFixture:c}=await import("+JSON.stringify(f.lib('public-observation-local-writer-cms'))+");const r=a("+literal+"),s=b({handle:r.handle,body:Buffer.from('fictional')});const outcome=c({handle:r.handle,requestBytes:r.requestBytes,...s,privateKey:key});let retryBlocked=false;try{c({handle:r.handle,requestBytes:r.requestBytes,...s,privateKey:key})}catch{retryBlocked=true}console.log(JSON.stringify({injected,retryBlocked,outcome}))";
+ const secret=key.privateKey.export({type:'pkcs8',format:'der'});let p;try{p=spawnSync(process.execPath,['--input-type=module','-e',script],{input:secret,encoding:'utf8',timeout:15000})}finally{secret.fill(0)}
+ assert.equal(p.status,0,p.stderr);const v=JSON.parse(p.stdout);assert.equal(v.injected,true);assert.equal(v.retryBlocked,true);
+ assert.equal(v.outcome.status,'committed_lease_uncertain');assert.equal(v.outcome.chain_state,'recovery_required');assert.equal(v.outcome.retry_allowed,false);assert.equal(v.outcome.authority,'none');assert.equal(Object.hasOwn(v.outcome,'receipt'),false);
+ const j=f.get(f.a);assert.equal(j.events.at(-1).type,'consumed');assert.equal(v.outcome.journal_sha256,H(readFileSync(f.a.path)));
+});
+
+test('actual candidate bytes retained before consumed, restart reads structural evidence only; corrupt and linked bytes rejected',async t=>{
+ const f=await fixture(t),key=keyFixture(t),api=await import(f.lib('public-observation-local-writer-cms'));
+ const issued=api.issuePrivateLocalCmsFixture(f.input(f.a,key.certificateBytes)),sealed=api.sealPrivateLocalCmsFixture({handle:issued.handle,body});
+ const v=api.consumePrivateLocalCmsFixture({handle:issued.handle,requestBytes:issued.requestBytes,...sealed,privateKey:key.privateKey});
+ const sha=H(wire(v.receipt)),path=join(f.repo,'.integratech/public-observation-candidates',sha+'.json');
+ assert.deepEqual(readFileSync(path),wire(v.receipt));assert.equal(lstatSync(path).mode&0o077,0);
+ const mod=await import(f.lib('public-observation-local-candidate-store'));const r=mod.inspectRetainedLocalCandidate({project:'fiction',resultSha256:sha});
+ assert.equal(r.status,'retained_structural_candidate_only');assert.equal(r.authority,'none');assert.equal(r.retry_allowed,false);assert.equal(r.recovery_required,true);assert.equal(Object.hasOwn(r,'receipt'),false);
+ const script="import{inspectRetainedLocalCandidate as a}from "+JSON.stringify(f.lib('public-observation-local-candidate-store'))+";console.log(JSON.stringify(a({project:'fiction',resultSha256:'"+sha+"'})))";
+ const child=spawnSync(process.execPath,['--input-type=module','-e',script],{encoding:'utf8',timeout:5000});assert.equal(child.status,0,child.stderr);assert.deepEqual(JSON.parse(child.stdout),r);
+ assert.throws(()=>mod.inspectRetainedLocalCandidate({project:'other',resultSha256:sha}));
+ const exact=readFileSync(path);writeFileSync(path,Buffer.from('corrupt'));assert.throws(()=>mod.inspectRetainedLocalCandidate({project:'fiction',resultSha256:sha}));writeFileSync(path,exact);
+ const fs=await import('node:fs');fs.linkSync(path,path+'.link');assert.throws(()=>mod.inspectRetainedLocalCandidate({project:'fiction',resultSha256:sha}));fs.unlinkSync(path+'.link');
+ fs.renameSync(path,path+'.old');fs.symlinkSync(path+'.old',path);assert.throws(()=>mod.inspectRetainedLocalCandidate({project:'fiction',resultSha256:sha}));
+});
+
+test('actual receipt retention fsync failure never consumes or returns candidate, restart remains blocked',async t=>{
+ const f=await fixture(t),key=keyFixture(t);const {certificateBytes,policyBytes,...rest}=f.input(f.a,key.certificateBytes);
+ const literal="{..."+JSON.stringify(rest)+",certificateBytes:Buffer.from("+JSON.stringify(certificateBytes.toString('base64'))+",'base64'),policyBytes:Buffer.from("+JSON.stringify(policyBytes.toString('base64'))+",'base64')}";
+ const script="import fs from 'node:fs';import{syncBuiltinESMExports}from 'node:module';import{createPrivateKey}from 'node:crypto';const sync=fs.fsyncSync;fs.fsyncSync=fd=>{if(fs.readlinkSync('/proc/self/fd/'+fd).includes('/public-observation-candidates/.pending-'))throw Error('test_retention_fsync_failure');return sync(fd)};syncBuiltinESMExports();const api=await import("+JSON.stringify(f.lib('public-observation-local-writer-cms'))+");const i=api.issuePrivateLocalCmsFixture("+literal+"),s=api.sealPrivateLocalCmsFixture({handle:i.handle,body:Buffer.from('fictional')});try{console.log(api.consumePrivateLocalCmsFixture({handle:i.handle,requestBytes:i.requestBytes,...s,privateKey:createPrivateKey({key:fs.readFileSync(0),format:'der',type:'pkcs8'})}))}catch{process.exitCode=42}";
+ const secret=key.privateKey.export({type:'pkcs8',format:'der'});let p;try{p=spawnSync(process.execPath,['--input-type=module','-e',script],{input:secret,encoding:'utf8',timeout:15000})}finally{secret.fill(0)}
+ assert.equal(p.status,42,p.stderr);assert.equal(p.stdout,'');assert.equal(f.get(f.a).events.at(-1).type,'consuming');assert.equal(f.get(f.a).events.at(-1).result_sha256,null);
+ const files=readdirSync(join(f.repo,'.integratech/public-observation-candidates'));assert.equal(files.length,1);assert.match(files[0],/^\.pending-/);
+ const m=await import(f.lib('public-observation-local-candidate-store'));assert.throws(()=>m.inspectRetainedLocalCandidate({project:'fiction',resultSha256:'a'.repeat(64)}));
+ assert.equal(f.reader.inspectManagerLiveObservationJournal({project:'fiction'}).chain_state,'recovery_required');
+});
+
+async function childConsumeFault(t,hook){
+ const f=await fixture(t),key=keyFixture(t);const {certificateBytes,policyBytes,...rest}=f.input(f.a,key.certificateBytes);
+ const literal="{..."+JSON.stringify(rest)+",certificateBytes:Buffer.from("+JSON.stringify(certificateBytes.toString('base64'))+",'base64'),policyBytes:Buffer.from("+JSON.stringify(policyBytes.toString('base64'))+",'base64')}";
+ const script="import fs from 'node:fs';import{syncBuiltinESMExports}from 'node:module';import{createPrivateKey}from 'node:crypto';const key=createPrivateKey({key:fs.readFileSync(0),type:'pkcs8',format:'der'});const registry="+JSON.stringify(join(f.repo,'.integratech/public-observation-candidates'))+";let injected=false;"+hook+";syncBuiltinESMExports();const api=await import("+JSON.stringify(f.lib('public-observation-local-writer-cms'))+");const i=api.issuePrivateLocalCmsFixture("+literal+"),s=api.sealPrivateLocalCmsFixture({handle:i.handle,body:Buffer.from('fictional')});let outcome;try{outcome=api.consumePrivateLocalCmsFixture({handle:i.handle,requestBytes:i.requestBytes,...s,privateKey:key})}catch{outcome={status:'blocked'}}let retryBlocked=false;try{api.consumePrivateLocalCmsFixture({handle:i.handle,requestBytes:i.requestBytes,...s,privateKey:key})}catch{retryBlocked=true}console.log(JSON.stringify({injected,retryBlocked,outcome}))";
+ const secret=key.privateKey.export({type:'pkcs8',format:'der'});let p;try{p=spawnSync(process.execPath,['--input-type=module','-e',script],{input:secret,encoding:'utf8',timeout:15000})}finally{secret.fill(0)}
+ assert.equal(p.status,0,p.stderr);return {f,v:JSON.parse(p.stdout),registry:join(f.repo,'.integratech/public-observation-candidates')};
+}
+test('directory fsync failure after actual pending unlink retains durable control lock and blocks subsequent retention',async t=>{
+ const {f,v}=await childConsumeFault(t,"const sync=fs.fsyncSync,unlink=fs.unlinkSync;let removed=false;fs.unlinkSync=p=>{const x=unlink(p);if(String(p).startsWith(registry+'/.pending-'))removed=true;return x};fs.fsyncSync=fd=>{if(removed&&fs.readlinkSync('/proc/self/fd/'+fd)===registry){injected=true;throw Error('retention_post_unlink_sync_failure')}return sync(fd)}");
+ assert.equal(v.injected,true);assert.equal(v.retryBlocked,true);assert.equal(v.outcome.status,'blocked');assert.equal(f.get(f.a).events.at(-1).type,'consuming');
+ const control=join(f.repo,'.integratech/public-observation-candidate-control');assert.equal(lstatSync(join(control,'lock')).isDirectory(),true);assert.ok(readdirSync(control).includes('pending.json'));
+ const marker=readFileSync(join(control,'pending.json')),lock=lstatSync(join(control,'lock')),registry=join(f.repo,'.integratech/public-observation-candidates'),names=readdirSync(registry);assert.equal(names.length,1);
+ const retry={project:'fiction',expectedHead:H(readFileSync(f.a.path)),receipt:JSON.parse(readFileSync(join(registry,names[0])))};
+ const script='import{retainLocalCandidateBeforeConsume as r}from '+JSON.stringify(f.lib('public-observation-local-candidate-store'))+';try{r('+JSON.stringify(retry)+')}catch{process.exitCode=42}';
+ assert.equal(spawnSync(process.execPath,['--input-type=module','-e',script],{encoding:'utf8',timeout:5000}).status,42);assert.deepEqual(readFileSync(join(control,'pending.json')),marker);assert.equal(lstatSync(join(control,'lock')).ino,lock.ino);
+});
+test('candidate drift after actual consumed journal fsync returns explicit committed artifact uncertainty and no receipt',async t=>{
+ const {f,v}=await childConsumeFault(t,"const sync=fs.fsyncSync,read=fs.readFileSync;fs.fsyncSync=fd=>{const x=sync(fd),p=fs.readlinkSync('/proc/self/fd/'+fd);if(p.endsWith('/live-journal.pending')&&JSON.parse(read(p,'utf8')).events.at(-1).type==='consumed'){const n=fs.readdirSync(registry).find(x=>/^[a-f0-9]{64}\\.json$/.test(x));fs.writeFileSync(registry+'/'+n,'changed');injected=true}return x}");
+ assert.equal(v.injected,true);assert.equal(v.retryBlocked,true);assert.equal(v.outcome.status,'committed_candidate_uncertain');assert.equal(v.outcome.chain_state,'recovery_required');assert.equal(v.outcome.retry_allowed,false);assert.equal(Object.hasOwn(v.outcome,'receipt'),false);assert.equal(f.get(f.a).events.at(-1).type,'consumed');assert.equal(v.outcome.journal_sha256,H(readFileSync(f.a.path)));
+});
+
+test('two independent cooperating child writers cannot exceed actual last candidate retention slot',async t=>{
+ const f=await fixture(t),fs=await import('node:fs'),{spawn}=await import('node:child_process');const registry=join(f.repo,'.integratech/public-observation-candidates');mkdirSync(registry,{mode:0o700});
+ // Exactly 1023 occupied digest slots; fixture files are bounded placeholders
+ // to exercise capacity, not accepted research/candidate receipts.
+ for(let i=0;i<1023;i++)writeFileSync(join(registry,H('occupied fixture slot '+i)+'.json'),'fixture',{mode:0o600});
+ const setup=(x,seed)=>{const identity={source_id:x.sourceId,purpose:'collect',request_id:H(seed+'id').slice(0,32),nonce:H(seed+'nonce'),request_sha256:H(seed+'request')},proof=H(seed+'proof'),event=(type,ps=null)=>({...identity,type,proof_sha256:ps,result_sha256:null,reason:null});let r=f.writer.initializePrivateLiveReservation({project:x.project,preparationFile:x.preparationFile,expectedReadSetSha256:x.expectedReadSetSha256,policySha256:H(f.policyBytes),event:event('reserved')});
+ for(const [stage,ps] of [['dispatching',null],['observed',proof],['consuming',proof]])r=f.writer.appendPrivateLiveEvent({project:x.project,expectedJournalSha256:r.journal_sha256,expectedReadSetSha256:x.expectedReadSetSha256,event:event(stage,ps)});
+ return {project:x.project,expectedHead:r.journal_sha256,receipt:{schema:'private-public-observation-local-candidate-receipt-v3',scope:'fictional_local_cms_only',policy_status:'structural_policy_only',policy_sha256:H(f.policyBytes),request_sha256:identity.request_sha256,proof_sha256:proof,content_sha256:H(seed+'body'),format:'text-utf8',bytes:10,cms_verified:true,source_verified:false,signature_verified:false,semantic_review:false,authority:'none',approval:false,business_authorized:false,execution_authorized:false,dispatch_authorized:false,retry_allowed:false,gate_effect:'none'}}};
+ const a=setup(f.a,'first'),b=setup(f.b,'second'),ready=join(f.repo,'race-ready'),go=join(f.repo,'race-go'),lib=f.lib('public-observation-local-candidate-store');
+ const script=(input,hold)=>"import fs from 'node:fs';import{syncBuiltinESMExports}from 'node:module';const reg="+JSON.stringify(registry)+",ready="+JSON.stringify(ready)+",go="+JSON.stringify(go)+";const r=fs.readdirSync;let n=0;fs.readdirSync=(p,...args)=>{const x=r(p,...args);if("+hold+"&&String(p)===reg&&++n===2){fs.writeFileSync(ready,'ready');const deadline=Date.now()+8000;while(!fs.existsSync(go)&&Date.now()<deadline)Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10);if(!fs.existsSync(go))throw Error('barrier_timeout')}return x};syncBuiltinESMExports();const m=await import("+JSON.stringify(lib)+");try{const v=m.retainLocalCandidateBeforeConsume("+JSON.stringify(input)+");console.log(v.status)}catch{process.exitCode=42}";
+ const start=(code)=>{const c=spawn(process.execPath,['--input-type=module','-e',code],{stdio:['ignore','pipe','pipe']});let out='',err='';c.stdout.on('data',x=>out+=x);c.stderr.on('data',x=>err+=x);const done=new Promise(resolve=>c.on('exit',status=>resolve({status,out,err})));t.after(()=>{if(c.exitCode===null)c.kill()});return done};
+ const first=start(script(a,true));for(let i=0;i<400&&!fs.existsSync(ready);i++)await new Promise(r=>setTimeout(r,10));assert.equal(fs.existsSync(ready),true,'first reached exact last-slot count barrier');const second=await start(script(b,false));writeFileSync(go,'go');const one=await first;
+ assert.deepEqual({first:one.status,second:second.status,count:readdirSync(registry).length},{first:0,second:42,count:1024});assert.equal(f.get(f.a).events.at(-1).type,'consuming');assert.equal(f.get(f.b).events.at(-1).type,'consuming');
+ assert.equal(lstatSync(join(f.repo,'.integratech/public-observation-candidate-control','lock')).isDirectory(),true);
+});
+
+test('candidate drift before actual consumed commit leaves journal consuming and no candidate result',async t=>{
+ const {f,v}=await childConsumeFault(t,"const read=fs.readFileSync;fs.readFileSync=(p,...args)=>{const x=read(p,...args);if(!injected&&p==='/proc/uptime'&&fs.existsSync(registry)){const n=fs.readdirSync(registry).find(x=>/^[a-f0-9]{64}\\.json$/.test(x));if(n){fs.writeFileSync(registry+'/'+n,'changed');injected=true}}return x}");
+ assert.equal(v.injected,true);assert.equal(v.retryBlocked,true);assert.equal(v.outcome.status,'blocked');assert.equal(f.get(f.a).events.at(-1).type,'consuming');assert.equal(f.get(f.a).events.at(-1).result_sha256,null);
+});
+test('actual retention lock rmdir fsync failure after durable consumed preserves intent and returns no result',async t=>{
+ const {f,v}=await childConsumeFault(t,"const sync=fs.fsyncSync,rm=fs.rmdirSync;let removed=false;fs.rmdirSync=p=>{const x=rm(p);if(String(p).endsWith('/public-observation-candidate-control/lock'))removed=true;return x};fs.fsyncSync=fd=>{if(removed&&fs.readlinkSync('/proc/self/fd/'+fd).endsWith('/public-observation-candidate-control')){injected=true;throw Error('retention_lock_release_sync_failure')}return sync(fd)}");
+ assert.equal(v.injected,true);assert.equal(v.retryBlocked,true);assert.equal(v.outcome.status,'committed_candidate_uncertain');assert.equal(v.outcome.chain_state,'recovery_required');assert.equal(Object.hasOwn(v.outcome,'receipt'),false);assert.equal(f.get(f.a).events.at(-1).type,'consumed');assert.equal(v.outcome.journal_sha256,H(readFileSync(f.a.path)));
+ const control=join(f.repo,'.integratech/public-observation-candidate-control');assert.throws(()=>lstatSync(join(control,'lock')),{code:'ENOENT'});assert.ok(readdirSync(control).includes('pending.json'));
+});
+
+test('final retention intent rename fsync uncertainty leaves audit record and never returns result',async t=>{
+ const {f,v}=await childConsumeFault(t,"const sync=fs.fsyncSync,rename=fs.renameSync;let moved=false;fs.renameSync=(p,q)=>{const x=rename(p,q);if(String(p).endsWith('/public-observation-candidate-control/pending.json')&&String(q).endsWith('.released.json'))moved=true;return x};fs.fsyncSync=fd=>{if(moved&&fs.readlinkSync('/proc/self/fd/'+fd).endsWith('/public-observation-candidate-control')){injected=true;throw Error('retention_final_marker_sync_failure')}return sync(fd)}");
+ assert.equal(v.injected,true);assert.equal(v.retryBlocked,true);assert.equal(v.outcome.status,'committed_candidate_uncertain');assert.equal(v.outcome.chain_state,'recovery_required');assert.equal(Object.hasOwn(v.outcome,'receipt'),false);const last=f.get(f.a).events.at(-1);assert.equal(last.type,'consumed');assert.equal(v.outcome.journal_sha256,H(readFileSync(f.a.path)));
+ const control=join(f.repo,'.integratech/public-observation-candidate-control');assert.deepEqual(readdirSync(control),[last.result_sha256+'.released.json']);const m=await import(f.lib('public-observation-local-candidate-store'));const read=m.inspectRetainedLocalCandidate({project:'fiction',resultSha256:last.result_sha256});assert.equal(read.recovery_required,true);assert.equal(read.authority,'none');assert.equal(Object.hasOwn(read,'receipt'),false);
+});

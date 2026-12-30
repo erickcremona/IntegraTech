@@ -1,0 +1,141 @@
+// Private draft only. An installed policy and actual cryptographic verifier
+// must mint DIFFERENT live reservations later. No dispatch or receipt API.
+import {createHash,randomBytes} from 'node:crypto';
+import {isIP} from 'node:net';
+import {fileURLToPath} from 'node:url';
+import {resolve,relative,isAbsolute} from 'node:path';
+import {lstatSync,realpathSync,mkdirSync,readdirSync,openSync,fstatSync,writeFileSync,fsyncSync,closeSync,constants} from 'node:fs';
+import {contained,assertNoLinks} from './paths.mjs';
+import {readTechnicalFileSnapshot} from './technical-research.mjs';
+import {inspectCurrentSelection,inspectPrivateDraftSelection,parseStrict} from './current-capability-check.mjs';
+import {inspectPreparation} from './domain-specialist.mjs';
+import {publicHttps} from './domain-research.mjs';
+import {overlaps} from './project-locations.mjs';
+const ROOT=resolve(fileURLToPath(new URL('../../../../',import.meta.url)));
+const SHA=x=>createHash('sha256').update(x).digest('hex'),cap=128*1024,batchCap=64*1024;
+const need=x=>{if(!x)throw Error('remote_draft_invalid');};
+const object=x=>x&&typeof x==='object'&&!Array.isArray(x);
+const exact=(x,k)=>need(object(x)&&Object.keys(x).length===k.length&&k.every(v=>Object.hasOwn(x,v)));
+const hex=(x,n=64)=>typeof x==='string'&&x.length===n&&/^[a-f0-9]+$/.test(x);
+const projectId=x=>typeof x==='string'&&/^[a-z0-9][a-z0-9-]{0,59}$/.test(x);
+const label=x=>typeof x==='string'&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(x)&&x.length<=80;
+const prepPath=x=>typeof x==='string'&&/^references\/current-[a-zA-Z0-9][a-zA-Z0-9_-]{0,90}\.json$/.test(x);
+const canonical=(v,d=0)=>{need(d<=64);if(Array.isArray(v))return v.map(x=>canonical(x,d+1));if(object(v))return Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k],d+1)]));return v;};
+const bytes=v=>Buffer.from(JSON.stringify(canonical(v))+'\n');
+const strict=b=>{const v=parseStrict(b);need(bytes(v).equals(b));return v;};
+const nowMs=x=>{need(typeof x==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(x));const t=Date.parse(x);need(Number.isFinite(t)&&new Date(t).toISOString()===x);return t;};
+const stable=(a,b)=>a.dev===b.dev&&a.ino===b.ino;
+const flags=Object.freeze({authority:'none',dispatch_authorized:false,approval:false,business_authorized:false,execution_authorized:false,gate_effect:'none'});
+function directory(p,{privateDir=false,managerDir=false}={}){
+ assertNoLinks(p);const a=lstatSync(p);need(a.isDirectory()&&!a.isSymbolicLink()&&realpathSync(p)===p);
+ if(privateDir)need(process.platform==='linux'&&a.uid===process.getuid()&&(a.mode&0o077)===0);
+ if(managerDir)need(process.platform==='linux'&&a.uid===process.getuid()&&(a.mode&0o022)===0);
+ return {dev:a.dev,ino:a.ino};
+}
+function checkRoot(){need(process.platform==='linux');directory(ROOT,{managerDir:true});directory(contained(ROOT,'.integratech'),{managerDir:true});directory(contained(ROOT,'.integratech/projects'),{managerDir:true});}
+function absent(p){assertNoLinks(p);try{lstatSync(p);return false;}catch(e){if(e.code==='ENOENT')return true;throw e;}}
+function pathFor(project){need(projectId(project));return contained(ROOT,'.integratech/public-source-observations/'+project);}
+function sourceUrl(x){
+ need(typeof x==='string'&&x.length<=2048&&!x.includes('?')&&!x.includes('#'));
+ const u=publicHttps(x);need(u.href===x&&!u.username&&!u.password&&!u.port&&!isIP(u.hostname));return x;
+}
+function snapshot(project,preparationFile){
+ checkRoot();need(projectId(project)&&prepPath(preparationFile));
+ const control=contained(ROOT,'.integratech/projects/'+project),controlId=directory(control,{managerDir:true}),rootId=directory(ROOT,{managerDir:true}),integratechId=directory(contained(ROOT,'.integratech'),{managerDir:true}),projectsId=directory(contained(ROOT,'.integratech/projects'),{managerDir:true}),observed=new Map();
+ let total=0;
+ const file=(p,max=cap)=>{
+  const full=contained(ROOT,p),r=readTechnicalFileSnapshot(full,max);total+=r.bytes.length;need(total<=8*1024*1024);
+  observed.set(p,{sha256:SHA(r.bytes),identity:r.identity});return parseStrict(r.bytes);
+ };
+ const rel='.integratech/projects/'+project+'/',m=file('project.json');
+ need(m.schema_version===1&&m.is_model===true&&typeof m.name==='string'&&/^[A-Z][A-Za-z0-9]{0,49}$/.test(m.name));
+ need(resolve(ROOT,'tools',m.name+'.IA.Toolkit','scripts','lib')===resolve(fileURLToPath(new URL('.',import.meta.url))));
+ const i=file(rel+'project.json'),l=file(rel+'project-link.json'),s=file(rel+'references/project-state.json');
+ need(i.id===project&&i.mode==='attached'&&i.is_model===false&&l.id===project&&l.mode==='attached'&&l.schema_version===1&&hex(l.binding_id,32)&&typeof l.source_root==='string'&&isAbsolute(l.source_root));
+ const sourceId=directory(l.source_root);
+ need(!overlaps(ROOT,l.source_root)&&!overlaps(l.source_root,ROOT)&&s.project_mode==='attached'&&s.source_binding_sha256===observed.get(rel+'project-link.json').sha256&&s.context_path==='references/business-context.json'&&!Object.hasOwn(s,'current_capability_origin'));
+ const context=file(rel+s.context_path),draft=file(rel+preparationFile),checked=inspectPreparation({context,preparation:draft});
+ need(draft.sources.length<=12&&draft.sources.every(x=>!Object.hasOwn(x,'receipt')));
+ const f='tools/'+m.name+'.IA.Toolkit/fabrica/';
+ const baseline=file(f+'template-baseline.json'),manifest=file(f+'project-template.json'),catalog=file(f+'team/catalog.yaml');file(f+'team/contracts/domain-preparation.schema.json');
+ need(object(baseline.files)&&Array.isArray(manifest.files)&&Array.isArray(catalog.specialists));
+ const role=new Map(catalog.specialists.map(x=>[x.name,x.skill]));
+ for(const x of draft.capability_recommendations?.items??[])if(x.scope==='toolkit_builtin'){
+  need(['skills','agents'].includes(x.category));const name=x.category==='skills'?x.name:role.get(x.name);need(label(name));
+  const p=f+'skills/'+name+'/SKILL.md';need(manifest.files.includes(p)&&hex(baseline.files[p]));
+  // Skill is text, not JSON, bound to the same canonical local baseline.
+  const q=readTechnicalFileSnapshot(contained(ROOT,p),256*1024);total+=q.bytes.length;need(total<=8*1024*1024);
+  need(SHA(Buffer.from(new TextDecoder('utf-8',{fatal:true}).decode(q.bytes).replaceAll('\r\n','\n')))===baseline.files[p]);
+  observed.set(p,{sha256:SHA(q.bytes),identity:q.identity});
+ }
+ const declared=new Set(draft.sources.map(x=>x.id)),used=new Set();
+ for(const row of [...draft.coverage,...draft.synthesis,...(draft.capability_recommendations?.items??[])])for(const id of row.source_ids){need(declared.has(id));used.add(id);}
+ const sources=draft.sources.filter(x=>x.required||used.has(x.id)).map(x=>{need(typeof x.id==='string'&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(x.id));return {id:x.id,url:sourceUrl(x.url)};});need(sources.length>0);
+ const data={root:rootId,integratech:integratechId,projects:projectsId,control:controlId,source:sourceId,project_id:project,preparation_path:preparationFile,context_sha256:checked.context_sha256,preparation_sha256:checked.preparation_sha256,files:[...observed].sort((a,b)=>a[0].localeCompare(b[0]))};
+ return {digest:SHA(bytes(data)),read_set_sha256:SHA(JSON.stringify(data.files.map(([p,r])=>[p,r.sha256]))),sources};
+}
+function requestFor(source,number,issued,expires){
+ return {schema:'public-source-observation-request-v1',request_id:randomBytes(16).toString('hex'),nonce:randomBytes(32).toString('hex'),purpose:'collect',issued_at:issued,expires_at:expires,source:{alias:'s'+String(number).padStart(2,'0'),requested_url:source.url,allowed_final_urls:[source.url],max_bytes:1048576}};
+}
+function checkRecord(r,project,live){
+ exact(r,['schema','project_id','preparation_path','scope','selection_sha256','requests','authority','dispatch_authorized','gate_effect']);
+ need(r.schema==='private-public-observation-draft-batch-v1'&&r.project_id===project&&prepPath(r.preparation_path)&&r.scope==='local_draft_never_dispatch'&&r.selection_sha256===live.digest&&r.authority==='none'&&r.dispatch_authorized===false&&r.gate_effect==='none');
+ need(Array.isArray(r.requests)&&r.requests.length===live.sources.length);const nonces=new Set(),ids=new Set(),issued=new Set();
+ for(let i=0;i<r.requests.length;i++){
+  const x=r.requests[i],source=live.sources[i];exact(x,['source_id','request_sha256','request']);need(x.source_id===source.id&&x.request_sha256===SHA(bytes(x.request)));
+  const q=x.request;exact(q,['schema','request_id','nonce','purpose','issued_at','expires_at','source']);
+  need(q.schema==='public-source-observation-request-v1'&&q.purpose==='collect'&&hex(q.nonce)&&hex(q.request_id,32)&&!nonces.has(q.nonce)&&!ids.has(q.request_id));
+  need(nowMs(q.expires_at)-nowMs(q.issued_at)===1800000&&nowMs(q.issued_at)<=Date.now());nonces.add(q.nonce);ids.add(q.request_id);issued.add(q.issued_at);
+  exact(q.source,['alias','requested_url','allowed_final_urls','max_bytes']);
+  need(q.source.alias==='s'+String(i+1).padStart(2,'0')&&q.source.requested_url===source.url&&Array.isArray(q.source.allowed_final_urls)&&q.source.allowed_final_urls.length===1&&q.source.allowed_final_urls[0]===source.url&&q.source.max_bytes===1048576);
+ }
+ need(issued.size===1);
+}
+function fsyncDir(p,expected,privateDir=true){const current=directory(p,{privateDir});need(stable(current,expected));const fd=openSync(p,constants.O_RDONLY|constants.O_DIRECTORY|constants.O_NOFOLLOW);try{need(stable(fstatSync(fd),expected));fsyncSync(fd);}finally{closeSync(fd);}}
+function createBatch(marker,record,selected){
+ const content=bytes(record);need(content.length<=batchCap); // predictable invalid output must not mark manager
+ const parent=resolve(marker,'..');assertNoLinks(parent);
+ if(absent(parent)){const grand=resolve(parent,'..'),grandId=directory(grand);need(lstatSync(grand).uid===process.getuid());mkdirSync(parent,{mode:0o700});fsyncDir(grand,grandId,false);}
+ const parentId=directory(parent,{privateDir:true});
+ selected.assertUnchanged(); // still no marker, prior v1 guard available.
+ mkdirSync(marker,{mode:0o700}); // exclusive; no retry/removal even if partial
+ const own=directory(marker,{privateDir:true});fsyncDir(parent,parentId);
+ const p=contained(marker,'draft.json');let fd;
+ try{
+  fd=openSync(p,constants.O_WRONLY|constants.O_CREAT|constants.O_EXCL|constants.O_NOFOLLOW,0o600);
+  const id=fstatSync(fd);need(id.isFile()&&id.nlink===1&&id.uid===process.getuid());
+  writeFileSync(fd,content);fsyncSync(fd);need(stable(id,lstatSync(p)));need(stable(own,directory(marker,{privateDir:true})));
+ }finally{if(fd!==undefined)closeSync(fd);}
+ fsyncDir(marker,own);fsyncDir(parent,parentId);
+ const recheck=snapshot(record.project_id,record.preparation_path),authoritative=inspectPrivateDraftSelection({project:record.project_id,preparationFile:record.preparation_path});need(recheck.read_set_sha256===authoritative.read_set_sha256);checkRecord(record,record.project_id,recheck);
+ const raw=readTechnicalFileSnapshot(p,batchCap);need(raw.bytes.equals(content)&&stable(own,directory(marker,{privateDir:true})));
+}
+export function stagePrivateObservationDraft(input){
+ exact(input,['project','preparationFile','purpose']);const {project,preparationFile,purpose}=input;
+ checkRoot();need(projectId(project)&&prepPath(preparationFile)&&purpose==='collect');
+ const marker=pathFor(project);need(absent(marker));
+ const selected=inspectCurrentSelection({project,preparationFile},{requireReceipts:false});
+ selected.assertUnchanged();
+ const live=snapshot(project,preparationFile);need(live.read_set_sha256===selected.result.read_set_sha256);const issued=new Date().toISOString(),expires=new Date(nowMs(issued)+1800000).toISOString();
+ const requests=live.sources.map((s,i)=>{const request=requestFor(s,i+1,issued,expires);return {source_id:s.id,request_sha256:SHA(bytes(request)),request};});
+ const record={schema:'private-public-observation-draft-batch-v1',project_id:project,preparation_path:preparationFile,scope:'local_draft_never_dispatch',selection_sha256:live.digest,requests,authority:'none',dispatch_authorized:false,gate_effect:'none'};
+ checkRecord(record,project,live);createBatch(marker,record,selected);
+ return Object.freeze({status:'draft_staged',batch_sha256:SHA(bytes(record)),requests:structuredClone(requests.map(x=>x.request)),...flags});
+}
+export function inspectPrivateObservationDraft(input){
+ try{
+  exact(input,['project']);checkRoot();const project=input.project,marker=pathFor(project);
+  const parent=resolve(marker,'..');
+  if(absent(parent))return Object.freeze({status:'absent',...flags});
+  const parentId=directory(parent,{privateDir:true});
+  if(absent(marker)){need(stable(parentId,directory(parent,{privateDir:true})));return Object.freeze({status:'absent',...flags});}
+  const own=directory(marker,{privateDir:true});
+  const entries=readdirSync(marker);need(entries.length===1&&entries[0]==='draft.json');
+  const p=contained(marker,'draft.json'),f=lstatSync(p);need(f.isFile()&&f.nlink===1&&f.uid===process.getuid()&&(f.mode&0o077)===0);
+  const {bytes:raw}=readTechnicalFileSnapshot(p,batchCap),r=strict(raw);need(prepPath(r.preparation_path));
+  const live=snapshot(project,r.preparation_path),authoritative=inspectPrivateDraftSelection({project,preparationFile:r.preparation_path});need(live.read_set_sha256===authoritative.read_set_sha256);checkRecord(r,project,live);
+  need(stable(parentId,directory(parent,{privateDir:true}))&&stable(own,directory(marker,{privateDir:true})));
+  need(readTechnicalFileSnapshot(p,batchCap).bytes.equals(raw));
+  return Object.freeze({status:Date.now()>nowMs(r.requests[0].request.expires_at)?'draft_expired':'draft_staged',batch_sha256:SHA(raw),request_count:r.requests.length,...flags});
+ }catch{return Object.freeze({status:'blocked',...flags});}
+}

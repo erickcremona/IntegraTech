@@ -1,0 +1,23 @@
+// V3 prospective structural local freshness, not installed trust, proof or
+// dispatch authorization. One process lifetime only; no same-boot restart.
+import {createHash,randomBytes} from 'node:crypto';
+import {readFileSync,readlinkSync,statfsSync} from 'node:fs';
+const PROC=0x9fa0,QUANTUM=10000000n,UNCERTAINTY=QUANTUM-1n,MAX_LEASE=1800000000000n,MAX_CLOCK=10n**24n;
+const H=b=>createHash('sha256').update(b).digest('hex');
+const PROCESS=H(randomBytes(32)),LEASES=new WeakMap();
+const fail=()=>{throw Error('causal_lease_invalid');};
+const need=x=>{if(!x)fail();};
+const obj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+const exact=(x,k)=>need(obj(x)&&Object.keys(x).length===k.length&&k.every(y=>Object.hasOwn(x,y)));
+const hex=(s,n=64)=>typeof s==='string'&&s.length===n&&/^[a-f0-9]+$/.test(s);
+const stable=(x,d=0)=>{need(d<32);if(Array.isArray(x)){need(x.length<=32);return x.map(y=>stable(y,d+1));}if(obj(x)){need(Object.keys(x).length<=32);return Object.fromEntries(Object.keys(x).sort().map(k=>[k,stable(x[k],d+1)]));}return x;};
+const wire=x=>Buffer.from(JSON.stringify(stable(x))+'\n');
+function clockPoint(x){exact(x,['schema','identity_sha256','process_sha256','boottime_ns']);need(x.schema==='private-causal-clock-v3'&&hex(x.identity_sha256)&&hex(x.process_sha256)&&typeof x.boottime_ns==='string'&&/^(?:0|[1-9][0-9]{0,24})$/.test(x.boottime_ns));const n=BigInt(x.boottime_ns);need(n>=0n&&n<=MAX_CLOCK&&n%QUANTUM===0n);return n;}
+function procIdentity(){for(const p of ['/proc','/proc/uptime','/proc/sys/kernel/random/boot_id'])need(statfsSync(p).type===PROC);const boot=readFileSync('/proc/sys/kernel/random/boot_id','ascii');need(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\n$/.test(boot));const mount=readlinkSync('/proc/self/ns/mnt');need(/^mnt:\[[0-9]+\]$/.test(mount));return H(wire({boot,mount}));}
+export function captureLocalCausalClock(){try{need(process.platform==='linux');const a=procIdentity(),raw=readFileSync('/proc/uptime','ascii');const m=/^([0-9]{1,16})\.([0-9]{2}) [0-9]{1,20}\.[0-9]{2}\n$/.exec(raw);need(m&&procIdentity()===a);const n=BigInt(m[1])*1000000000n+BigInt(m[2])*QUANTUM;const result={schema:'private-causal-clock-v3',identity_sha256:a,process_sha256:PROCESS,boottime_ns:String(n)};clockPoint(result);return Object.freeze(result);}catch{fail();}}
+export function inspectCausalLeaseInterval(input){try{exact(input,['start','prior','now']);const {start,prior,now}=input,a=clockPoint(start),b=clockPoint(prior),c=clockPoint(now);need([prior,now].every(x=>x.identity_sha256===start.identity_sha256&&x.process_sha256===start.process_sha256)&&a<=b&&b<=c);const worst=c+UNCERTAINTY-(a>UNCERTAINTY?a-UNCERTAINTY:0n);need(worst<=MAX_LEASE);return Object.freeze({status:'structural_local_interval_only',authority:'none',worst_elapsed_ns:String(worst),limit_ns:String(MAX_LEASE),gate_effect:'none'});}catch{fail();}}
+export function beginLocalObservationLease(){try{const start=captureLocalCausalClock(),handle=Object.freeze({}),request_id=randomBytes(16).toString('hex'),nonce=randomBytes(32).toString('hex');LEASES.set(handle,{start,prior:start,request_id,nonce,digest:null});return Object.freeze({handle,request_id,nonce,status:'local_prospective_lease',authority:'none'});}catch{fail();}}
+function record(input){exact(input,['handle','requestBytes']);const e=LEASES.get(input.handle);need(e);const r=input.requestBytes;need(Buffer.isBuffer(r)&&r.length>0&&r.length<=8192);const bytes=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(r),parsed=JSON.parse(bytes);need(obj(parsed)&&wire(parsed).equals(r)&&parsed.nonce===e.nonce&&parsed.request_id===e.request_id);let now,checked;try{now=captureLocalCausalClock();checked=inspectCausalLeaseInterval({start:e.start,prior:e.prior,now});}catch{LEASES.delete(input.handle);fail();}return {e,now,checked,digest:H(r)};}
+export function bindLocalObservationLease(input){try{const {e,now,digest}=record(input);need(e.digest===null);e.digest=digest;e.prior=now;return Object.freeze({status:'local_request_bound_only',authority:'none',gate_effect:'none',request_sha256:digest});}catch{fail();}}
+export function inspectLocalObservationLease(input){try{const {e,now,checked,digest}=record(input);need(e.digest===digest);e.prior=now;return Object.freeze({...checked,status:'structural_local_freshness_only',request_sha256:digest});}catch{fail();}}
+export function closeLocalObservationLease(input){try{inspectLocalObservationLease(input);need(LEASES.delete(input.handle));return Object.freeze({status:'local_lease_closed_only',authority:'none',gate_effect:'none'});}catch{fail();}}

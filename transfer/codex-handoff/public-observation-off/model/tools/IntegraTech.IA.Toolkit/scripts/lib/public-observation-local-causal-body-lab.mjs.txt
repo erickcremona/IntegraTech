@@ -1,0 +1,58 @@
+// Local prospective lab only: no network, no installed policy, no authority.
+// A writer intention interface is observed, not proof of a real durable writer.
+import {createHash,X509Certificate} from 'node:crypto';
+import {beginLocalObservationLease,bindLocalObservationLease,inspectLocalObservationLease,closeLocalObservationLease} from './public-observation-causal-lease.mjs';
+import {sealConfidentialSourceBody,openConfidentialSourceBody} from './public-observation-confidential-body.mjs';
+const H=b=>createHash('sha256').update(b).digest('hex'),MAX=1048576;
+const fail=()=>{throw Error('local_v3_lab_blocked')},need=x=>{if(!x)fail()};
+const exact=(x,keys)=>need(x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k)));
+const stable=x=>Array.isArray(x)?x.map(stable):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,stable(x[k])])):x;
+const wire=x=>Buffer.from(JSON.stringify(stable(x))+'\n');
+const hex=(x,n)=>typeof x==='string'&&x.length===n&&/^[a-f0-9]+$/.test(x);
+// Fictional compile-time test route only. Never install as public policy.
+const routes=Object.freeze({s01:Object.freeze({alias:'s01',requested_url:'https://example.edu/public/sample',final_url:'https://example.edu/public/sample',max_bytes:MAX,format:'text-utf8'})});
+const purposes=new Set(['collect','specialist-check','specialist-prepare','capability-report']);
+function der(b){let p=0;return {take(tag){need(p+2<=b.length&&b[p++]===tag);let n=b[p++];if(n&128){const k=n&127;need(k>0&&k<=2&&p+k<=b.length&&b[p]!==0);n=0;for(let i=0;i<k;i++)n=n*256+b[p++];need(n>=128)}need(p+n<=b.length);const v=b.subarray(p,p+n);p+=n;return v},done(){need(p===b.length)}};}
+function genericCertificate(bytes){
+ need(Buffer.isBuffer(bytes)&&bytes.length>0&&bytes.length<=2048);const c=new X509Certificate(bytes);
+ need(c.raw.equals(bytes)&&c.subject==='CN=Public observation recipient'&&c.issuer===c.subject&&c.publicKey.asymmetricKeyType==='rsa'&&c.publicKey.asymmetricKeyDetails.modulusLength===3072&&c.publicKey.asymmetricKeyDetails.publicExponent===65537n&&c.checkIssued(c)&&c.verify(c.publicKey));
+ // Narrow v1 certificate DER, no extensions, no custom serial/data fields.
+ const top=der(bytes),outer=der(top.take(48));top.done();const tbs=der(outer.take(48));
+ need(tbs.take(2).equals(Buffer.from([1])));const alg=Buffer.from('06092a864886f70d01010b0500','hex');need(tbs.take(48).equals(alg));
+ const name=der(tbs.take(48)),set=der(name.take(49)),attr=der(set.take(48));need(attr.take(6).equals(Buffer.from('550403','hex'))&&attr.take(12).equals(Buffer.from('Public observation recipient')));attr.done();set.done();name.done();
+ const dates=der(tbs.take(48));for(let i=0;i<2;i++)need(/^\d{12}Z$/.test(dates.take(23).toString('ascii')));dates.done();
+ // Exact second name from parsed subject is also constrained to one CN.
+ const subject=der(tbs.take(48)),s=der(subject.take(49)),a=der(s.take(48));need(a.take(6).equals(Buffer.from('550403','hex'))&&a.take(12).equals(Buffer.from('Public observation recipient')));a.done();s.done();subject.done();
+ const spki=tbs.take(48),expected=c.publicKey.export({type:'spki',format:'der'}),r=der(expected);need(spki.equals(r.take(48)));r.done();tbs.done();need(outer.take(48).equals(alg));const sig=outer.take(3);need(sig.length===385&&sig[0]===0);outer.done();
+ return c;
+}
+function validate(raw,certificateBytes){
+ need(Buffer.isBuffer(raw)&&raw.length>0&&raw.length<=8192);const r=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw));need(wire(r).equals(raw));
+ exact(r,['schema','request_id','nonce','purpose','source','recipient_certificate_sha256','recipient_certificate_der_base64','deadline_ms']);
+ need(r.schema==='public-source-body-request-v3'&&hex(r.request_id,32)&&hex(r.nonce,64)&&purposes.has(r.purpose)&&r.deadline_ms===25000);
+ need(typeof r.source?.alias==='string'&&Object.hasOwn(routes,r.source.alias)&&wire(r.source).equals(wire(routes[r.source.alias])));
+ genericCertificate(certificateBytes);need(r.recipient_certificate_der_base64===certificateBytes.toString('base64')&&r.recipient_certificate_sha256===H(certificateBytes));return r;
+}
+export function sealLocalFixture(input){exact(input,['requestBytes','body','certificateBytes']);validate(input.requestBytes,input.certificateBytes);const x=sealConfidentialSourceBody(input);return Object.freeze({descriptorBytes:x.descriptorBytes,ciphertext:x.ciphertext});}
+export function createLocalObservationLab(input){
+ exact(input,['writeIntent']);need(typeof input.writeIntent==='function');const states=new WeakMap();
+ return Object.freeze({
+ begin(x){let session,raw;try{
+  exact(x,['alias','purpose','certificateBytes']);need(Object.hasOwn(routes,x.alias)&&purposes.has(x.purpose));genericCertificate(x.certificateBytes);
+  session=beginLocalObservationLease();const certificateBytes=Buffer.from(x.certificateBytes);
+  raw=wire({schema:'public-source-body-request-v3',request_id:session.request_id,nonce:session.nonce,purpose:x.purpose,source:routes[x.alias],recipient_certificate_sha256:H(certificateBytes),recipient_certificate_der_base64:certificateBytes.toString('base64'),deadline_ms:25000});
+  validate(raw,certificateBytes);const b=bindLocalObservationLease({handle:session.handle,requestBytes:raw});
+  const e=Object.freeze({type:'reserved',request_id:session.request_id,nonce:session.nonce,request_sha256:b.request_sha256,alias:x.alias,purpose:x.purpose});
+  const result=input.writeIntent(e);exact(result,['status','durability','authority','request_sha256']);need(result.status==='private_local_intent_only'&&result.durability==='fsync_observed'&&result.authority==='none'&&result.request_sha256===H(raw));
+  inspectLocalObservationLease({handle:session.handle,requestBytes:raw});
+  states.set(session.handle,{raw,certificateBytes});return Object.freeze({handle:session.handle,requestBytes:Buffer.from(raw),authority:'none'});
+ }catch{if(session&&raw)try{closeLocalObservationLease({handle:session.handle,requestBytes:raw})}catch{}fail()}},
+ consume(x){let e;try{
+  e=states.get(x?.handle);need(e);states.delete(x.handle);exact(x,['handle','requestBytes','descriptorBytes','ciphertext','privateKey']);
+  need(Buffer.isBuffer(x.requestBytes)&&x.requestBytes.equals(e.raw));validate(e.raw,e.certificateBytes);
+  inspectLocalObservationLease({handle:x.handle,requestBytes:e.raw});
+  const result=openConfidentialSourceBody({requestBytes:e.raw,descriptorBytes:x.descriptorBytes,ciphertext:x.ciphertext,certificateBytes:e.certificateBytes,privateKey:x.privateKey});
+  closeLocalObservationLease({handle:x.handle,requestBytes:e.raw});return result;
+ }catch{if(e)try{closeLocalObservationLease({handle:x.handle,requestBytes:e.raw})}catch{}fail()}}
+ });
+}

@@ -1,0 +1,97 @@
+"""OFF prospective timed V3.1 envelope; no official proof, policy, or dispatch.
+Historical V3 transport codec is unchanged and intentionally rejects successor.
+"""
+import calendar,datetime,math,re,time
+from urllib.parse import urlsplit
+import transport as v3
+
+MAX_BRACKET_NS=20_000_000
+MAX_LEASE_NS=1_800_000_000_000
+MAX_RAW=1048576
+PROFILE='producer-monotonic-utc-bracket-v3.1'
+SCHEMA='public-source-confidential-envelope-v3.1'
+class TimingError(Exception):pass
+def fail():raise TimingError('v31_timing_invalid') from None
+def need(x):
+ if not x:fail()
+def exact(x,k):need(type(x) is dict and set(x)==set(k))
+def canonical(x):return v3.canonical(x)
+def sha(b):return v3.sha(b)
+def integer(v,cap):
+ need(type(v) is str and re.fullmatch(r'(?:0|[1-9][0-9]{0,15})',v) is not None)
+ n=int(v);need(n<=cap);return n
+# Signed observation timestamps have exact six fractional digits and denote
+# explicit lower/upper bounds, not precision-free point claims.
+def utc_point(s,signed=False):
+ need(type(s) is str)
+ m=re.fullmatch(r'(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,6}))?Z',s);need(m and (not signed or m[2] is not None and len(m[2])==6))
+ d=datetime.datetime.strptime(m[1],'%Y-%m-%dT%H:%M:%S').replace(tzinfo=datetime.timezone.utc)
+ need(2000<=d.year<=2200 and d.strftime('%Y-%m-%dT%H:%M:%S')==m[1]);point=calendar.timegm(d.utctimetuple())*1_000_000_000+int((m[2] or '').ljust(6,'0'))*1000
+ # Same conservative precision treatment as V3 provenance: +/- last
+ # reported decimal unit minus one nanosecond, never pretend second exact.
+ uncertainty=10**(9-len(m[2] or ''))-1
+ return point if signed else (point-uncertainty,point+uncertainty,point)
+def format_us(n):
+ sec,us=divmod(n,1_000_000);d=datetime.datetime.fromtimestamp(sec,datetime.timezone.utc)
+ return d.strftime('%Y-%m-%dT%H:%M:%S')+f'.{us:06d}Z'
+def paired():
+ lo=time.time_ns();mono=time.monotonic_ns();hi=time.time_ns()
+ need(lo<=hi and hi-lo<=MAX_BRACKET_NS)
+ return (lo,mono,hi)
+def measure_local_fixture(reader):
+ """Local calibration only; caller supplies local fictional fixture reader.
+ No source route, authorization, physical clock attestation or external GET."""
+ try:
+  need(callable(reader));a=paired();body=reader();b=paired()
+  need(type(body) is bytes and 0<len(body)<=MAX_RAW)
+  res=time.get_clock_info('monotonic')
+  need(res.monotonic and not res.adjustable and math.isfinite(res.resolution) and 0<res.resolution<=.001)
+  q=max(1,math.ceil(res.resolution*1_000_000_000));elapsed=b[1]-a[1]
+  need(elapsed>2*q)
+  observation={'clock_profile':PROFILE,'start_utc_lower':format_us(a[0]//1000),'start_utc_upper':format_us((a[2]+999)//1000),'end_utc_lower':format_us(b[0]//1000),'end_utc_upper':format_us((b[2]+999)//1000),'elapsed_ns_lower':str(elapsed-2*q),'elapsed_ns_upper':str(elapsed+2*q)}
+  timing(observation,25000);return body,observation
+ except Exception:fail()
+def timing(o,deadline_ms):
+ exact(o,('clock_profile','start_utc_lower','start_utc_upper','end_utc_lower','end_utc_upper','elapsed_ns_lower','elapsed_ns_upper'))
+ need(o['clock_profile']==PROFILE and type(deadline_ms) is int and deadline_ms==25000)
+ a,b,c,d=(utc_point(o[k],True) for k in ('start_utc_lower','start_utc_upper','end_utc_lower','end_utc_upper'))
+ need(a<=b<c<=d and b-a<=MAX_BRACKET_NS and d-c<=MAX_BRACKET_NS)
+ cap=deadline_ms*1_000_000;x=integer(o['elapsed_ns_lower'],cap);y=integer(o['elapsed_ns_upper'],cap)
+ wall_min=c-b;wall_max=d-a
+ # Reject incoherent interval, skew, overlap, excess, and intentionally
+ # broad monotonic range. Both clocks must be consistent without retiming.
+ need(0<x<=y<=cap and y-x<=2_000_000 and 0<wall_min<=wall_max<=cap and max(wall_min,x)<=min(wall_max,y))
+ return a,b,c,d,x,y
+def bindings(request,descriptor,ciphertext):
+ q=v3.bounded_json(request,8192);exact(q,('schema','request_id','nonce','purpose','source','recipient_certificate_sha256','recipient_certificate_der_base64','deadline_ms'))
+ need(q['schema']=='public-source-body-request-v3' and v3.hexn(q['request_id'],32) and v3.hexn(q['nonce']) and q['purpose'] in v3.PURPOSES and type(q['deadline_ms']) is int and q['deadline_ms']==25000 and v3.hexn(q['recipient_certificate_sha256']))
+ cert=v3.b64d(q['recipient_certificate_der_base64'],2048);need(sha(cert)==q['recipient_certificate_sha256']);root=v3.Der(cert);root.take(0x30);root.done()
+ source=q['source'];exact(source,('alias','requested_url','final_url','max_bytes','format'));need(type(source['alias']) is str and re.fullmatch(r's(?:0[1-9]|1[0-2])',source['alias']) is not None and type(source['max_bytes']) is int and source['max_bytes']==MAX_RAW and source['format'] in ('text-utf8','pdf-envelope'))
+ url=source['requested_url'];need(type(url) is str and len(url)<=2048 and source['final_url']==url and not any(c in url for c in '#?\\'));u=urlsplit(url);need(u.scheme=='https' and u.hostname and '.' in u.hostname and not u.username and not u.password and u.port is None)
+ d=v3.bounded_json(descriptor,8192);exact(d,('schema','scope','algorithm','request_sha256','recipient_certificate_sha256','source_url_sha256','format','content_sha256','bytes','ciphertext_sha256','ciphertext_bytes','authority','gate_effect'))
+ need(type(ciphertext) is bytes and 0<len(ciphertext)<=v3.MAX_CMS and d['schema']=='public-source-confidential-body-v3' and d['scope']=='public_source_ciphertext_only' and d['algorithm']==v3.ALG and d['request_sha256']==sha(request) and d['recipient_certificate_sha256']==q['recipient_certificate_sha256'] and d['source_url_sha256']==sha(url.encode('utf-8')) and d['format']==source['format'] and v3.hexn(d['content_sha256']) and type(d['bytes']) is int and 0<d['bytes']<=source['max_bytes'] and type(d['ciphertext_bytes']) is int and d['ciphertext_bytes']==len(ciphertext) and d['ciphertext_sha256']==sha(ciphertext) and d['authority']=='none' and d['gate_effect']=='none')
+ encrypted=v3.cms_profile(ciphertext);need(d['bytes']<encrypted<=d['bytes']+8196)
+ return q,{'schema':SCHEMA,'scope':'public_only_no_project_binding','nonce':q['nonce'],'request_sha256':sha(request),'alias':source['alias'],'purpose':q['purpose'],'body_descriptor_sha256':sha(descriptor),'ciphertext_sha256':sha(ciphertext),'ciphertext_bytes':len(ciphertext),'authority':'none','gate_effect':'none'}
+def build_timed_envelope(request,descriptor,ciphertext,observation):
+ try:
+  q,e=bindings(request,descriptor,ciphertext);timing(observation,q['deadline_ms']);e['observation']=observation;out=canonical(e);need(len(out)<=8192);return out
+ except Exception:fail()
+def dsse_pae(payload_type,payload):
+ need(type(payload_type) is str and payload_type=='application/vnd.in-toto+json' and type(payload) is bytes and 0<len(payload)<=16384)
+ return b'DSSEv1 '+str(len(payload_type.encode())).encode()+b' '+payload_type.encode()+b' '+str(len(payload)).encode()+b' '+payload
+def dsse_subject(dsse,envelope):
+ d=v3.bounded_json(dsse,65536,False);exact(d,('payloadType','payload','signatures'));need(d['payloadType']=='application/vnd.in-toto+json' and type(d['signatures']) is list and len(d['signatures'])==1);exact(d['signatures'][0],('sig',));v3.b64d(d['signatures'][0]['sig'],8192)
+ payload=v3.b64d(d['payload'],16384);s=v3.bounded_json(payload,16384,False);exact(s,('_type','subject','predicateType','predicate'));need(s['_type']=='https://in-toto.io/Statement/v1' and s['subject']==[{'name':'envelope.json','digest':{'sha256':sha(envelope)}}]);return sha(payload)
+def official_bounds(o,timing_fields):
+ exact(o,('issued_at','expires_at','run_created_at','job_started_at','job_completed_at','tlog_timestamp','tlog_integrated_time'))
+ issue,expire,run,start,end,tlog=(utc_point(o[k]) for k in ('issued_at','expires_at','run_created_at','job_started_at','job_completed_at','tlog_timestamp'))
+ integ=integer(o['tlog_integrated_time'],10**12);a,b,c,d,_,_=timing_fields
+ need(tlog[2]==integ*1_000_000_000)
+ need(0<expire[0]-issue[1] and expire[1]-issue[0]<=MAX_LEASE_NS and issue[1]<=run[0] and run[1]<=start[0] and start[1]<=a and b<c and d<=tlog[0] and tlog[1]<=end[0] and end[1]<=expire[0])
+def inspect_timed_envelope(*,request,descriptor,ciphertext,envelope,official,expected_request_sha256,dsse):
+ try:
+  need(v3.hexn(expected_request_sha256) and sha(request)==expected_request_sha256)
+  q,e=bindings(request,descriptor,ciphertext);actual=v3.bounded_json(envelope,8192);exact(actual,(*e.keys(),'observation'));need(all(actual[k]==value and type(actual[k]) is type(value) for k,value in e.items()))
+  t=timing(actual['observation'],q['deadline_ms']);official_bounds(official,t);payload_sha=dsse_subject(dsse,envelope)
+  return {'status':'structural_timing_only','authority':'none','gate_effect':'none','approval':False,'execution_authorized':False,'dispatch_authorized':False,'source_elapsed_verified':False,'official_lookup_verified':False,'official_signature_verified':False,'tlog_verified':False,'clock_correlation_verified':False,'cms_decrypted':False,'request_sha256':sha(request),'envelope_sha256':sha(envelope),'descriptor_sha256':sha(descriptor),'ciphertext_sha256':sha(ciphertext),'dsse_payload_sha256':payload_sha}
+ except Exception:fail()

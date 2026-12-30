@@ -1,0 +1,79 @@
+import base64,hashlib,io,json,os,pathlib,subprocess,tempfile,unittest
+import transport as t
+
+def canon(x):return (json.dumps(x,sort_keys=True,separators=(',',':'),ensure_ascii=True,allow_nan=False)+'\n').encode('ascii')
+def sha(b):return hashlib.sha256(b).hexdigest()
+def b64(b):return base64.b64encode(b).decode('ascii')
+BIND={'nonce':'a'*64,'request_sha256':'b'*64,'alias':'s03','purpose':'collect'}
+MAX=1048576
+ALG='cms-auth-enveloped-rsa3072-oaep-sha256-mgf1-sha256-aes256-gcm-v1'
+def make_fixture():
+ # Actual 1MiB fictional QA body, never a file or a log. No private key is
+ # retained: OpenSSL generates ephemeral RSA3072 and discards key to /dev/null.
+ raw=(b'Fictional public calibration.\n'*((MAX//30)+2))[:MAX]
+ if len(raw)<MAX: raw+=b'x'*(MAX-len(raw))
+ with tempfile.TemporaryDirectory(prefix='v3-transport-public-cert-') as d:
+  cert=pathlib.Path(d)/'public.pem';subprocess.run(['/usr/bin/openssl','req','-new','-x509','-newkey','rsa:3072','-nodes','-days','1','-subj','/CN=Fictional public QA','-keyout','/dev/null','-out',str(cert)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,timeout=20)
+  cert_der=subprocess.check_output(['/usr/bin/openssl','x509','-in',str(cert),'-outform','DER'],stderr=subprocess.DEVNULL,timeout=5);cert_pem=cert.read_bytes()
+  inner={'schema':'public-source-body-inner-v3','request_sha256':BIND['request_sha256'],'recipient_certificate_sha256':sha(cert_der),'source_url_sha256':'c'*64,'format':'text-utf8','content_sha256':sha(raw),'bytes':len(raw)};meta=canon(inner)
+  cipher=subprocess.check_output(['/usr/bin/openssl','cms','-encrypt','-binary','-aes-256-gcm','-outform','DER','-recip',str(cert),'-keyopt','rsa_padding_mode:oaep','-keyopt','rsa_oaep_md:sha256','-keyopt','rsa_mgf1_md:sha256'],input=len(meta).to_bytes(4,'big')+meta+raw,stderr=subprocess.DEVNULL,timeout=20)
+ body=canon({'schema':'public-source-confidential-body-v3','scope':'public_source_ciphertext_only','algorithm':ALG,**{k:v for k,v in inner.items() if k!='schema'},'ciphertext_sha256':sha(cipher),'ciphertext_bytes':len(cipher),'authority':'none','gate_effect':'none'})
+ envelope=canon({'schema':'public-source-confidential-envelope-v3','scope':'public_only_no_project_binding',**BIND,'body_descriptor_sha256':sha(body),'ciphertext_sha256':sha(cipher),'ciphertext_bytes':len(cipher),'authority':'none','gate_effect':'none'})
+ # Synthetic DSSE bundle for byte transport only. Signature/certificate are
+ # deliberately non-cryptographic fixtures, so no attestation authority claim.
+ statement={'_type':'https://in-toto.io/Statement/v1','subject':[{'name':'envelope.json','digest':{'sha256':sha(envelope)}}],'predicateType':'https://slsa.dev/provenance/v1','predicate':{'buildDefinition':{'buildType':'https://actions.github.io/buildtypes/workflow/v1','externalParameters':{'workflow':{'ref':'refs/heads/dot/v3-lab','repository':'https://github.com/erickcremona/IntegraTech','path':'.github/workflows/public-v3-lab.yml'}},'internalParameters':{'github':{'event_name':'push','repository_id':'1443091622','repository_owner_id':'59920435','runner_environment':'github-hosted'}},'resolvedDependencies':[{'uri':'git+https://github.com/erickcremona/IntegraTech@refs/heads/dot/v3-lab','digest':{'gitCommit':'d'*40}}]},'runDetails':{'builder':{'id':'https://github.com/erickcremona/IntegraTech/.github/workflows/public-v3-lab.yml@refs/heads/dot/v3-lab'},'metadata':{'invocationId':'https://github.com/erickcremona/IntegraTech/actions/runs/123/attempts/1'}}}}
+ dsig=b64(b'fixture signature not verified');payload=canon(statement);checkpoint='rekor.sigstore.dev - 123\n2\n'+b64(b'r'*32)+'\n\n— rekor.sigstore.dev '+b64(b'fixture checkpoint signature')+'\n'
+ tlogbody=canon({'kind':'dsse','apiVersion':'0.0.1','spec':{'envelopeHash':{'algorithm':'sha256','value':'d'*64},'payloadHash':{'algorithm':'sha256','value':sha(payload)},'signatures':[{'signature':dsig,'verifier':b64(cert_pem)}]}})
+ bundle=canon({'mediaType':'application/vnd.dev.sigstore.bundle.v0.3+json','verificationMaterial':{'certificate':{'rawBytes':b64(cert_der)},'tlogEntries':[{'logIndex':'1','logId':{'keyId':b64(b'k'*32)},'kindVersion':{'kind':'dsse','version':'0.0.1'},'integratedTime':'123','inclusionPromise':{'signedEntryTimestamp':b64(b'fixture signed time')},'inclusionProof':{'logIndex':'1','rootHash':b64(b'r'*32),'treeSize':'2','hashes':[b64(b'h'*32)],'checkpoint':{'envelope':checkpoint}},'canonicalizedBody':b64(tlogbody)}],'timestampVerificationData':{}},'dsseEnvelope':{'payload':b64(payload),'payloadType':'application/vnd.in-toto+json','signatures':[{'sig':dsig}]}})
+ return raw,{'body_descriptor':body,'ciphertext':cipher,'envelope':envelope,'bundle':bundle}
+class TransportTests(unittest.TestCase):
+ @classmethod
+ def setUpClass(cls):cls.raw,cls.parts=make_fixture()
+ def test_actual_large_ciphertext_roundtrip(self):
+  self.assertEqual(len(self.raw),MAX);self.assertGreater(len(self.parts['ciphertext']),MAX);self.assertLessEqual(len(self.parts['ciphertext']),MAX+16384)
+  lines=t.encode(BIND,self.parts);self.assertGreater(len(lines),600);self.assertTrue(all(type(x) is bytes and len(x)<=4096 for x in lines));self.assertNotIn(self.raw[:80],b''.join(lines));self.assertNotIn(b'PRIVATE KEY',b''.join(lines))
+  r=t.decode(iter(lines),BIND);self.assertEqual(r.status,'structural_transport_only');self.assertEqual(r.authority,'none');self.assertEqual(r.gate_effect,'none');self.assertEqual(dict(r.payloads),self.parts)
+ def test_tamper_order_duplicate_truncate_and_wrong_request(self):
+  lines=t.encode(BIND,self.parts)
+  for bad in [lines[:-1],lines[:4]+lines[3:],lines[:3]+[lines[4],lines[3]]+lines[5:],lines+[lines[-1]],lines[:1]+[b'not-json\n']+lines[2:]]:
+   with self.subTest(size=len(bad)),self.assertRaisesRegex(t.TransportError,'v3_transport_invalid'):t.decode(iter(bad),BIND)
+  for key,value in [('request_sha256','e'*64),('nonce','e'*64),('alias','s04'),('purpose','specialist-check')]:
+   with self.subTest(key=key),self.assertRaises(t.TransportError):t.decode(iter(lines),{**BIND,key:value})
+ def test_tampered_chunk_base64_and_descriptor(self):
+  lines=t.encode(BIND,self.parts);row=json.loads(lines[2]);old=row['data_base64'];row['data_base64']=('A' if old[0]!='A' else 'B')+old[1:];bad=lines[:2]+[canon(row)]+lines[3:]
+  with self.assertRaises(t.TransportError):t.decode(iter(bad),BIND)
+  row=json.loads(lines[2]);row['data_base64']+='\n';bad=lines[:2]+[canon(row)]+lines[3:]
+  with self.assertRaises(t.TransportError):t.decode(iter(bad),BIND)
+  header=json.loads(lines[0]);header['descriptor']['binding']['alias']='s04';bad=[canon(header)]+lines[1:]
+  with self.assertRaises(t.TransportError):t.decode(iter(bad),BIND)
+ def test_no_raw_or_private_fields_and_atomic_emit_error(self):
+  for parts in [{**self.parts,'ciphertext':self.raw},{**self.parts,'body_descriptor':canon({**json.loads(self.parts['body_descriptor']),'private_id':'DO-NOT-LOG'})},{**self.parts,'envelope':canon({**json.loads(self.parts['envelope']),'source_body':'DO-NOT-LOG'})},{**self.parts,'request':b'DO-NOT-LOG'}]:
+   out=io.BytesIO()
+   with self.assertRaises(t.TransportError):t.emit(BIND,parts,out)
+   self.assertEqual(out.getvalue(),b'')
+  with self.assertRaises(t.TransportError):t.encode({**BIND,'private_project':'DO-NOT-LOG'},self.parts)
+ def test_bundle_subject_and_descriptor_strict(self):
+  b=json.loads(self.parts['bundle']);s=json.loads(base64.b64decode(b['dsseEnvelope']['payload']));s['subject'][0]['digest']['sha256']='f'*64;b['dsseEnvelope']['payload']=b64(canon(s))
+  with self.assertRaises(t.TransportError):t.encode(BIND,{**self.parts,'bundle':canon(b)})
+  d=json.loads(self.parts['body_descriptor']);d['bytes']=MAX+1
+  with self.assertRaises(t.TransportError):t.encode(BIND,{**self.parts,'body_descriptor':canon(d)})
+ def test_attestation_public_shape_and_error_redaction(self):
+  b=json.loads(self.parts['bundle']);b['verificationMaterial']['tlogEntries'][0]['inclusionProof']['checkpoint']['envelope']='DO-NOT-LOG raw private source'
+  with self.assertRaises(t.TransportError):t.encode(BIND,{**self.parts,'bundle':canon(b)})
+  b=json.loads(self.parts['bundle']);entry=b['verificationMaterial']['tlogEntries'][0];body=json.loads(base64.b64decode(entry['canonicalizedBody']));body['spec']['payloadHash']['value']='f'*64;entry['canonicalizedBody']=b64(canon(body))
+  with self.assertRaises(t.TransportError):t.encode(BIND,{**self.parts,'bundle':canon(b)})
+  def hostile():raise RuntimeError('DO-NOT-LOG');yield b''
+  with self.assertRaises(t.TransportError) as e:t.decode(hostile(),BIND)
+  self.assertEqual(str(e.exception),'v3_transport_invalid');self.assertTrue(e.exception.__suppress_context__)
+ def test_structural_only_even_when_attacker_rehashes_all_fields(self):
+  # A coherent transport can be fabricated without a valid GCM tag or DSSE
+  # signature. This must never become authority merely by passing checksum checks.
+  parts=dict(self.parts);cipher=bytearray(parts['ciphertext']);cipher[-40]^=1;parts['ciphertext']=bytes(cipher)
+  d=json.loads(parts['body_descriptor']);d['ciphertext_sha256']=sha(parts['ciphertext']);parts['body_descriptor']=canon(d)
+  e=json.loads(parts['envelope']);e['ciphertext_sha256']=d['ciphertext_sha256'];e['body_descriptor_sha256']=sha(parts['body_descriptor']);parts['envelope']=canon(e)
+  q=json.loads(parts['bundle']);ds=q['dsseEnvelope'];stmt=json.loads(base64.b64decode(ds['payload']));stmt['subject'][0]['digest']['sha256']=sha(parts['envelope']);payload=canon(stmt);ds['payload']=b64(payload)
+  row=q['verificationMaterial']['tlogEntries'][0];body=json.loads(base64.b64decode(row['canonicalizedBody']));body['spec']['payloadHash']['value']=sha(payload);row['canonicalizedBody']=b64(canon(body));parts['bundle']=canon(q)
+  original=t.decode(t.encode(BIND,self.parts),BIND);forged=t.decode(t.encode(BIND,parts),BIND)
+  self.assertNotEqual(forged.descriptor_sha256,original.descriptor_sha256);self.assertEqual(forged.status,'structural_transport_only');self.assertEqual(forged.authority,'none');self.assertEqual(forged.gate_effect,'none')
+  with self.assertRaises(t.TransportError):t.decode(t.encode(BIND,parts),BIND,original.descriptor_sha256)
+if __name__=='__main__':unittest.main(verbosity=2)

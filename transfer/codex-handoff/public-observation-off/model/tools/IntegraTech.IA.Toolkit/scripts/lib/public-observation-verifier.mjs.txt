@@ -1,0 +1,115 @@
+// Production-shaped OFF boundary. No policy/key/lookup can be installed by a
+// request, environment variable, local file, fixture, or structural result.
+// Actual activation needs independent approval of a canonical policy, a
+// trusted official metadata lookup implementation and verified real evidence.
+import {createHash} from 'node:crypto';
+import {isIP} from 'node:net';
+const INSTALLED_POLICY = null; // deliberate immutable code-level deny-by-default
+const VERIFIED = new WeakSet();
+const GH_SHA='2b97bfda7384af0f6015b4dbe90e5179e85d875e0f074d83b29a38c62ac11bba';
+const ROOT_SHA='b751601b8a079b8cbacff365715fa4f4dd769f90aed105cf517debc3903fcd91';
+const need=x=>{if(!x)throw Error('public_observation_claims_invalid');};
+const sha=x=>createHash('sha256').update(x).digest('hex');
+const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+const exact=(x,keys)=>need(object(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k)));
+const h64=x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x);
+const h40=x=>typeof x==='string'&&/^[0-9a-f]{40}$/.test(x);
+const integer=(x,min,max=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(x)&&x>=min&&x<=max;
+const stable=(v,d=0)=>{need(d<=64);if(Array.isArray(v))return v.map(x=>stable(x,d+1));if(object(v))return Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k],d+1)]));return v;};
+const canonical=v=>Buffer.from(JSON.stringify(stable(v))+'\n');
+function parse(bytes,max,requireCanonical=false){
+ need(Buffer.isBuffer(bytes)&&bytes.length>0&&bytes.length<=max);
+ const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);need(Buffer.from(text).equals(bytes));
+ const val=JSON.parse(text);let p=0;
+ const space=()=>{while(p<text.length&&/[\u0009\u000a\u000d\u0020]/.test(text[p]))p++;};
+ const string=()=>{space();const start=p;need(text[p++]==='"');while(p<text.length){const c=text[p++];if(c==='\\'){p++;continue;}if(c==='"')return JSON.parse(text.slice(start,p));}throw Error('public_observation_claims_invalid');};
+ function scan(d=0){need(d<=64);space();const c=text[p];if(c==='{'){p++;space();const keys=new Set();if(text[p]==='}'){p++;return;}while(true){const k=string();need(!keys.has(k));keys.add(k);space();need(text[p++]===':');scan(d+1);space();const end=text[p++];if(end==='}')return;need(end===',');}}
+  if(c==='['){p++;space();if(text[p]===']'){p++;return;}while(true){scan(d+1);space();const end=text[p++];if(end===']')return;need(end===',');}}
+  if(c==='"'){string();return;}const m=/^(?:true|false|null|-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)/.exec(text.slice(p));need(m);p+=m[0].length;}
+ scan();space();need(p===text.length);
+ const check=(v,d=0)=>{need(d<=64);if(typeof v==='number')need(Number.isFinite(v));else if(Array.isArray(v))v.forEach(x=>check(x,d+1));else if(object(v))Object.values(v).forEach(x=>check(x,d+1));};check(val);
+ if(requireCanonical)need(canonical(val).equals(bytes));return val;
+}
+const same=(a,b)=>canonical(a).equals(canonical(b));
+// Contract-authored deadlines and observations are exact declared instants.
+// Parse whole UTC second separately and retain all 1–6 fractional digits;
+// Date.parse alone would silently truncate sub-millisecond precision.
+function utcParts(s){
+ need(typeof s==='string');const m=/^([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.([0-9]{1,6}))?Z$/.exec(s);need(m);
+ const n=Date.parse(m[1]+'Z');need(Number.isFinite(n)&&new Date(n).toISOString()===m[1]+'.000Z');
+ return {point:BigInt(n)*1000n+BigInt((m[2]??'').padEnd(6,'0')),digits:(m[2]??'').length};
+}
+const utc=s=>utcParts(s).point;
+// Independently supplied official/Tlog times have finite precision. Without
+// a reviewed truncation/rounding guarantee use +/- one quantum minus 1us,
+// not exact ordering within a coarse timestamp bucket. Refuse ambiguous
+// overlaps; these host/official declarations do not prove synchronized clocks.
+function observedUtc(s){const {point,digits}=utcParts(s),uncertainty=10n**BigInt(6-digits)-1n;return {lo:point-uncertainty,hi:point+uncertainty};}
+function matches(v,sub){need(object(v)&&Object.entries(sub).every(([k,x])=>Object.hasOwn(v,k)&&v[k]===x));}
+function publicUrl(s){need(typeof s==='string'&&s.length<=2048&&!/[?#\\]/.test(s));const u=new URL(s);need(u.protocol==='https:'&&u.href===s&&!u.username&&!u.password&&!u.port&&!isIP(u.hostname)&&u.hostname.includes('.')&&!/(?:^|\.)(?:localhost|local|internal|lan|test|invalid|example)$/.test(u.hostname)&&u.hostname.split('.').every(x=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(x)));return s;}
+// Deliberately inspect only untrusted data. Even an exact positive result of
+// this parser has no authority to create the module-private verification brand.
+export function inspectPublicObservationClaims({policy,requestBytes,reservation,envelopeBytes,officialMetadataBytes,verifiedOutputBytes}){
+ try{
+  exact(policy,['repository','repository_id','owner_id','owner','workflow_path','transport_profile_version','allowed_urls','job_key']);
+  need(typeof policy.repository==='string'&&/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(policy.repository)&&policy.owner===policy.repository.split('/')[0]&&integer(policy.repository_id,1)&&integer(policy.owner_id,1)&&typeof policy.workflow_path==='string'&&/^\.github\/workflows\/[a-zA-Z0-9_-]+\.yml$/.test(policy.workflow_path)&&typeof policy.job_key==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(policy.job_key)&&typeof policy.transport_profile_version==='string'&&/^[a-z0-9_-]{1,64}$/.test(policy.transport_profile_version)&&Array.isArray(policy.allowed_urls)&&policy.allowed_urls.length>=1&&policy.allowed_urls.length<=12&&new Set(policy.allowed_urls).size===policy.allowed_urls.length);policy.allowed_urls.forEach(publicUrl);
+  exact(reservation,['head_sha','ref','request_sha256','run_id','job_id']);need(h40(reservation.head_sha)&&typeof reservation.ref==='string'&&/^refs\/heads\/[a-zA-Z0-9][a-zA-Z0-9/_-]{0,120}$/.test(reservation.ref)&&h64(reservation.request_sha256)&&integer(reservation.run_id,1)&&integer(reservation.job_id,1));
+  const r=parse(requestBytes,8192,true),e=parse(envelopeBytes,8192,true),o=parse(officialMetadataBytes,8192,true),v=parse(verifiedOutputBytes,2*1024*1024);
+  exact(r,['schema','request_id','nonce','purpose','issued_at','expires_at','source']);need(r.schema==='public-source-observation-request-v1'&&typeof r.request_id==='string'&&/^[0-9a-f]{32}$/.test(r.request_id)&&h64(r.nonce)&&['collect','specialist-check','specialist-prepare','capability-report'].includes(r.purpose)&&sha(requestBytes)===reservation.request_sha256);
+  const issue=utc(r.issued_at),expiry=utc(r.expires_at);need(expiry>issue&&expiry-issue<=1800000000n);
+  exact(r.source,['alias','requested_url','allowed_final_urls','max_bytes']);need(typeof r.source.alias==='string'&&/^s(?:0[1-9]|1[0-2])$/.test(r.source.alias)&&policy.allowed_urls.includes(publicUrl(r.source.requested_url))&&same(r.source.allowed_final_urls,[r.source.requested_url])&&r.source.max_bytes===1048576);
+  const uri='https://github.com/'+policy.repository,wf=uri+'/'+policy.workflow_path+'@'+reservation.ref,inv=uri+'/actions/runs/'+reservation.run_id+'/attempts/1';
+  exact(e,['schema','scope','request_sha256','purpose','nonce','transport_profile_version','repository_id','owner_id','workflow_ref','workflow_sha','source_sha','run_id','attempt','job_key','observation','authority','gate_effect']);
+  matches(e,{schema:'public-source-observation-envelope-v1',scope:'public_only_no_project_binding',request_sha256:reservation.request_sha256,purpose:r.purpose,nonce:r.nonce,transport_profile_version:policy.transport_profile_version,repository_id:policy.repository_id,owner_id:policy.owner_id,workflow_ref:policy.repository+'/'+policy.workflow_path+'@'+reservation.ref,workflow_sha:reservation.head_sha,source_sha:reservation.head_sha,run_id:reservation.run_id,attempt:1,job_key:policy.job_key,authority:'none',gate_effect:'none'});
+  const obs=e.observation;exact(obs,['alias','requested_url','final_url','content_sha256','bytes','started_at','finished_at','http_status','transport','nonblank_utf8_trim']);matches(obs,{alias:r.source.alias,requested_url:r.source.requested_url,final_url:r.source.requested_url,http_status:200,transport:'https_pinned_ip_tls_hostname_identity_encoding',nonblank_utf8_trim:true});need(h64(obs.content_sha256)&&integer(obs.bytes,1,r.source.max_bytes));const start=utc(obs.started_at),finish=utc(obs.finished_at);need(issue<=start&&start<=finish&&finish<=expiry&&finish-start<=25000000n);
+  // Independently retrieved GET run and GET job are separate records.
+  // The normalized schema must preserve both status/conclusion and the job's
+  // own association, attempt, head and ref. No caller (including this pure
+  // inspector) can establish the authenticity of these records.
+  exact(o,['schema','repo','repo_id','owner_id','visibility','head','ref','event','attempt','run_id','job_id','job_name','run_status','job_status','run_conclusion','job_conclusion','job_run_id','job_run_attempt','job_head_sha','job_ref','run_created_at','job_started_at','job_completed_at','run_updated_at']);matches(o,{schema:'public-observation-official-metadata-v2',repo:policy.repository,repo_id:policy.repository_id,owner_id:policy.owner_id,visibility:'public',head:reservation.head_sha,ref:reservation.ref,event:'push',attempt:1,run_id:reservation.run_id,job_id:reservation.job_id,job_name:policy.job_key,run_status:'completed',job_status:'completed',run_conclusion:'success',job_conclusion:'success',job_run_id:reservation.run_id,job_run_attempt:1,job_head_sha:reservation.head_sha,job_ref:reservation.ref});
+  const runStart=observedUtc(o.run_created_at),jobStart=observedUtc(o.job_started_at),jobEnd=observedUtc(o.job_completed_at),runUpdated=observedUtc(o.run_updated_at);
+  // updated_at is a workflow record timestamp, not a documented completed_at.
+  // Validate calendar and reject impossible record update before creation,
+  // but never use it as a security bound or require job completion precede it.
+  // The completed/successful associated job's own time window remains strict.
+  need(runUpdated.hi>=runStart.lo&&issue<=runStart.lo&&runStart.hi<=jobStart.lo&&jobStart.hi<=start&&finish<=jobEnd.lo);
+  need(Array.isArray(v)&&v.length===1);const result=v[0].verificationResult,cert=result.signature.certificate,stmt=result.statement;
+  matches(result,{mediaType:'application/vnd.dev.sigstore.verificationresult+json;version=0.1'});
+  matches(cert,{subjectAlternativeName:wf,issuer:'https://token.actions.githubusercontent.com',githubWorkflowTrigger:'push',githubWorkflowSHA:reservation.head_sha,githubWorkflowRepository:policy.repository,githubWorkflowRef:reservation.ref,buildSignerURI:wf,buildSignerDigest:reservation.head_sha,runnerEnvironment:'github-hosted',sourceRepositoryURI:uri,sourceRepositoryDigest:reservation.head_sha,sourceRepositoryRef:reservation.ref,sourceRepositoryIdentifier:String(policy.repository_id),sourceRepositoryOwnerURI:'https://github.com/'+policy.owner,sourceRepositoryOwnerIdentifier:String(policy.owner_id),buildConfigURI:wf,buildConfigDigest:reservation.head_sha,buildTrigger:'push',runInvocationURI:inv,sourceRepositoryVisibilityAtSigning:'public'});
+  exact(stmt,['_type','subject','predicateType','predicate']);matches(stmt,{_type:'https://in-toto.io/Statement/v1',predicateType:'https://slsa.dev/provenance/v1'});need(same(stmt.subject,[{name:'envelope.json',digest:{sha256:sha(envelopeBytes)}}]));
+  const predicate=stmt.predicate;exact(predicate,['buildDefinition','runDetails']);const bd=predicate.buildDefinition,rd=predicate.runDetails;exact(bd,['buildType','externalParameters','internalParameters','resolvedDependencies']);matches(bd,{buildType:'https://actions.github.io/buildtypes/workflow/v1'});need(same(bd.externalParameters,{workflow:{path:policy.workflow_path,ref:reservation.ref,repository:uri}})&&same(bd.internalParameters,{github:{event_name:'push',repository_id:String(policy.repository_id),repository_owner_id:String(policy.owner_id),runner_environment:'github-hosted'}})&&same(bd.resolvedDependencies,[{digest:{gitCommit:reservation.head_sha},uri:'git+'+uri+'@'+reservation.ref}])&&same(rd,{builder:{id:wf},metadata:{invocationId:inv}}));
+  const times=result.verifiedTimestamps;need(Array.isArray(times)&&times.length>=1&&times.length<=8&&times.some(t=>t.type==='Tlog'&&t.uri==='https://rekor.sigstore.dev'));for(const t of times){exact(t,['type','uri','timestamp']);need(t.type==='Tlog'&&t.uri==='https://rekor.sigstore.dev');const ts=observedUtc(t.timestamp);need(finish<=ts.lo&&ts.hi<=jobEnd.lo&&ts.hi<=expiry);}
+  return Object.freeze({status:'structural_only',subject_sha256:sha(envelopeBytes),run_id:reservation.run_id,job_id:reservation.job_id,authority:'none',approval:false,gate_effect:'none'});
+ }catch{throw Error('public_observation_claims_invalid');}
+}
+export function publicObservationTrustStatus(){return Object.freeze({status:'disabled',policy_sha256:null,authority:'none',approval:false,gate_effect:'none'});}
+export async function verifyPublicObservation(_input){
+ // No fallback or injected hooks. No reading candidate data, filesystem,
+ // environment, verifier binaries, or network while policy is not compiled.
+ if(INSTALLED_POLICY===null)throw Error('remote_observation_disabled');
+ // The trusted official metadata adapter and exact policy grant are not
+ // installed. Deliberately refuse rather than bless normalized caller data.
+ throw Error('trusted_official_lookup_unavailable');
+}
+export function assertVerifiedPublicObservation(value){if(!object(value)||!VERIFIED.has(value))throw Error('remote_observation_not_verified');return value;}
+// Pin documentation, not an activation policy or evidence of current files.
+export const publicObservationVerifierPins=Object.freeze({gh_version:'2.108.0',gh_sha256:GH_SHA,trusted_root_sha256:ROOT_SHA});
+// Pure, testable command derivation. The executable and all relative input
+// names are fixed; a future reviewed runner must construct a fresh private
+// working directory from pinned copies. This export does not run anything.
+export function inspectPinnedVerifierCommand(input){
+ try{
+  exact(input,['policy','reservation']);const {policy:p,reservation:r}=input;
+  exact(p,['repository','repository_id','owner_id','owner','workflow_path','transport_profile_version','allowed_urls','job_key']);
+  exact(r,['head_sha','ref','request_sha256','run_id','job_id']);
+  need(typeof p.repository==='string'&&/^[a-zA-Z0-9_.]+[a-zA-Z0-9_.-]*\/[a-zA-Z0-9_.]+[a-zA-Z0-9_.-]*$/.test(p.repository)&&p.owner===p.repository.split('/')[0]&&typeof p.workflow_path==='string'&&/^\.github\/workflows\/[a-zA-Z0-9_-]+\.yml$/.test(p.workflow_path)&&h40(r.head_sha)&&typeof r.ref==='string'&&/^refs\/heads\/[a-zA-Z0-9][a-zA-Z0-9/_-]{0,120}$/.test(r.ref));
+  const argv=['attestation','verify','envelope.json','--repo',p.repository,'--bundle','bundle.json','--custom-trusted-root','trusted-root.jsonl','--signer-workflow',p.repository+'/'+p.workflow_path,'--signer-digest',r.head_sha,'--source-digest',r.head_sha,'--source-ref',r.ref,'--deny-self-hosted-runners','--cert-oidc-issuer','https://token.actions.githubusercontent.com','--predicate-type','https://slsa.dev/provenance/v1','--format','json'];
+  return Object.freeze({status:'structural_only',authority:'none',argv:Object.freeze(argv)});
+ }catch{throw Error('verifier_command_invalid');}
+}
+// Genuine byte-pin comparison against the independently recovered official
+// binary/root, not a claim that either is installed or was executed.
+export function inspectPinnedVerifierMaterial(input){
+ try{exact(input,['binary','root']);const {binary,root}=input;need(Buffer.isBuffer(binary)&&binary.length>0&&binary.length<=128*1024*1024&&Buffer.isBuffer(root)&&root.length>0&&root.length<=2*1024*1024&&sha(binary)===GH_SHA&&sha(root)===ROOT_SHA);return Object.freeze({status:'byte_pin_match_only',authority:'none',...publicObservationVerifierPins});}
+ catch{throw Error('verifier_pin_invalid');}
+}

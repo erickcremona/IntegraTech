@@ -1,0 +1,67 @@
+// OFF fixture-only structural retention. No recovered result or authority.
+import {createHash,randomBytes} from 'node:crypto';
+import {lstatSync,realpathSync,readdirSync,mkdirSync,openSync,closeSync,fstatSync,fsyncSync,writeFileSync,linkSync,unlinkSync,rmdirSync,renameSync,constants} from 'node:fs';
+import {resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {contained,assertNoLinks} from './paths.mjs';
+import {readTechnicalFileSnapshot} from './technical-research.mjs';
+import {parseStrict} from './current-capability-check.mjs';
+import {inspectManagerLiveObservationJournal} from './public-observation-live-journal.mjs';
+import {publicObservationTrustStatus} from './public-observation-verifier.mjs';
+const ROOT=resolve(fileURLToPath(new URL('../../../../',import.meta.url))),MAX=4096,MAX_FILES=1024;
+const need=x=>{if(!x)throw Error('private_local_candidate_retention_blocked')},H=b=>createHash('sha256').update(b).digest('hex'),hex=x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x);
+const exact=(r,k)=>need(r&&Object.getPrototypeOf(r)===Object.prototype&&Object.keys(r).length===k.length&&k.every(x=>Object.hasOwn(r,x)));
+const stable=x=>Array.isArray(x)?x.map(stable):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,stable(x[k])])):x;
+const wire=x=>Buffer.from(JSON.stringify(stable(x))+'\n');
+const flags=Object.freeze({authority:'none',approval:false,business_authorized:false,execution_authorized:false,dispatch_authorized:false,retry_allowed:false,gate_effect:'none'});
+const same=(a,b)=>a.dev===b.dev&&a.ino===b.ino;
+function dir(p,priv=false){assertNoLinks(p);const s=lstatSync(p);need(s.isDirectory()&&realpathSync(p)===p&&s.uid===process.getuid()&&(s.mode&(priv?0o077:0o022))===0);return s;}
+function syncDir(p,priv=false){const id=dir(p,priv),fd=openSync(p,constants.O_RDONLY|constants.O_DIRECTORY|constants.O_NOFOLLOW);try{need(same(id,fstatSync(fd)));fsyncSync(fd);need(same(id,dir(p,priv)));}finally{closeSync(fd);}}
+function snapshot(p,max=MAX){assertNoLinks(p);const st=lstatSync(p);need(st.isFile()&&st.nlink===1&&st.uid===process.getuid()&&(st.mode&0o077)===0);const r=readTechnicalFileSnapshot(p,max);need(same(st,r.identity)&&same(st,lstatSync(p)));return r;}
+function file(p,max=MAX){return snapshot(p,max).bytes;}
+const sameSnapshot=(a,b)=>wire(a.identity).equals(wire(b.identity))&&a.bytes.equals(b.bytes);
+function receiptBytes(r){
+ exact(r,['schema','scope','policy_status','policy_sha256','request_sha256','proof_sha256','content_sha256','format','bytes','cms_verified','source_verified','signature_verified','semantic_review',...Object.keys(flags)]);
+ need(r.schema==='private-public-observation-local-candidate-receipt-v3'&&r.scope==='fictional_local_cms_only'&&r.policy_status==='structural_policy_only'&&['policy_sha256','request_sha256','proof_sha256','content_sha256'].every(x=>hex(r[x]))&&r.format==='text-utf8'&&Number.isSafeInteger(r.bytes)&&r.bytes>0&&r.bytes<=1048576&&r.cms_verified===true&&r.source_verified===false&&r.signature_verified===false&&r.semantic_review===false&&Object.entries(flags).every(([k,v])=>r[k]===v));
+ const b=wire(r);need(b.length<=MAX);return b;
+}
+function registry(create=false){need(process.platform==='linux'&&publicObservationTrustStatus().status==='disabled');dir(ROOT);const state=contained(ROOT,'.integratech');const stateId=dir(state);const p=contained(state,'public-observation-candidates');if(create){try{mkdirSync(p,{mode:0o700});}catch(e){if(e.code!=='EEXIST')throw e;}syncDir(state);}
+ const id=dir(p,true),names=readdirSync(p);need(names.length<=MAX_FILES&&names.every(x=>/^[0-9a-f]{64}\.json$/.test(x)));return {p,verify:()=>need(same(stateId,dir(state))&&same(id,dir(p,true)))};
+}
+function bound(project,receipt,stage,expectedHead){need(typeof project==='string'&&/^[a-z0-9][a-z0-9-]{0,59}$/.test(project));const r=inspectManagerLiveObservationJournal({project});need(r.status==='structural_only'&&(!expectedHead||r.journal_sha256===expectedHead)&&Object.entries(flags).every(([k,v])=>r[k]===v));const jbytes=file(contained(ROOT,'.integratech/public-source-observations/'+project+'/live-journal.json'),256*1024);need(H(jbytes)===r.journal_sha256);const j=parseStrict(jbytes),e=j.events.at(-1);need(j.header.policy_sha256===receipt.policy_sha256&&e.type===stage&&e.request_sha256===receipt.request_sha256&&e.proof_sha256===receipt.proof_sha256&&e.result_sha256===(stage==='consumed'?H(receiptBytes(receipt)):null));return r.journal_sha256;}
+// A distinct global retention lock (held through final journal commit) protects
+// this bounded inventory. Journal writer locks are never acquired before
+// retention in a nested scope; an already consuming journal is the input.
+const retainedHandles=new WeakMap();
+function control(create=false){need(process.platform==='linux'&&publicObservationTrustStatus().status==='disabled');dir(ROOT);const parent=contained(ROOT,'.integratech'),parentId=dir(parent),p=contained(parent,'public-observation-candidate-control');
+ if(create){try{mkdirSync(p,{mode:0o700});}catch(e){if(e.code!=='EEXIST')throw e;}syncDir(parent);}
+ const id=dir(p,true),lock=contained(p,'lock'),pending=contained(p,'pending.json');return {p,lock,pending,verify:()=>need(same(parentId,dir(parent))&&same(id,dir(p,true)))};
+}
+function present(p){try{lstatSync(p);return true;}catch(e){if(e.code==='ENOENT')return false;throw e;}}
+function writeExclusive(p,raw){const fd=openSync(p,constants.O_WRONLY|constants.O_CREAT|constants.O_EXCL|constants.O_NOFOLLOW,0o600);try{const st=fstatSync(fd);need(st.isFile()&&st.nlink===1&&st.uid===process.getuid()&&(st.mode&0o077)===0);writeFileSync(fd,raw);fsyncSync(fd);}finally{closeSync(fd);}}
+function acquire(project,sha,head){const ctl=control(true);need(!present(ctl.pending));mkdirSync(ctl.lock,{mode:0o700});const lockId=dir(ctl.lock,true);const verify=()=>{ctl.verify();need(same(lockId,dir(ctl.lock,true))&&readdirSync(ctl.lock).length===0);};verify();syncDir(ctl.p,true);
+ // Never clear a foreign pending/lock. New owner preserves any ambiguous
+ // directory state for manual recovery. All mutations after acquisition have
+ // a durable, separately named intent, including candidate tmp unlink.
+ if(present(ctl.pending)){verify();rmdirSync(ctl.lock);syncDir(ctl.p,true);need(false);}const record=wire({schema:'private-local-candidate-retention-pending-v3',project_sha256:H(project),result_sha256:sha,consuming_journal_sha256:head,authority:'none',gate_effect:'none'});writeExclusive(ctl.pending,record);syncDir(ctl.p,true);const pendingSnapshot=snapshot(ctl.pending);need(pendingSnapshot.bytes.equals(record));return {...ctl,verifyRoot:ctl.verify,verify,record,pendingSnapshot};
+}
+function checkControl(c){c.verify();need(sameSnapshot(c.pendingSnapshot,snapshot(c.pending)));}
+function checkArtifact(s){checkControl(s.ctl);s.reg.verify();const names=readdirSync(s.reg.p);need(names.length<=MAX_FILES&&names.every(x=>/^[0-9a-f]{64}\.json$/.test(x)));need(sameSnapshot(s.artifact,snapshot(s.dst))&&H(s.artifact.bytes)===s.sha);}
+export function retainLocalCandidateBeforeConsume({project,receipt,expectedHead}){
+ need(hex(expectedHead));const bytes=receiptBytes(receipt),sha=H(bytes);bound(project,receipt,'consuming',expectedHead);const ctl=acquire(project,sha,expectedHead);const reg=registry(true);checkControl(ctl);need(readdirSync(reg.p).length<MAX_FILES);const dst=contained(reg.p,sha+'.json'),tmp=contained(reg.p,'.pending-'+randomBytes(16).toString('hex'));writeExclusive(tmp,bytes);reg.verify();checkControl(ctl);
+ linkSync(tmp,dst);unlinkSync(tmp);syncDir(reg.p,true);reg.verify();const artifact=snapshot(dst);need(artifact.bytes.equals(bytes));bound(project,receipt,'consuming',expectedHead);
+ const handle=Object.freeze({}),s={project,sha,receipt,head:expectedHead,ctl,reg,dst,artifact};checkArtifact(s);retainedHandles.set(handle,s);
+ return Object.freeze({handle,status:'retained_structural_candidate_only',result_sha256:sha,...flags});
+}
+export function assertRetainedLocalCandidateBeforeCommit({handle,project,receipt,expectedHead}){const s=retainedHandles.get(handle);need(s&&s.project===project&&s.head===expectedHead&&receiptBytes(receipt).equals(s.artifact.bytes));checkArtifact(s);bound(project,receipt,'consuming',expectedHead);checkArtifact(s);return Object.freeze({status:'structural_only',...flags});}
+export function finishRetainedLocalCandidateAfterCommit({handle,project,receipt,expectedHead}){const s=retainedHandles.get(handle);need(s&&s.project===project&&hex(expectedHead)&&receiptBytes(receipt).equals(s.artifact.bytes));retainedHandles.delete(handle);checkArtifact(s);bound(project,receipt,'consumed',expectedHead);checkArtifact(s);
+ // Preserve durable intent before removing lock and after. No final unlink
+ // of the last marker: rename it to a per-digest audit-only record. A crash
+ // or fsync failure cannot authorize a result or retry; a successor may see
+ // the prior pending marker or the released marker, never a recreated lock.
+ const done=contained(s.ctl.p,s.sha+'.released.json');need(!present(done));rmdirSync(s.ctl.lock);syncDir(s.ctl.p,true);need(sameSnapshot(s.ctl.pendingSnapshot,snapshot(s.ctl.pending)));renameSync(s.ctl.pending,done);syncDir(s.ctl.p,true);s.ctl.verifyRoot(); // no lock after successful release
+ const moved=snapshot(done);need(same(s.ctl.pendingSnapshot.identity,moved.identity)&&s.ctl.pendingSnapshot.bytes.equals(moved.bytes));s.reg.verify();need(sameSnapshot(s.artifact,snapshot(s.dst))&&H(s.artifact.bytes)===s.sha);bound(project,receipt,'consumed',expectedHead);
+ return Object.freeze({status:'structural_only',...flags});
+}
+function noPending(){const ctl=control();ctl.verify();need(!present(ctl.lock)&&!present(ctl.pending));return ctl;}
+export function inspectRetainedLocalCandidate({project,resultSha256}){need(hex(resultSha256));const ctl=noPending(),reg=registry(),p=contained(reg.p,resultSha256+'.json'),first=snapshot(p);need(H(first.bytes)===resultSha256);const receipt=parseStrict(first.bytes);need(receiptBytes(receipt).equals(first.bytes));const head=bound(project,receipt,'consumed');reg.verify();ctl.verify();need(!present(ctl.lock)&&!present(ctl.pending)&&sameSnapshot(first,snapshot(p))&&bound(project,receipt,'consumed',head)===head);return Object.freeze({status:'retained_structural_candidate_only',result_sha256:resultSha256,journal_sha256:head,recovery_required:true,...flags});}

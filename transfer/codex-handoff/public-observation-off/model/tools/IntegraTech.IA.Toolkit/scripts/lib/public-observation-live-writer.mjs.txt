@@ -1,0 +1,171 @@
+// Isolated prospective local writer. No dispatcher, receipt authority or policy activation.
+import {createHash} from 'node:crypto';
+import {lstatSync,realpathSync,readdirSync,mkdirSync,rmdirSync,openSync,closeSync,writeFileSync,fsyncSync,renameSync,unlinkSync,fstatSync,constants} from 'node:fs';
+import {resolve,dirname} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {isIP} from 'node:net';
+import {contained,assertNoLinks} from './paths.mjs';
+import {readTechnicalFileSnapshot} from './technical-research.mjs';
+import {inspectPrivateDraftSelection,parseStrict} from './current-capability-check.mjs';
+import {publicHttps} from './domain-research.mjs';
+import {publicObservationTrustStatus} from './public-observation-verifier.mjs';
+import {inspectPrivateLiveObservationJournal} from './public-observation-live-journal.mjs';
+const ROOT=resolve(fileURLToPath(new URL('../../../../',import.meta.url)));
+const MAX=256*1024,MAX_PROJECTS=64;
+const H=b=>createHash('sha256').update(b).digest('hex');
+const need=x=>{if(!x)throw Error('private_live_writer_blocked');};
+const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+const exact=(x,k)=>need(object(x)&&Object.keys(x).length===k.length&&k.every(y=>Object.hasOwn(x,y)));
+const hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
+const projectId=x=>typeof x==='string'&&/^[a-z0-9][a-z0-9-]{0,59}$/.test(x);
+const prepPath=x=>typeof x==='string'&&/^references\/current-[a-zA-Z0-9][a-zA-Z0-9_-]{0,90}\.json$/.test(x);
+const sort=v=>Array.isArray(v)?v.map(sort):object(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,sort(v[k])])):v;
+const wire=v=>Buffer.from(JSON.stringify(sort(v))+'\n');
+const same=(a,b)=>wire(a).equals(wire(b));
+function directory(p,{privateDir=false,managerDir=false}={}){assertNoLinks(p);const s=lstatSync(p);need(s.isDirectory()&&!s.isSymbolicLink()&&realpathSync(p)===p);if(privateDir||managerDir)need(process.platform==='linux'&&s.uid===process.getuid()&&(s.mode&(privateDir?0o077:0o022))===0);return {dev:s.dev,ino:s.ino};}
+const stable=(a,b)=>a.dev===b.dev&&a.ino===b.ino;
+const sameSnapshot=(a,b)=>same(a.identity,b.identity)&&a.bytes.equals(b.bytes);
+function strictFile(path,max,privateFile=false){const f=lstatSync(path);if(privateFile)need(f.isFile()&&f.nlink===1&&f.uid===process.getuid()&&(f.mode&0o077)===0);const r=readTechnicalFileSnapshot(path,max);need(stable(f,r.identity));return r;}
+function publicUrl(s){need(typeof s==='string'&&s.length<=2048&&!s.includes('?')&&!s.includes('#'));const u=publicHttps(s);need(u.href===s&&!u.username&&!u.password&&!u.port&&!isIP(u.hostname));return s;}
+function currentBinding(project,h){
+ const root=directory(ROOT,{managerDir:true}),integratech=directory(contained(ROOT,'.integratech'),{managerDir:true}),projects=directory(contained(ROOT,'.integratech/projects'),{managerDir:true}),control=contained(ROOT,'.integratech/projects/'+project),controlId=directory(control,{managerDir:true});
+ const m=strictFile(contained(ROOT,'project.json'),128*1024),i=strictFile(contained(control,'project.json'),128*1024),l=strictFile(contained(control,'project-link.json'),128*1024),link=parseStrict(l.bytes),source=directory(link.source_root);
+ const selection=inspectPrivateDraftSelection({project,preparationFile:h.preparation_path}),p=strictFile(contained(control,h.preparation_path),128*1024),d=parseStrict(p.bytes);
+ need(selection.status==='structural_only'&&H(l.bytes)===selection.source_binding_sha256&&H(Buffer.from(JSON.stringify(d)))===selection.preparation_sha256&&d.sources.every(x=>!Object.hasOwn(x,'receipt')));
+ const used=new Set();for(const x of [...d.coverage,...d.synthesis,...(d.capability_recommendations?.items??[])])for(const id of x.source_ids)used.add(id);
+ const sources=d.sources.filter(x=>x.required||used.has(x.id)).map(x=>({source_id:x.id,url_sha256:H(publicUrl(x.url))}));
+ const expected={schema:'private-public-observation-live-header-v1',scope:'private_live_event_chain_off',project_id:project,preparation_path:h.preparation_path,manager_instance_sha256:H(wire({root,control:controlId,source})),manager_identity_sha256:H(m.bytes),management_identity_sha256:H(i.bytes),source_binding_sha256:selection.source_binding_sha256,read_set_sha256:selection.read_set_sha256,context_sha256:selection.context_sha256,preparation_sha256:selection.preparation_sha256,policy_sha256:h.policy_sha256,sources,authority:'none',gate_effect:'none'};
+ // policy_sha256 is only a structural declared digest here; OFF means no
+ // installed policy is available to authenticate it. Never elevate result.
+ return {expected,snapshot:{root,integratech,projects,controlId,source,m,i,l,p,selection}};
+}
+
+const EVENT=['source_id','purpose','request_id','nonce','request_sha256','type','proof_sha256','result_sha256','reason'];
+function exists(p){try{lstatSync(p);return true;}catch(e){if(e.code==='ENOENT')return false;throw e;}}
+function syncDirectory(p,privateDir=false){
+ const id=directory(p,{privateDir});const fd=openSync(p,constants.O_RDONLY|constants.O_DIRECTORY|constants.O_NOFOLLOW);
+ try{need(stable(id,fstatSync(fd)));fsyncSync(fd);need(stable(id,directory(p,{privateDir})));}finally{closeSync(fd);}
+}
+function sameBinding(a,b){
+ need(same(a.expected,b.expected));
+ for(const k of ['root','integratech','projects','controlId','source'])need(stable(a.snapshot[k],b.snapshot[k]));
+ for(const k of ['m','i','l','p'])need(sameSnapshot(a.snapshot[k],b.snapshot[k]));
+ need(same(a.snapshot.selection,b.snapshot.selection));
+}
+function prepareParent(project,initial){
+ need(process.platform==='linux'&&projectId(project)&&publicObservationTrustStatus().status==='disabled');
+ directory(ROOT,{managerDir:true});const state=contained(ROOT,'.integratech');directory(state,{managerDir:true});
+ directory(contained(state,'projects'),{managerDir:true});
+ const parent=contained(state,'public-source-observations');
+ if(initial&&!exists(parent)){try{mkdirSync(parent,{mode:0o700});syncDirectory(state);}catch(e){if(e.code!=='EEXIST')throw e;}}
+ return {parent,parentId:directory(parent,{privateDir:true}),marker:contained(parent,project),lock:contained(parent,'.'+project+'.live-lock')};
+}
+// Authoritative manager-local aggregate: derive all permanently claimed
+// identities from durable project journals, under one cooperating lock.
+// No separate mutable index that could diverge from the journal commit.
+function globalClaims(parent,globalLock){
+ const names=readdirSync(parent);need(names.includes(globalLock)&&names.length<=MAX_PROJECTS+1);
+ const ids=new Set(),digests=new Set(),snapshots=new Map();let total=0;
+ const add=(set,x)=>{need(!set.has(x));set.add(x);};
+ const claim=e=>{if(e.type==='reserved'){add(ids,e.request_id);add(digests,e.nonce);add(digests,e.request_sha256);}if(e.type==='observed')add(digests,e.proof_sha256);if(e.type==='consumed')add(digests,e.result_sha256);};
+ for(const name of names){
+  if(name===globalLock)continue;
+  need(projectId(name));
+  const dir=contained(parent,name),id=directory(dir,{privateDir:true});need(same(readdirSync(dir),['live-journal.json']));
+  const snapshot=strictFile(contained(dir,'live-journal.json'),MAX,true),raw=snapshot.bytes;snapshots.set(name,{id,snapshot});total+=raw.length;need(total<=MAX_PROJECTS*MAX);
+  const j=parseStrict(raw);need(j.header.project_id===name);inspectPrivateLiveObservationJournal(raw,{expected:j.header});
+  for(const e of j.events)claim(e);
+ }
+ return {claim,projectCount:names.length-1,snapshots};
+}
+function underLock(project,initial,event,fn){
+ const p=prepareParent(project,initial);
+ const globalName='.global-live-lock',global=contained(p.parent,globalName),pending=contained(p.parent,'.global-release-pending.json');
+ // Acquire globally first, then project lock. Previous R2-only writers must
+ // not coexist as writers; foreign/stale project locks block the scan.
+ mkdirSync(global,{mode:0o700});
+ const globalId=directory(global,{privateDir:true});
+ const stableGlobal=()=>need(stable(p.parentId,directory(p.parent,{privateDir:true}))&&stable(globalId,directory(global,{privateDir:true}))&&readdirSync(global).length===0);
+ const releaseGlobal=()=>{stableGlobal();rmdirSync(global);syncDirectory(p.parent,true);};
+ let lockId=null,mutated=false,result,claims=null,releasing=false;
+ const checkOthers=()=>{
+  need(claims);const exclusions=[globalName,project,'.'+project+'.live-lock',...(releasing?['.global-release-pending.json']:[])];
+  const names=readdirSync(p.parent).filter(name=>!exclusions.includes(name)).sort();
+  const expected=[...claims.snapshots.keys()].filter(name=>name!==project).sort();need(same(names,expected));
+  for(const name of names){const dir=contained(p.parent,name),prior=claims.snapshots.get(name);need(stable(prior.id,directory(dir,{privateDir:true}))&&same(readdirSync(dir),['live-journal.json'])&&sameSnapshot(prior.snapshot,strictFile(contained(dir,'live-journal.json'),MAX,true)));}
+ };
+ const stableDirs=()=>{stableGlobal();need(lockId&&stable(lockId,directory(p.lock,{privateDir:true}))&&readdirSync(p.lock).length===0);checkOthers();};
+ const releaseProject=()=>{stableDirs();rmdirSync(p.lock);syncDirectory(p.parent,true);};
+ try{
+  stableGlobal();syncDirectory(p.parent,true);need(!exists(pending));
+  // Scan before creating the project marker or modifying any journal.
+  claims=globalClaims(p.parent,globalName);if(initial)need(claims.projectCount<MAX_PROJECTS);exact(event,EVENT);claims.claim(event);
+  mkdirSync(p.lock,{mode:0o700});lockId=directory(p.lock,{privateDir:true});
+  stableDirs();syncDirectory(p.parent,true);
+  result=fn(p,stableDirs,()=>{mutated=true;});
+ }catch(error){
+  if(!mutated){if(lockId)releaseProject();releaseGlobal();}
+  throw error;
+ }
+ // Journal is already fsynced and read back. Persist separate marker BEFORE
+ // removing either lock. Preserve it on uncertain release, never blindly
+ // recreate a lock; a later global writer checks marker under its lock.
+ const uncertain=()=>Object.freeze({...result,status:'committed_release_uncertain',chain_state:'recovery_required',committed_chain_state:result.chain_state,lock_release:'uncertain'});
+ const checkCommitted=()=>{need(stable(p.parentId,directory(p.parent,{privateDir:true})));directory(p.marker,{privateDir:true});need(same(readdirSync(p.marker),['live-journal.json'])&&H(strictFile(contained(p.marker,'live-journal.json'),MAX,true).bytes)===result.journal_sha256);};
+ try{
+  stableDirs();const record=wire({schema:'private-public-observation-release-pending-v1',project_sha256:H(project),journal_sha256:result.journal_sha256,authority:'none',gate_effect:'none'});
+  const fd=openSync(pending,constants.O_WRONLY|constants.O_CREAT|constants.O_EXCL|constants.O_NOFOLLOW,0o600);
+  try{const t=fstatSync(fd);need(t.isFile()&&t.nlink===1&&t.uid===process.getuid()&&(t.mode&0o077)===0);writeFileSync(fd,record);fsyncSync(fd);}finally{closeSync(fd);}
+  syncDirectory(p.parent,true);need(strictFile(pending,MAX,true).bytes.equals(record));releasing=true;
+  checkCommitted();releaseProject();releaseGlobal();
+  // The global lock is absent, but marker continues to block new writers
+  // until cleanup. A last unlink/fsync failure is explicitly uncertain;
+  // already committed journal cannot be undone.
+  checkOthers();checkCommitted();need(stable(p.parentId,directory(p.parent,{privateDir:true}))&&strictFile(pending,MAX,true).bytes.equals(record));unlinkSync(pending);syncDirectory(p.parent,true);
+ }catch{return uncertain();}
+ return result;
+}
+function append(j,event){
+ exact(event,EVENT);for(const k of EVENT)need(event[k]===null||typeof event[k]==='string'&&event[k].length<=80);
+ return {...j,events:[...j.events,{seq:j.events.length+1,previous_sha256:H(wire(j.events.at(-1)??j.header)),...event}]};
+}
+function commit(p,j,before,binding,stableDirs,markMutated){
+ const raw=wire(j);need(raw.length<=MAX);
+ const result=inspectPrivateLiveObservationJournal(raw,{expected:binding.expected});
+ stableDirs();sameBinding(binding,currentBinding(j.header.project_id,j.header));
+ let markerId;
+ // Initialization creates the private marker before selecting the private read set.
+ markerId=directory(p.marker,{privateDir:true});
+ const journal=contained(p.marker,'live-journal.json'),pending=contained(p.marker,'live-journal.pending');
+ const expectedNames=before===null?[]:['live-journal.json'];
+ need(same(readdirSync(p.marker).sort(),expectedNames));
+ if(before!==null)need(sameSnapshot(before,strictFile(journal,MAX,true)));
+ markMutated();const fd=openSync(pending,constants.O_WRONLY|constants.O_CREAT|constants.O_EXCL|constants.O_NOFOLLOW,0o600);
+ try{const t=fstatSync(fd);need(t.isFile()&&t.nlink===1&&t.uid===process.getuid()&&(t.mode&0o077)===0);
+  writeFileSync(fd,raw);fsyncSync(fd);
+ }finally{closeSync(fd);}
+ stableDirs();need(stable(markerId,directory(p.marker,{privateDir:true})));
+ sameBinding(binding,currentBinding(j.header.project_id,j.header));
+ if(before!==null)need(sameSnapshot(before,strictFile(journal,MAX,true)));else need(!exists(journal));
+ need(strictFile(pending,MAX,true).bytes.equals(raw));
+ renameSync(pending,journal);syncDirectory(p.marker,true);
+ stableDirs();need(stable(markerId,directory(p.marker,{privateDir:true}))&&same(readdirSync(p.marker),['live-journal.json'])&&strictFile(journal,MAX,true).bytes.equals(raw));
+ sameBinding(binding,currentBinding(j.header.project_id,j.header));
+ return Object.freeze({...result,policy:'not_installed',durability:'fsync_observed'});
+}
+export function initializePrivateLiveReservation(input){
+ try{exact(input,['project','preparationFile','expectedReadSetSha256','policySha256','event']);need(prepPath(input.preparationFile)&&hex(input.expectedReadSetSha256)&&hex(input.policySha256)&&input.event?.type==='reserved');
+ return underLock(input.project,true,input.event,(p,check,mark)=>{need(!exists(p.marker));mark();mkdirSync(p.marker,{mode:0o700});syncDirectory(p.parent,true);const binding=currentBinding(input.project,{preparation_path:input.preparationFile,policy_sha256:input.policySha256});need(binding.expected.read_set_sha256===input.expectedReadSetSha256);
+  return commit(p,append({schema:'private-public-observation-live-journal-v1',header:binding.expected,events:[]},input.event),null,binding,check,mark);
+ });}catch{throw Error('private_live_writer_blocked');}
+}
+export function appendPrivateLiveEvent(input){
+ try{exact(input,['project','expectedJournalSha256','expectedReadSetSha256','event']);need(hex(input.expectedJournalSha256)&&hex(input.expectedReadSetSha256));
+ return underLock(input.project,false,input.event,(p,check,mark)=>{
+  directory(p.marker,{privateDir:true});need(same(readdirSync(p.marker),['live-journal.json']));
+  const before=strictFile(contained(p.marker,'live-journal.json'),MAX,true);need(H(before.bytes)===input.expectedJournalSha256);
+  const j=parseStrict(before.bytes),binding=currentBinding(input.project,j.header);need(binding.expected.read_set_sha256===input.expectedReadSetSha256);
+  inspectPrivateLiveObservationJournal(before.bytes,{expected:binding.expected});
+  return commit(p,append(j,input.event),before,binding,check,mark);
+ });}catch{throw Error('private_live_writer_blocked');}
+}

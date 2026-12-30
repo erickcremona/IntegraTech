@@ -1,0 +1,57 @@
+"""OFF V3.2 successor. Exact raw fictional clock-source bindings.
+No official auth, lookup, dispatch, source elapsed, clock correlation or gate.
+Historical V3/V3.1 remain frozen; no normalization/downconversion.
+"""
+import re
+import transport as v3
+import timing_v31 as old
+SCHEMA='public-source-confidential-envelope-v3.2'
+SOURCE_POLICY='fictional-raw-seconds-no-precision-promotion-v3.2'
+SOURCE_KEYS=('manager_window','github_run','github_job','tlog_row','verifier_output')
+# This OFF profile only admits the observed seconds representation. A real
+# upstream contract with fractional precision needs separately reviewed raw
+# parser/policy; padded decimal formatting is never evidence of precision.
+def fail():raise old.TimingError('v32_timing_invalid') from None
+def need(x):
+ if not x:fail()
+def exact(x,keys):need(type(x) is dict and set(x)==set(keys))
+def seconds(value):
+ need(type(value) is str and re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z',value) is not None)
+ return old.utc_point(value)
+def raw_clocks(request,nonce,raw,expected):
+ exact(raw,SOURCE_KEYS);exact(expected,SOURCE_KEYS)
+ q={}
+ for key in SOURCE_KEYS:
+  need(v3.hexn(expected[key]) and type(raw[key]) is bytes and v3.sha(raw[key])==expected[key])
+  q[key]=v3.bounded_json(raw[key],4096)
+ m,r,j,t,p=(q[k] for k in SOURCE_KEYS)
+ exact(m,('schema','request_sha256','nonce','issued_at','expires_at'))
+ need(m['schema']=='fictional-manager-window-v3.2' and m['request_sha256']==v3.sha(request) and m['nonce']==nonce)
+ exact(r,('schema','created_at'));need(r['schema']=='fictional-github-run-clock-v3.2')
+ exact(j,('schema','started_at','completed_at'));need(j['schema']=='fictional-github-job-clock-v3.2')
+ exact(t,('schema','integratedTime'));need(t['schema']=='fictional-tlog-row-clock-v3.2')
+ exact(p,('schema','type','timestamp'));need(p['schema']=='fictional-verifier-clock-v3.2' and p['type']=='Tlog')
+ integrated=old.integer(t['integratedTime'],10**12)
+ for value in (m['issued_at'],m['expires_at'],r['created_at'],j['started_at'],j['completed_at'],p['timestamp']):seconds(value)
+ # Both sides denote the same integer-second instant. All ordering checks
+ # subsequently use the original conservative seconds intervals, regardless
+ # of any hypothetical higher-precision projection.
+ need(seconds(p['timestamp'])[2]==integrated*1_000_000_000)
+ return {'issued_at':m['issued_at'],'expires_at':m['expires_at'],'run_created_at':r['created_at'],'job_started_at':j['started_at'],'job_completed_at':j['completed_at'],'tlog_timestamp':p['timestamp'],'tlog_integrated_time':t['integratedTime']}
+def build_timed_envelope(request,descriptor,ciphertext,observation):
+ try:
+  q,e=old.bindings(request,descriptor,ciphertext);old.timing(observation,q['deadline_ms'])
+  e['schema']=SCHEMA;e['observation']=observation;out=v3.canonical(e);need(len(out)<=8192);return out
+ except Exception:fail()
+def inspect_timed_envelope(*,request,descriptor,ciphertext,envelope,expected_request_sha256,official_raw,expected_clock_sha256,dsse):
+ try:
+  need(v3.hexn(expected_request_sha256) and v3.sha(request)==expected_request_sha256)
+  q,e=old.bindings(request,descriptor,ciphertext);e['schema']=SCHEMA
+  actual=v3.bounded_json(envelope,8192);exact(actual,(*e.keys(),'observation'))
+  need(all(actual[k]==value and type(actual[k]) is type(value) for k,value in e.items()))
+  t=old.timing(actual['observation'],q['deadline_ms'])
+  clocks=raw_clocks(request,q['nonce'],official_raw,expected_clock_sha256)
+  old.official_bounds(clocks,t)
+  payload_sha=old.dsse_subject(dsse,envelope)
+  return {'status':'structural_timing_only','authority':'none','gate_effect':'none','approval':False,'execution_authorized':False,'dispatch_authorized':False,'source_elapsed_verified':False,'official_lookup_verified':False,'official_signature_verified':False,'tlog_verified':False,'clock_correlation_verified':False,'cms_decrypted':False,'request_sha256':v3.sha(request),'envelope_sha256':v3.sha(envelope),'descriptor_sha256':v3.sha(descriptor),'ciphertext_sha256':v3.sha(ciphertext),'dsse_payload_sha256':payload_sha,'clock_source_policy':SOURCE_POLICY,'clock_source_sha256':{k:expected_clock_sha256[k] for k in SOURCE_KEYS}}
+ except Exception:fail()

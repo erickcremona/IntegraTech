@@ -1,0 +1,66 @@
+"""Prospective OFF successor precision oracles; all upstream records fictional."""
+import base64,json,pathlib,subprocess,tempfile,unittest
+from datetime import datetime,timezone
+import transport as v3
+import timing_v31 as v31
+import timing_v32 as v
+from test_timing import fixture,sha,b64,utc
+def sources(f):
+ o=f['official'];q=json.loads(f['request'])
+ raw={
+ 'manager_window':{'schema':'fictional-manager-window-v3.2','request_sha256':sha(f['request']),'nonce':q['nonce'],'issued_at':o['issued_at'],'expires_at':o['expires_at']},
+ 'github_run':{'schema':'fictional-github-run-clock-v3.2','created_at':o['run_created_at']},
+ 'github_job':{'schema':'fictional-github-job-clock-v3.2','started_at':o['job_started_at'],'completed_at':o['job_completed_at']},
+ 'tlog_row':{'schema':'fictional-tlog-row-clock-v3.2','integratedTime':o['tlog_integrated_time']},
+ 'verifier_output':{'schema':'fictional-verifier-clock-v3.2','type':'Tlog','timestamp':o['tlog_timestamp']}
+ }
+ return {k:v3.canonical(x) for k,x in raw.items()}
+def bindings(raw):return {k:sha(b) for k,b in raw.items()}
+def signed_v32():
+ f,obs=fixture()
+ envelope=v.build_timed_envelope(f['request'],f['descriptor'],f['ciphertext'],obs)
+ with tempfile.TemporaryDirectory(prefix='v32-local-') as d:
+  p=pathlib.Path(d);key=p/'key.pem';pub=p/'pub.pem';sig=p/'sig.bin'
+  subprocess.run(['/usr/bin/openssl','genpkey','-algorithm','RSA','-pkeyopt','rsa_keygen_bits:3072','-out',str(key)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=20)
+  subprocess.run(['/usr/bin/openssl','pkey','-in',str(key),'-pubout','-out',str(pub)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=5)
+  statement=v3.canonical({'_type':'https://in-toto.io/Statement/v1','subject':[{'name':'envelope.json','digest':{'sha256':sha(envelope)}}],'predicateType':'https://example.org/local-fictional-timing-v32','predicate':{'scope':'local_fixture_only'}})
+  pae=v31.dsse_pae('application/vnd.in-toto+json',statement);signature=subprocess.check_output(['/usr/bin/openssl','dgst','-sha256','-sign',str(key)],input=pae,stderr=subprocess.DEVNULL,timeout=5);sig.write_bytes(signature)
+  verify=lambda b:subprocess.run(['/usr/bin/openssl','dgst','-sha256','-verify',str(pub),'-signature',str(sig)],input=b,capture_output=True,timeout=5).returncode
+  assert verify(pae)==0 and verify(pae[:-1]+b'!')!=0
+ dsse=v3.canonical({'payloadType':'application/vnd.in-toto+json','payload':b64(statement),'signatures':[{'sig':b64(signature)}]})
+ raw=sources(f)
+ return {k:f[k] for k in ('request','descriptor','ciphertext','expected_request_sha256')}|{'envelope':envelope,'dsse':dsse,'official_raw':raw,'expected_clock_sha256':bindings(raw)},obs
+class V32Tests(unittest.TestCase):
+ @classmethod
+ def setUpClass(cls):cls.f,cls.obs=signed_v32()
+ def inspect(self,**patch):return v.inspect_timed_envelope(**(self.f|patch))
+ def altered(self,part,field,value):
+  raw=dict(self.f['official_raw']);o=json.loads(raw[part]);o[field]=value;raw[part]=v3.canonical(o);return raw
+ def test_exact_raw_fictional_upstream_and_local_signed_subject(self):
+  r=self.inspect();self.assertEqual(r['status'],'structural_timing_only');self.assertEqual(r['authority'],'none')
+  for k in ('official_lookup_verified','official_signature_verified','source_elapsed_verified','tlog_verified','clock_correlation_verified','cms_decrypted','execution_authorized','dispatch_authorized'):self.assertFalse(r[k])
+  self.assertEqual(r['clock_source_sha256'],self.f['expected_clock_sha256'])
+  self.assertEqual(json.loads(self.f['envelope'])['schema'],'public-source-confidential-envelope-v3.2')
+ def test_tlog_same_instant_padded_microseconds_negative_even_with_new_raw_digest(self):
+  end=v31.utc_point(self.obs['end_utc_upper'],True);integ=(end+999_999_999)//1_000_000_000
+  stamp=utc(integ);raw=dict(self.f['official_raw'])
+  t=json.loads(raw['tlog_row']);t['integratedTime']=str(integ);raw['tlog_row']=v3.canonical(t)
+  for candidate in (stamp,stamp[:-1]+'.000000Z'):
+   verifier=json.loads(raw['verifier_output']);verifier['timestamp']=candidate;raw['verifier_output']=v3.canonical(verifier)
+   with self.subTest(timestamp=candidate),self.assertRaises(v31.TimingError):self.inspect(official_raw=raw,expected_clock_sha256=bindings(raw))
+ def test_precision_padding_rejected_in_each_raw_source_policy(self):
+  for part,field in [('manager_window','issued_at'),('github_run','created_at'),('github_job','started_at'),('github_job','completed_at'),('verifier_output','timestamp')]:
+   old=json.loads(self.f['official_raw'][part])[field];raw=self.altered(part,field,old[:-1]+'.000000Z')
+   with self.subTest(part=part,field=field),self.assertRaises(v31.TimingError):self.inspect(official_raw=raw,expected_clock_sha256=bindings(raw))
+ def test_unbound_clock_change_or_noncanonical_raw_or_wrong_nonce_rejected(self):
+  raw=self.altered('github_job','completed_at',utc(1900000000))
+  with self.assertRaises(v31.TimingError):self.inspect(official_raw=raw)
+  raw=dict(self.f['official_raw']);raw['github_run']=raw['github_run']+b' '
+  with self.assertRaises(v31.TimingError):self.inspect(official_raw=raw,expected_clock_sha256=bindings(raw))
+  raw=self.altered('manager_window','nonce','3'*64)
+  with self.assertRaises(v31.TimingError):self.inspect(official_raw=raw,expected_clock_sha256=bindings(raw))
+ def test_historical_schema_not_reinterpreted(self):
+  with self.assertRaises(v31.TimingError):v31.inspect_timed_envelope(request=self.f['request'],descriptor=self.f['descriptor'],ciphertext=self.f['ciphertext'],envelope=self.f['envelope'],official={},expected_request_sha256=self.f['expected_request_sha256'],dsse=self.f['dsse'])
+  q=json.loads(self.f['request']);bind={'nonce':q['nonce'],'request_sha256':sha(self.f['request']),'alias':q['source']['alias'],'purpose':q['purpose']}
+  with self.assertRaises(v3.TransportError):v3.payloads(bind,{'body_descriptor':self.f['descriptor'],'ciphertext':self.f['ciphertext'],'envelope':self.f['envelope'],'bundle':self.f['dsse']})
+if __name__=='__main__':unittest.main(verbosity=2)

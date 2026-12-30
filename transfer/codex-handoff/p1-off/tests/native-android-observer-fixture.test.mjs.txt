@@ -1,0 +1,8 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {observeNativeToggle} from '../lib/native-android-observer-fixture.mjs';
+const pkg='org.example.fixture',rid=pkg+':id/consent',packet={packageName:pkg,resourceId:rid};
+const xml=(checked,extra='')=>Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes" ?><hierarchy rotation="0"><node index="0" text="" resource-id="'+rid+'" class="android.widget.CheckBox" package="'+pkg+'" content-desc="" checkable="true" checked="'+checked+'" clickable="true" enabled="true" bounds="[10,20][110,120]" '+extra+' /></hierarchy>');
+test('exact pure historical XML predicate preserves coordinate, digest and pre/post state',()=>{for(const checked of [false,true]){const raw=xml(String(checked));assert.deepEqual(observeNativeToggle(raw,packet,checked),{checked,x:60,y:70,hierarchy_sha256:createHash('sha256').update(raw).digest('hex')})}});
+test('V1 pure observer rejection oracles preserved exactly',()=>{assert.throws(()=>observeNativeToggle(xml('false').toString().replace('package="'+pkg+'"','package="evil"'),packet,false));assert.throws(()=>observeNativeToggle(xml('false','checked="true"'),packet,false));assert.throws(()=>observeNativeToggle('<!DOCTYPE hi>'+xml('false'),packet,false));assert.throws(()=>observeNativeToggle(xml('true'),packet,false));assert.throws(()=>observeNativeToggle(Buffer.alloc(1024*1024+1),packet,false));});

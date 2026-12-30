@@ -1,0 +1,19 @@
+// Pure historical XML predicate only. The unsafe V1 execution route is not
+// materialized in the model; original exact source/tests are archived privately.
+import {createHash} from 'node:crypto';
+const MAX_XML=1024*1024,MAX_TEXT=128*1024;
+const hash=x=>createHash('sha256').update(x).digest('hex');
+const fail=code=>{throw Object.assign(new Error('Ensaio nativo bloqueado.'),{nativeLabReason:code})};
+const need=(ok,code='invalid_contract')=>{if(!ok)fail(code)};
+function text(b,max=MAX_TEXT){need(Buffer.isBuffer(b)&&b.length<=max,'output_limit');try{return new TextDecoder('utf-8',{fatal:true}).decode(b)}catch{fail('invalid_output')}}
+function attrs(s){const out=Object.create(null);let rest=s.trim();while(rest){const m=/^([A-Za-z][A-Za-z0-9_-]*)\s*=\s*"([^"<>]*)"(?:\s+|$)/.exec(rest);need(m&&!Object.hasOwn(out,m[1]),'invalid_hierarchy');out[m[1]]=m[2];rest=rest.slice(m[0].length)}return out}
+export function observeNativeToggle(bytes,p,checked){
+ const source=text(Buffer.isBuffer(bytes)?bytes:Buffer.from(bytes),MAX_XML);
+ const xml=source.replace(/^<\?xml version="1\.0" encoding="UTF-8" standalone="yes"\s*\?>\s*/,'').trim();need(!xml.includes('<!')&&!xml.includes('<?')&&xml.startsWith('<hierarchy ')&&xml.endsWith('</hierarchy>'),'invalid_hierarchy');
+ const tokens=xml.match(/<[^<>]*>/g);need(tokens&&tokens.join('')===xml.replace(/>\s+</g,'><')&&tokens.length<=20000,'invalid_hierarchy');
+ const stack=[];let found=null;
+ for(const tag of tokens){const end=/^<\/(hierarchy|node)>$/.exec(tag);if(end){need(stack.pop()===end[1],'invalid_hierarchy');continue}const m=/^<(hierarchy|node)\s+([\s\S]*?)\s*(\/?)>$/.exec(tag);need(m,'invalid_hierarchy');const [_,kind,raw,closed]=m,fields=attrs(raw);need(kind==='hierarchy'?stack.length===0&&tag===tokens[0]&&!closed:stack.length>0&&stack.length<=128,'invalid_hierarchy');if(!closed)stack.push(kind);
+  if(kind==='node'&&fields['resource-id']===p.resourceId){need(!found&&fields.package===p.packageName&&fields.class==='android.widget.CheckBox'&&fields.enabled==='true'&&fields.clickable==='true'&&fields.checkable==='true'&&fields.checked===String(checked),'predicate_failure');const b=/^\[(\d{1,5}),(\d{1,5})\]\[(\d{1,5}),(\d{1,5})\]$/.exec(fields.bounds);need(b,'predicate_failure');const [x1,y1,x2,y2]=b.slice(1).map(Number);need(x2>x1&&y2>y1&&x2<=16384&&y2<=16384,'predicate_failure');found={checked,x:Math.floor((x1+x2)/2),y:Math.floor((y1+y2)/2),hierarchy_sha256:hash(Buffer.from(source))}}
+ }
+ need(stack.length===0&&found,'predicate_failure');return found;
+}

@@ -1,0 +1,72 @@
+// Prospective OFF-only public observation trust-policy V3 inspector.
+// This module validates only untrusted policy bytes. It does not install
+// policies, verify authority, use a clock or make any network/filesystem call.
+import {createHash} from 'node:crypto';
+import {isIP} from 'node:net';
+const FAIL=()=>{throw Error('public_observation_policy_invalid')};
+const need=x=>{if(!x)FAIL()};
+const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x)&&Object.getPrototypeOf(x)===Object.prototype;
+const exact=(x,k)=>need(object(x)&&Object.keys(x).length===k.length&&k.every(y=>Object.hasOwn(x,y)));
+const hex=(x,n=64)=>typeof x==='string'&&x.length===n&&/^[a-f0-9]+$/.test(x);
+const id=x=>Number.isSafeInteger(x)&&x>0;
+const word=x=>typeof x==='string'&&/^[a-z0-9][a-z0-9-]{0,79}$/.test(x);
+const label=x=>typeof x==='string'&&x.length>0&&x.length<=160&&/^[\x20-\x7e]+$/.test(x);
+const version=x=>typeof x==='string'&&/^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$/.test(x);
+const repoPart=x=>typeof x==='string'&&x.length<=100&&/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(x)&&!x.endsWith('.');
+const path=x=>typeof x==='string'&&x.length>=1&&x.length<=180&&x.split('/').every(s=>s!=='.'&&s!=='..'&&s.toLowerCase()!=='.git'&&/^[A-Za-z0-9_.-]+$/.test(s));
+const H=b=>createHash('sha256').update(b).digest('hex');
+const stable=(v,d=0)=>{need(d<=20);if(Array.isArray(v)){need(v.length<=64);return v.map(x=>stable(x,d+1))}if(object(v)){const keys=Object.keys(v);need(keys.length<=40);return Object.fromEntries(keys.sort().map(k=>[k,stable(v[k],d+1)]))}if(typeof v==='number')need(Number.isSafeInteger(v));return v};
+const wire=x=>Buffer.from(JSON.stringify(stable(x))+'\n');
+const equal=(x,y)=>wire(x).equals(wire(y));
+function parse(bytes){
+ need(Buffer.isBuffer(bytes)&&bytes.length>0&&bytes.length<=65536);
+ const t=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes),v=JSON.parse(t);
+ // Canonical serialization rejects duplicate keys, duplicate escaped
+ // equivalents, BOM, noncanonical scalars, whitespace and invalid UTF-8.
+ need(object(v)&&wire(v).equals(bytes));return v;
+}
+function utc(x){need(typeof x==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(x));const n=Date.parse(x);need(Number.isFinite(n)&&new Date(n).toISOString()===x.slice(0,-1)+'.000Z');return n}
+function publicURL(x){need(typeof x==='string'&&x.length<=2048&&!/[?#\\]/.test(x));const u=new URL(x);need(u.protocol==='https:'&&u.href===x&&!u.username&&!u.password&&!u.port&&!isIP(u.hostname)&&u.hostname.includes('.')&&!/(?:^|\.)(?:localhost|local|internal|lan|test|invalid|example)$/.test(u.hostname)&&u.hostname.split('.').every(z=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(z)))}
+const purposes=['collect','specialist-check','specialist-prepare','capability-report'];
+const tlsKeys=['client','version','binary_sha256','dependencies_sha256','trust_anchor_sha256','egress_profile_sha256','profile','redirects','cache','encoding'];
+function tls(t,official=false){
+ exact(t,official?[...tlsKeys,'origin','api_version','body_cap','timeout_ms']:tlsKeys);
+ need(t.client==='curl'&&version(t.version)&&['binary_sha256','dependencies_sha256','trust_anchor_sha256','egress_profile_sha256'].every(k=>hex(t[k]))&&t.profile==='https-authenticated-identity-v1'&&t.redirects===0&&t.cache==='none'&&t.encoding==='identity');
+ if(official)need(t.origin==='https://api.github.com'&&t.api_version==='2022-11-28'&&t.body_cap===1048576&&t.timeout_ms===15000);
+}
+function relay(p){
+ exact(p,['repository','repository_id','owner_id','owner','workflow_id','workflow_path','ref_prefix','parent_sha','code_blobs','manifest_path','manifest_sha256','trigger_path','trigger_schema','trigger_scope','job_key','runner_label','runner_group','steps']);
+ need(typeof p.repository==='string'&&p.repository.split('/').length===2&&p.repository.split('/').every(repoPart)&&p.repository.split('/')[0]===p.owner&&id(p.repository_id)&&id(p.owner_id)&&id(p.workflow_id)&&typeof p.workflow_path==='string'&&/^\.github\/workflows\/[a-zA-Z0-9_-]+\.yml$/.test(p.workflow_path)&&typeof p.ref_prefix==='string'&&/^refs\/heads\/dot\/[a-z0-9][a-z0-9-]{0,79}-$/.test(p.ref_prefix)&&hex(p.parent_sha,40));
+ need(Array.isArray(p.code_blobs)&&p.code_blobs.length>=2&&p.code_blobs.length<=32&&path(p.manifest_path)&&hex(p.manifest_sha256)&&path(p.trigger_path)&&p.trigger_schema==='public-source-observation-trigger-v3'&&p.trigger_scope==='public-only-v3');
+ const blobs=new Map();let previous='';for(const b of p.code_blobs){exact(b,['path','mode','git_blob_sha1','sha256']);need(path(b.path)&&b.path>previous&&b.mode==='100644'&&hex(b.git_blob_sha1,40)&&hex(b.sha256)&&b.path!==p.trigger_path);previous=b.path;blobs.set(b.path,b)}
+ need(blobs.has(p.workflow_path)&&p.manifest_path!==p.workflow_path&&blobs.get(p.manifest_path)?.sha256===p.manifest_sha256);
+ const paths=[...blobs.keys(),p.trigger_path];need(!paths.some((x,i)=>paths.some((y,j)=>i!==j&&(x===y||y.startsWith(x+'/')))));
+ need(typeof p.job_key==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(p.job_key)&&p.runner_label==='ubuntu-24.04'&&p.runner_group==='GitHub Actions'&&Array.isArray(p.steps)&&p.steps.length>=1&&p.steps.length<=24);
+ let step=0;for(const s of p.steps){exact(s,['number','name']);need(id(s.number)&&s.number>step&&label(s.name));step=s.number}
+ return Object.freeze({repository:'https://api.github.com/repos/'+p.repository,run:'/actions/runs/{run_id}',attempt:'/actions/runs/{run_id}/attempts/1',attempt_jobs:'/actions/runs/{run_id}/attempts/1/jobs',job:'/actions/jobs/{job_id}',commit:'/git/commits/{head_sha}',tree:'/git/trees/{tree_sha}?recursive=1',blob:'/git/blobs/{blob_sha}'});
+}
+function crypto(p){
+ exact(p,['verifier','version','binary_sha256','dependencies_sha256','trusted_root_sha256','offline_profile_sha256','issuer','predicate','tlog']);
+ need(p.verifier==='gh'&&version(p.version)&&['binary_sha256','dependencies_sha256','trusted_root_sha256','offline_profile_sha256'].every(k=>hex(p[k]))&&p.issuer==='https://token.actions.githubusercontent.com'&&p.predicate==='https://slsa.dev/provenance/v1'&&p.tlog==='https://rekor.sigstore.dev');
+}
+function confidential(p){
+ exact(p,['profile','recipient','private_key','ciphertext_max_bytes','channel','retention_evidence_sha256','rights_evidence_sha256']);
+ need(p.profile==='cms-auth-enveloped-rsa3072-oaep-sha256-mgf1-sha256-aes256-gcm-v1'&&p.recipient==='one-use-self-issued-public-cert'&&p.private_key==='manager-protected-no-plaintext-temp'&&p.ciphertext_max_bytes===1064960&&p.channel==='bounded-action-logs-ciphertext-only'&&hex(p.retention_evidence_sha256)&&hex(p.rights_evidence_sha256));
+}
+const flags=Object.freeze({authority:'none',approval:false,execution_authorized:false,business_authorized:false,dispatch_authorized:false,gate_effect:'none'});
+export function inspectPublicObservationPolicy(bytes){
+ try{
+  const p=parse(bytes);exact(p,['schema','policy_id','revision','baseline_sha256','validity','purposes','sources','clock','route','authority','gate_effect']);
+  need(p.schema==='public-observation-trust-policy-v3'&&word(p.policy_id)&&id(p.revision)&&hex(p.baseline_sha256)&&p.authority==='none'&&p.gate_effect==='none');
+  exact(p.validity,['not_before','not_after']);need(utc(p.validity.not_before)<utc(p.validity.not_after));
+  need(equal(p.purposes,purposes)&&Array.isArray(p.sources)&&p.sources.length>=1&&p.sources.length<=12);
+  const urls=new Set();let priorAlias='';for(const s of p.sources){exact(s,['alias','url','format','max_bytes']);need(typeof s.alias==='string'&&/^s(?:0[1-9]|1[0-2])$/.test(s.alias)&&s.alias>priorAlias&&['text-utf8','pdf-envelope'].includes(s.format)&&s.max_bytes===1048576&&!urls.has(s.url));publicURL(s.url);priorAlias=s.alias;urls.add(s.url)}
+  const c=p.clock;exact(c,['profile','evidence_sha256','lease_ns','uncertainty_ns','nonce_bytes','request_id_bytes','remote_read_ms','restart']);
+  need(c.profile==='linux-proc-uptime-single-process-v1'&&hex(c.evidence_sha256)&&c.lease_ns==='1800000000000'&&c.uncertainty_ns==='9999999'&&c.nonce_bytes===32&&c.request_id_bytes===16&&c.remote_read_ms===25000&&c.restart==='terminal');
+  let endpoints;
+  if(p.route?.kind==='direct-https'){exact(p.route,['kind','tls']);tls(p.route.tls)}
+  else{exact(p.route,['kind','relay','official','source_tls','crypto','confidential']);need(p.route.kind==='remote-ciphertext');endpoints=relay(p.route.relay);tls(p.route.official,true);tls(p.route.source_tls);crypto(p.route.crypto);confidential(p.route.confidential)}
+  return Object.freeze({status:'structural_policy_only',policy_sha256:H(bytes),route:p.route.kind,source_count:p.sources.length,...(endpoints?{official_endpoints:endpoints}:{}),...flags});
+ }catch{FAIL()}
+}
+export function publicObservationPolicyTrustStatus(){return Object.freeze({status:'disabled',policy_sha256:null,...flags})}

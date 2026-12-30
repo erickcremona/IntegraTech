@@ -1,0 +1,169 @@
+"""Prospective V3 bounded public-result wire codec; transport, not authority.
+Pure in-memory API; no source/body/key/path/remote/decrypt parameters.
+Official envelope and attestation must be independently verified before decryption.
+"""
+import base64, binascii, hashlib, json, re, struct, ssl
+from dataclasses import dataclass
+from types import MappingProxyType
+
+MAX_RAW=1048576
+MAX_CMS=MAX_RAW+16384
+CHUNK=1536
+MAX_LINE=4096
+MAX_WIRE=3*1024*1024
+LIMITS={'body_descriptor':8192,'ciphertext':MAX_CMS,'envelope':8192,'bundle':65536}
+KINDS=tuple(LIMITS)
+PURPOSES={'collect','specialist-check','specialist-prepare','capability-report'}
+ALG='cms-auth-enveloped-rsa3072-oaep-sha256-mgf1-sha256-aes256-gcm-v1'
+REPO='https://github.com/erickcremona/IntegraTech' # observed public repository; not installed trust policy
+class TransportError(Exception): pass
+def fail():raise TransportError('v3_transport_invalid') from None
+def need(x):
+ if not x:fail()
+def exact(x,keys):need(type(x) is dict and set(x)==set(keys))
+def sha(b):return hashlib.sha256(b).hexdigest()
+def hexn(v,n=64):return type(v) is str and len(v)==n and re.fullmatch(r'[0-9a-f]+',v) is not None
+def canonical(x):return (json.dumps(x,sort_keys=True,separators=(',',':'),ensure_ascii=True,allow_nan=False)+'\n').encode('ascii')
+def bounded_json(raw,cap,canonical_required=True):
+ need(type(raw) is bytes and 0<len(raw)<=cap)
+ def pairs(items):
+  out={}
+  for k,v in items:need(k not in out);out[k]=v
+  return out
+ def constant(_):fail()
+ def walk(o,d=0):
+  need(d<20)
+  if type(o) is dict:
+   need(len(o)<=64)
+   for k,v in o.items():need(type(k) is str and len(k)<=128);walk(v,d+1)
+  elif type(o) is list:
+   need(len(o)<=128)
+   for v in o:walk(v,d+1)
+  else:need(type(o) in (str,int,bool,type(None)))
+ try:
+  x=json.loads(raw.decode('utf-8','strict'),object_pairs_hook=pairs,parse_constant=constant);walk(x)
+  if canonical_required:need(canonical(x)==raw)
+  return x
+ except (UnicodeError,ValueError,TypeError,RecursionError,OverflowError):fail()
+def binding(x):
+ exact(x,('nonce','request_sha256','alias','purpose'));need(hexn(x['nonce']) and hexn(x['request_sha256']) and type(x['alias']) is str and re.fullmatch(r's(?:0[1-9]|1[0-2])',x['alias']) is not None and type(x['purpose']) is str and x['purpose'] in PURPOSES)
+ return {k:x[k] for k in ('nonce','request_sha256','alias','purpose')}
+def b64e(b):return base64.b64encode(b).decode('ascii')
+def b64d(s,max_bytes,exact_bytes=None):
+ need(type(s) is str and 0<len(s)<=4*((max_bytes+2)//3) and len(s)%4==0)
+ try:b=base64.b64decode(s.encode('ascii'),validate=True)
+ except (UnicodeError,ValueError,binascii.Error):fail()
+ need(0<len(b)<=max_bytes and b64e(b)==s and (exact_bytes is None or len(b)==exact_bytes));return b
+class Der:
+ def __init__(self,b):self.b=memoryview(b);self.p=0
+ def take(self,tag):
+  need(self.p+2<=len(self.b) and self.b[self.p]==tag);self.p+=1;n=self.b[self.p];self.p+=1
+  if n&128:
+   octets=n&127;need(0<octets<=3 and self.p+octets<=len(self.b) and self.b[self.p]!=0);n=0
+   for _ in range(octets):n=n*256+self.b[self.p];self.p+=1
+   need(n>=128)
+  need(self.p+n<=len(self.b));out=self.b[self.p:self.p+n];self.p+=n;return out
+ def seq(self):return Der(self.take(0x30))
+ def oid(self,value):need(bytes(self.take(6))==bytes.fromhex(value))
+ def integer(self,n):need(bytes(self.take(2))==bytes([n]))
+ def done(self):need(self.p==len(self.b))
+def cms_profile(cipher):
+ need(type(cipher) is bytes and 0<len(cipher)<=MAX_CMS)
+ all=Der(cipher);root=all.seq();all.done();root.oid('2a864886f70d0109100117');ex=Der(root.take(0xa0));root.done();env=ex.seq();ex.done();env.integer(0)
+ recipients=Der(env.take(0x31));recipient=recipients.seq();recipients.done();recipient.integer(0);rid=recipient.seq();issuer=rid.take(0x30);serial=rid.take(2);need(0<len(issuer)<=8192 and 0<len(serial)<=21);rid.done()
+ key=recipient.seq();key.oid('2a864886f70d010107');oaep=key.seq();key.done();h=Der(oaep.take(0xa0));hseq=h.seq();h.done();hseq.oid('608648016503040201');hseq.done();m=Der(oaep.take(0xa1));mgf=m.seq();m.done();mgf.oid('2a864886f70d010108');mh=mgf.seq();mh.oid('608648016503040201');mh.done();mgf.done();oaep.done();need(len(recipient.take(4))==384);recipient.done()
+ encrypted=env.seq();encrypted.oid('2a864886f70d010701');alg=encrypted.seq();alg.oid('60864801650304012e');params=alg.seq();alg.done();need(len(params.take(4))==12);params.integer(16);params.done();body=encrypted.take(0x80);need(0<len(body)<=MAX_CMS);encrypted.done();need(len(env.take(4))==16);env.done()
+ return len(body)
+def public_bundle(raw,envelope):
+ # Observed Sigstore v0.3 transport shape. Only a structural cross-check;
+ # neither certificate, Tlog nor DSSE signature is trusted here.
+ x=bounded_json(raw,LIMITS['bundle'],False);exact(x,('mediaType','verificationMaterial','dsseEnvelope'));need(x['mediaType']=='application/vnd.dev.sigstore.bundle.v0.3+json')
+ vm=x['verificationMaterial'];exact(vm,('certificate','tlogEntries','timestampVerificationData'));exact(vm['certificate'],('rawBytes',));cert_der=b64d(vm['certificate']['rawBytes'],16384);cert_root=Der(cert_der);cert_root.take(0x30);cert_root.done();exact(vm['timestampVerificationData'],())
+ rows=vm['tlogEntries'];need(type(rows) is list and len(rows)==1);r=rows[0];exact(r,('logIndex','logId','kindVersion','integratedTime','inclusionPromise','inclusionProof','canonicalizedBody'))
+ def decimal(x):need(type(x) is str and re.fullmatch(r'(?:0|[1-9][0-9]{0,19})',x) is not None)
+ decimal(r['logIndex']);decimal(r['integratedTime']);exact(r['logId'],('keyId',));b64d(r['logId']['keyId'],32,32);exact(r['kindVersion'],('kind','version'));need(r['kindVersion']=={'kind':'dsse','version':'0.0.1'})
+ exact(r['inclusionPromise'],('signedEntryTimestamp',));b64d(r['inclusionPromise']['signedEntryTimestamp'],8192);ip=r['inclusionProof'];exact(ip,('logIndex','rootHash','treeSize','hashes','checkpoint'));decimal(ip['logIndex']);decimal(ip['treeSize']);b64d(ip['rootHash'],32,32);need(type(ip['hashes']) is list and len(ip['hashes'])<=64)
+ for v in ip['hashes']:b64d(v,32,32)
+ exact(ip['checkpoint'],('envelope',));checkpoint=ip['checkpoint']['envelope'];need(type(checkpoint) is str and 0<len(checkpoint)<=4096)
+ ck=re.fullmatch(r'rekor\.sigstore\.dev - ([1-9][0-9]{0,19})\n([1-9][0-9]{0,19})\n([A-Za-z0-9+/=]+)\n\n— rekor\.sigstore\.dev ([A-Za-z0-9+/=]+)\n',checkpoint)
+ need(ck is not None and ck[2]==ip['treeSize'] and ck[3]==ip['rootHash']);b64d(ck[4],8192)
+ log_body=bounded_json(b64d(r['canonicalizedBody'],32768),32768,False);exact(log_body,('apiVersion','kind','spec'));need(log_body['apiVersion']=='0.0.1' and log_body['kind']=='dsse');spec=log_body['spec'];exact(spec,('envelopeHash','payloadHash','signatures'))
+ for k in ('envelopeHash','payloadHash'):exact(spec[k],('algorithm','value'));need(spec[k]['algorithm']=='sha256' and hexn(spec[k]['value']))
+ need(type(spec['signatures']) is list and len(spec['signatures'])==1);exact(spec['signatures'][0],('signature','verifier'))
+ ds=x['dsseEnvelope'];exact(ds,('payload','payloadType','signatures'));need(ds['payloadType']=='application/vnd.in-toto+json' and type(ds['signatures']) is list and len(ds['signatures'])==1);exact(ds['signatures'][0],('sig',));b64d(ds['signatures'][0]['sig'],8192)
+ payload=b64d(ds['payload'],16384);need(spec['payloadHash']['value']==sha(payload) and spec['signatures'][0]['signature']==ds['signatures'][0]['sig'])
+ pem=b64d(spec['signatures'][0]['verifier'],32768).decode('ascii','strict');need(re.fullmatch(r'-----BEGIN CERTIFICATE-----\n(?:[A-Za-z0-9+/=]+\n)+-----END CERTIFICATE-----\n?',pem) is not None and ssl.PEM_cert_to_DER_cert(pem)==cert_der)
+ stmt=bounded_json(payload,16384,False);exact(stmt,('_type','subject','predicateType','predicate'));need(stmt['_type']=='https://in-toto.io/Statement/v1' and stmt['predicateType']=='https://slsa.dev/provenance/v1' and stmt['subject']==[{'name':'envelope.json','digest':{'sha256':sha(envelope)}}])
+ p=stmt['predicate'];exact(p,('buildDefinition','runDetails'));bd=p['buildDefinition'];exact(bd,('buildType','externalParameters','internalParameters','resolvedDependencies'));need(bd['buildType']=='https://actions.github.io/buildtypes/workflow/v1');exact(bd['externalParameters'],('workflow',));w=bd['externalParameters']['workflow'];exact(w,('ref','repository','path'))
+ need(w['repository']==REPO and type(w['ref']) is str and re.fullmatch(r'refs/heads/dot/[A-Za-z0-9._/-]{1,150}',w['ref']) is not None and type(w['path']) is str and re.fullmatch(r'\.github/workflows/[A-Za-z0-9._-]{1,100}\.ya?ml',w['path']) is not None)
+ exact(bd['internalParameters'],('github',));gh=bd['internalParameters']['github'];exact(gh,('event_name','repository_id','repository_owner_id','runner_environment'));need(gh['event_name']=='push' and gh['runner_environment']=='github-hosted');decimal(gh['repository_id']);decimal(gh['repository_owner_id'])
+ dep=bd['resolvedDependencies'];need(type(dep) is list and len(dep)==1);exact(dep[0],('uri','digest'));exact(dep[0]['digest'],('gitCommit',));need(dep[0]['uri']=='git+'+REPO+'@'+w['ref'] and hexn(dep[0]['digest']['gitCommit'],40))
+ rd=p['runDetails'];exact(rd,('builder','metadata'));exact(rd['builder'],('id',));exact(rd['metadata'],('invocationId',));need(rd['builder']['id']==REPO+'/'+w['path']+'@'+w['ref'] and type(rd['metadata']['invocationId']) is str and re.fullmatch(re.escape(REPO)+r'/actions/runs/[1-9][0-9]{0,19}/attempts/1',rd['metadata']['invocationId']) is not None)
+def payloads(w,parts):
+ exact(parts,KINDS)
+ for k,cap in LIMITS.items():need(type(parts[k]) is bytes and 0<len(parts[k])<=cap)
+ d=bounded_json(parts['body_descriptor'],LIMITS['body_descriptor']);exact(d,('schema','scope','algorithm','request_sha256','recipient_certificate_sha256','source_url_sha256','format','content_sha256','bytes','ciphertext_sha256','ciphertext_bytes','authority','gate_effect'))
+ need(d['schema']=='public-source-confidential-body-v3' and d['scope']=='public_source_ciphertext_only' and d['algorithm']==ALG and d['request_sha256']==w['request_sha256'] and all(hexn(d[k]) for k in ('recipient_certificate_sha256','source_url_sha256','content_sha256')) and type(d['format']) is str and d['format'] in ('text-utf8','pdf-envelope') and type(d['bytes']) is int and 0<d['bytes']<=MAX_RAW and type(d['ciphertext_bytes']) is int and d['ciphertext_bytes']==len(parts['ciphertext']) and d['ciphertext_sha256']==sha(parts['ciphertext']) and d['authority']=='none' and d['gate_effect']=='none')
+ encrypted_bytes=cms_profile(parts['ciphertext']);need(d['bytes']<encrypted_bytes<=d['bytes']+8196)
+ e=bounded_json(parts['envelope'],LIMITS['envelope']);exact(e,('schema','scope','nonce','request_sha256','alias','purpose','body_descriptor_sha256','ciphertext_sha256','ciphertext_bytes','authority','gate_effect'));need(e=={'schema':'public-source-confidential-envelope-v3','scope':'public_only_no_project_binding',**w,'body_descriptor_sha256':sha(parts['body_descriptor']),'ciphertext_sha256':d['ciphertext_sha256'],'ciphertext_bytes':d['ciphertext_bytes'],'authority':'none','gate_effect':'none'})
+ public_bundle(parts['bundle'],parts['envelope'])
+def descriptor(w,parts):
+ items=[{'kind':k,'bytes':len(parts[k]),'sha256':sha(parts[k]),'count':(len(parts[k])+CHUNK-1)//CHUNK} for k in KINDS]
+ return {'schema':'public-source-result-descriptor-v3','binding':w,'payloads':items,'chunk_count':sum(x['count'] for x in items),'authority':'none','gate_effect':'none'}
+def aggregate(digest,parts):
+ h=hashlib.sha256(b'public-source-result-aggregate-v3\x00'+bytes.fromhex(digest))
+ for k in KINDS:h.update(k.encode('ascii')+b'\x00'+struct.pack('>Q',len(parts[k])));h.update(parts[k])
+ return h.hexdigest()
+def encode(expected,parts):
+ try:
+  w=binding(expected);exact(parts,KINDS);parts=dict(parts);payloads(w,parts);d=descriptor(w,parts);digest=sha(canonical(d));rows=[{'schema':'public-source-result-header-v3','descriptor':d,'descriptor_sha256':digest}];seq=0
+  for p in d['payloads']:
+   k=p['kind'];data=parts[k]
+   for i in range(p['count']):
+    rows.append({'schema':'public-source-result-chunk-v3','descriptor_sha256':digest,'sequence':seq,'kind':k,'index':i,'count':p['count'],'total_bytes':p['bytes'],'payload_sha256':p['sha256'],'data_base64':b64e(data[i*CHUNK:(i+1)*CHUNK])});seq+=1
+  rows.append({'schema':'public-source-result-complete-v3','descriptor_sha256':digest,'chunk_count':seq,'aggregate_sha256':aggregate(digest,parts)})
+  lines=[canonical(r) for r in rows];need(all(0<len(x)<=MAX_LINE for x in lines) and sum(map(len,lines))<=MAX_WIRE);return lines
+ except Exception:fail()
+@dataclass(frozen=True)
+class Reassembled:
+ status:str
+ authority:str
+ gate_effect:str
+ descriptor_sha256:str
+ payloads:MappingProxyType
+
+def decode(lines,expected,expected_descriptor_sha256=None):
+ try:
+  w=binding(expected);it=iter(lines);wire_bytes=0
+  def nextrow():
+   nonlocal wire_bytes
+   line=next(it);need(type(line) is bytes and 0<len(line)<=MAX_LINE);wire_bytes+=len(line);need(wire_bytes<=MAX_WIRE);return bounded_json(line,MAX_LINE)
+  header=nextrow();exact(header,('schema','descriptor','descriptor_sha256'));need(header['schema']=='public-source-result-header-v3');d=header['descriptor'];digest=header['descriptor_sha256'];need(hexn(digest) and digest==sha(canonical(d)))
+  if expected_descriptor_sha256 is not None:need(hexn(expected_descriptor_sha256) and expected_descriptor_sha256==digest)
+  exact(d,('schema','binding','payloads','chunk_count','authority','gate_effect'));need(d['schema']=='public-source-result-descriptor-v3' and binding(d['binding'])==w and d['authority']=='none' and d['gate_effect']=='none' and type(d['payloads']) is list and len(d['payloads'])==len(KINDS))
+  count=0
+  for k,p in zip(KINDS,d['payloads']):
+   exact(p,('kind','bytes','sha256','count'));need(p['kind']==k and type(p['bytes']) is int and 0<p['bytes']<=LIMITS[k] and hexn(p['sha256']) and type(p['count']) is int and p['count']==(p['bytes']+CHUNK-1)//CHUNK);count+=p['count']
+  need(type(d['chunk_count']) is int and d['chunk_count']==count)
+  parts={};seq=0
+  for p in d['payloads']:
+   data=bytearray()
+   for i in range(p['count']):
+    r=nextrow();exact(r,('schema','descriptor_sha256','sequence','kind','index','count','total_bytes','payload_sha256','data_base64'))
+    need(all(type(r[k]) is int for k in ('sequence','index','count','total_bytes')) and r['schema']=='public-source-result-chunk-v3' and r['descriptor_sha256']==digest and r['sequence']==seq and r['kind']==p['kind'] and r['index']==i and r['count']==p['count'] and r['total_bytes']==p['bytes'] and r['payload_sha256']==p['sha256'])
+    size=min(CHUNK,p['bytes']-len(data));data.extend(b64d(r['data_base64'],CHUNK,size));seq+=1
+   need(len(data)==p['bytes'] and sha(data)==p['sha256']);parts[p['kind']]=bytes(data)
+  terminal=nextrow();exact(terminal,('schema','descriptor_sha256','chunk_count','aggregate_sha256'));need(type(terminal['chunk_count']) is int and terminal=={'schema':'public-source-result-complete-v3','descriptor_sha256':digest,'chunk_count':count,'aggregate_sha256':aggregate(digest,parts)})
+  try:next(it)
+  except StopIteration:pass
+  else:fail()
+  payloads(w,parts);need(canonical(descriptor(w,parts))==canonical(d))
+  return Reassembled('structural_transport_only','none','none',digest,MappingProxyType(parts))
+ except Exception:fail()
+def emit(expected,parts,out):
+ # Validate and assemble *all* closed bytes before any stdout write. A
+ # transport interruption may still produce partial ciphertext logs, which
+ # the decoder refuses. Never interpolate exception/caller data into errors.
+ wire=b''.join(encode(expected,parts))
+ try:need(out.write(wire)==len(wire))
+ except Exception:fail()

@@ -1,0 +1,194 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {createHash} from 'node:crypto';
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,cpSync,rmSync,lstatSync,readdirSync,realpathSync,symlinkSync,chmodSync} from 'node:fs';import {join,dirname} from 'node:path';import {tmpdir} from 'node:os';import {pathToFileURL,fileURLToPath} from 'node:url';import {spawnSync} from 'node:child_process';
+import {fullContext,preparationFor} from './domain-fixture.mjs';
+
+const H=b=>createHash('sha256').update(b).digest('hex');const stable=v=>Array.isArray(v)?v.map(stable):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])])):v;const wire=v=>Buffer.from(JSON.stringify(stable(v))+'\n');
+const purposes=['collect','specialist-check','specialist-prepare','capability-report'];
+function header(){return {schema:'private-public-observation-live-header-v1',scope:'private_live_event_chain_off',project_id:'fiction',preparation_path:'references/current-draft.json',manager_instance_sha256:'a'.repeat(64),manager_identity_sha256:'b'.repeat(64),management_identity_sha256:'c'.repeat(64),source_binding_sha256:'d'.repeat(64),read_set_sha256:'e'.repeat(64),context_sha256:'f'.repeat(64),preparation_sha256:'1'.repeat(64),policy_sha256:'2'.repeat(64),sources:[{source_id:'alpha',url_sha256:H('https://www.w3.org/TR/WCAG22/')},{source_id:'beta',url_sha256:H('https://www.w3.org/TR/WCAG21/')}],authority:'none',gate_effect:'none'};}
+function journal(h=header()){return {schema:'private-public-observation-live-journal-v1',header:h,events:[]};}
+function identity(s,p){return {source_id:s,purpose:p,request_id:H('id:'+s+p).slice(0,32),nonce:H('nonce:'+s+p),request_sha256:H('request:'+s+p)};}
+function add(j,s,p,type,extra={}){const proof=H('proof:'+s+p),x={seq:j.events.length+1,previous_sha256:H(wire(j.events.at(-1)??j.header)),...identity(s,p),type,proof_sha256:['observed','consuming','consumed'].includes(type)?proof:null,result_sha256:type==='consumed'?H('result:'+s+p):null,reason:type==='terminal'?'cancelled':null,...extra};j.events.push(x);return j;}
+function complete(j,s,p){for(const e of ['reserved','dispatching','observed','consuming','consumed'])add(j,s,p,e);return j;}
+function inspect(api,j,expected=j.header){return api.inspectPrivateLiveObservationJournal(wire(j),{expected});}
+const prefix='tools/IntegraTech.IA.Toolkit',baseModel=fileURLToPath(new URL('../../../',import.meta.url));
+const write=(p,b)=>{mkdirSync(dirname(p),{recursive:true});writeFileSync(p,b)};const json=(p,v)=>write(p,JSON.stringify(v,null,2)+'\n');
+function inventory(root){const out={};function walk(p,rel=''){for(const e of readdirSync(p,{withFileTypes:true})){const at=join(p,e.name),id=rel+e.name;if(e.isDirectory())walk(at,id+'/');else if(e.isFile())out[id]=H(readFileSync(at));else out[id]='nonregular';}}walk(root);return out;}
+async function fixture(t){const base=mkdtempSync(join(realpathSync(tmpdir()),'public-live-journal-')),repo=join(base,'manager'),source=join(base,'source');t.after(()=>rmSync(base,{recursive:true,force:true}));mkdirSync(repo);mkdirSync(source);for(const p of ['project.json',prefix+'/scripts',prefix+'/fabrica'])cpSync(join(baseModel,p),join(repo,p),{recursive:true});write(join(source,'package.json'),'{}');const {attachProject}=await import(pathToFileURL(join(repo,prefix,'scripts/lib/project-attachment.mjs')));const {control_root:control}=attachProject({repo,id:'fiction',source,name:'Fiction',provider:'codex',context:fullContext});const draft=preparationFor();for(const s of draft.sources)delete s.receipt;const prep='references/current-draft.json';json(join(control,prep),draft);const marker=join(repo,'.integratech/public-source-observations/fiction');return {repo,source,control,base,draft,prep,marker};}
+function instance(f){const id=p=>{const x=lstatSync(p);return {dev:x.dev,ino:x.ino};};return H(wire({root:id(f.repo),control:id(f.control),source:id(f.source)}));}
+async function prepareFile(f){const project=f.project??'fiction';mkdirSync(f.marker,{recursive:true,mode:0o700});chmodSync(dirname(f.marker),0o700);const sel=await import(pathToFileURL(join(f.repo,prefix,'scripts/lib/current-capability-check.mjs')));const chosen=sel.inspectPrivateDraftSelection({project,preparationFile:f.prep});const h={...header(),project_id:project,manager_instance_sha256:instance(f),manager_identity_sha256:H(readFileSync(join(f.repo,'project.json'))),management_identity_sha256:H(readFileSync(join(f.control,'project.json'))),source_binding_sha256:chosen.source_binding_sha256,read_set_sha256:chosen.read_set_sha256,context_sha256:chosen.context_sha256,preparation_sha256:chosen.preparation_sha256,sources:f.draft.sources.map(s=>({source_id:s.id,url_sha256:H(s.url)}))};const j=journal(h);add(j,h.sources[0].source_id,'collect','reserved');const path=join(f.marker,'live-journal.json');writeFileSync(path,wire(j),{mode:0o600});return {j,path,sel};}
+
+const writerPath=f=>pathToFileURL(join(f.repo,prefix,'scripts/lib/public-observation-live-writer.mjs')).href;
+const writer=async f=>import(writerPath(f));
+const seq=(j,id,type,extra={})=>({source_id:id,purpose:'collect',...identity(id,'collect'),type,proof_sha256:null,result_sha256:null,reason:null,...extra});
+test('durable reserve, exact CAS and unique consumption preserve structural OFF status',async t=>{
+ const f=await fixture(t),{j,path}=await prepareFile(f),api=await writer(f),id=j.header.sources[0].source_id;
+ const expectedReadSet=j.header.read_set_sha256;let head=H(readFileSync(path));
+ const apply=(type,extra={})=>api.appendPrivateLiveEvent({project:'fiction',expectedJournalSha256:head,expectedReadSetSha256:expectedReadSet,event:seq(j,id,type,extra)});
+ const stale=head;
+ let r=apply('dispatching');head=r.journal_sha256;assert.equal(r.dispatch_authorized,false);assert.equal(H(readFileSync(path)),head);
+ assert.throws(()=>api.appendPrivateLiveEvent({project:'fiction',expectedJournalSha256:stale,expectedReadSetSha256:expectedReadSet,event:seq(j,id,'dispatching')}));
+ const proof=H('new-proof');r=apply('observed',{proof_sha256:proof});head=r.journal_sha256;
+ r=apply('consuming',{proof_sha256:proof});head=r.journal_sha256;assert.equal(r.chain_state,'recovery_required');
+ r=apply('consumed',{proof_sha256:proof,result_sha256:H('new-result')});head=r.journal_sha256;assert.equal(r.claimed_consumed,1);
+ assert.throws(()=>apply('consumed',{proof_sha256:proof,result_sha256:H('another-result')}));
+ assert.equal(H(readFileSync(path)),head);assert.equal(lstatSync(path).mode&0o777,0o600);
+});
+test('actual independent processes same head allow only one write',async t=>{
+ const f=await fixture(t),{j,path}=await prepareFile(f),id=j.header.sources[0].source_id;
+ const input={project:'fiction',expectedJournalSha256:H(readFileSync(path)),expectedReadSetSha256:j.header.read_set_sha256,event:seq(j,id,'dispatching')};
+ const {spawn}=await import('node:child_process');
+ const script="import{appendPrivateLiveEvent as a}from "+JSON.stringify(writerPath(f))+";try{a("+JSON.stringify(input)+");process.exitCode=0}catch{process.exitCode=42}";
+ const run=()=>new Promise((res,rej)=>{const c=spawn(process.execPath,['--input-type=module','-e',script],{stdio:'ignore'});c.on('exit',res);c.on('error',rej)});
+ const statuses=await Promise.all([run(),run()]);assert.deepEqual(statuses.sort(),[0,42]);assert.equal(JSON.parse(readFileSync(path)).events.length,2);
+});
+test('stale read set, foreign lock, symlink and hardlink do not change journal',async t=>{
+ const f=await fixture(t),{j,path}=await prepareFile(f),api=await writer(f),id=j.header.sources[0].source_id;
+ const input={project:'fiction',expectedJournalSha256:H(readFileSync(path)),expectedReadSetSha256:j.header.read_set_sha256,event:seq(j,id,'dispatching')};
+ const lock=join(dirname(f.marker),'.fiction.live-lock');mkdirSync(lock,{mode:0o700});assert.throws(()=>api.appendPrivateLiveEvent(input));assert.equal(H(readFileSync(path)),input.expectedJournalSha256);rmSync(lock,{recursive:true});
+ const {linkSync}=await import('node:fs');linkSync(path,join(f.base,'hard'));assert.throws(()=>api.appendPrivateLiveEvent(input));rmSync(join(f.base,'hard'));
+ let ctx=JSON.parse(readFileSync(join(f.control,'references/business-context.json')));ctx.problem+=' updated';json(join(f.control,'references/business-context.json'),ctx);assert.throws(()=>api.appendPrivateLiveEvent(input));assert.equal(H(readFileSync(path)),input.expectedJournalSha256);
+});
+test('first reservation creates only durable private journal from current attached manager',async t=>{
+ const f=await fixture(t),{j,path}=await prepareFile(f);rmSync(f.marker,{recursive:true});
+ const api=await writer(f),id=j.header.sources[0].source_id;
+ const r=api.initializePrivateLiveReservation({project:'fiction',preparationFile:f.prep,expectedReadSetSha256:j.header.read_set_sha256,policySha256:j.header.policy_sha256,event:seq(j,id,'reserved')});
+ assert.equal(r.events,1);assert.equal(r.dispatch_authorized,false);assert.equal(H(readFileSync(path)),r.journal_sha256);assert.equal(lstatSync(f.marker).mode&0o777,0o700);
+ assert.throws(()=>api.initializePrivateLiveReservation({project:'fiction',preparationFile:f.prep,expectedReadSetSha256:j.header.read_set_sha256,policySha256:j.header.policy_sha256,event:seq(j,id,'reserved')}));
+});
+test('interrupted writer leaves pending and lock; read-only OFF manager blocks until independent recovery',async t=>{
+ const f=await fixture(t),{j,path}=await prepareFile(f),id=j.header.sources[0].source_id;
+ const input={project:'fiction',expectedJournalSha256:H(readFileSync(path)),expectedReadSetSha256:j.header.read_set_sha256,event:seq(j,id,'dispatching')};
+ const lock=join(dirname(f.marker),'.fiction.live-lock');
+ // Actual filesystem operation, inject only a deterministic fsync failure
+ // after writing the pending regular file. No production fault hook.
+ const script="import fs from 'node:fs';import{syncBuiltinESMExports}from 'node:module';const sync=fs.fsyncSync;fs.fsyncSync=fd=>{if(fs.readlinkSync('/proc/self/fd/'+fd).endsWith('/live-journal.pending'))throw Error('test_io_failure');return sync(fd)};syncBuiltinESMExports();const {appendPrivateLiveEvent:a}=await import("+JSON.stringify(writerPath(f))+");try{a("+JSON.stringify(input)+");process.exitCode=0}catch{process.exitCode=42}";
+ const c=spawnSync(process.execPath,['--input-type=module','-e',script],{encoding:'utf8',timeout:5000});
+ assert.equal(c.status,42);assert.equal(H(readFileSync(path)),input.expectedJournalSha256);assert.ok(lstatSync(lock).isDirectory());
+ assert.ok(lstatSync(join(f.marker,'live-journal.pending')).isFile());
+ const reader=await import(pathToFileURL(join(f.repo,prefix,'scripts/lib/public-observation-live-journal.mjs')));
+ assert.equal(reader.inspectManagerLiveObservationJournal({project:'fiction'}).status,'blocked');
+ const api=await writer(f);assert.throws(()=>api.appendPrivateLiveEvent(input));
+});
+test('stale lock alone is not a valid readback even if last journal bytes are still canonical',async t=>{
+ const f=await fixture(t),{path}=await prepareFile(f),reader=await import(pathToFileURL(join(f.repo,prefix,'scripts/lib/public-observation-live-journal.mjs')));
+ const before=H(readFileSync(path));mkdirSync(join(dirname(f.marker),'.fiction.live-lock'),{mode:0o700});
+ assert.equal(reader.inspectManagerLiveObservationJournal({project:'fiction'}).status,'blocked');assert.equal(H(readFileSync(path)),before);
+});
+test('lock published before initial marker prevents v1 fallback',async t=>{
+ const f=await fixture(t),sel=await import(pathToFileURL(join(f.repo,prefix,'scripts/lib/current-capability-check.mjs')));
+ mkdirSync(dirname(f.marker),{mode:0o700});mkdirSync(join(dirname(f.marker),'.fiction.live-lock'),{mode:0o700});
+ const r=sel.currentCapabilityCheck({repo:f.repo,project:'fiction',preparationFile:f.prep});
+ assert.equal(r.status,'blocked');assert.equal(r.reason_code,'remote_observation_disabled');
+});
+test('post-rmdir fsync failure reports exact committed head, no retry, release uncertainty',async t=>{
+ const f=await fixture(t),{j,path}=await prepareFile(f),id=j.header.sources[0].source_id,api=await writer(f);
+ const input={project:'fiction',expectedJournalSha256:H(readFileSync(path)),expectedReadSetSha256:j.header.read_set_sha256,event:seq(j,id,'dispatching')};
+ // Fail only after the real lock rmdir; all actual journal writes and fsyncs precede this.
+ const script="import fs from 'node:fs';import{syncBuiltinESMExports}from 'node:module';const sync=fs.fsyncSync,remove=fs.rmdirSync;let removed=false;fs.rmdirSync=p=>{const v=remove(p);if(String(p).endsWith('.fiction.live-lock'))removed=true;return v};fs.fsyncSync=fd=>{if(removed&&fs.readlinkSync('/proc/self/fd/'+fd).endsWith('/public-source-observations'))throw Error('test_release_sync_failure');return sync(fd)};syncBuiltinESMExports();const {appendPrivateLiveEvent:a}=await import("+JSON.stringify(writerPath(f))+");try{console.log(JSON.stringify(a("+JSON.stringify(input)+")))}catch{process.exitCode=42}";
+ const c=spawnSync(process.execPath,['--input-type=module','-e',script],{encoding:'utf8',timeout:5000});
+ assert.equal(c.status,0,c.stderr);const r=JSON.parse(c.stdout);
+ assert.equal(r.status,'committed_release_uncertain');assert.equal(r.chain_state,'recovery_required');assert.equal(r.retry_allowed,false);assert.equal(r.dispatch_authorized,false);
+ const head=H(readFileSync(path));assert.equal(r.journal_sha256,head);assert.notEqual(head,input.expectedJournalSha256);
+ assert.equal(JSON.parse(readFileSync(path)).events.length,2);
+ assert.throws(()=>lstatSync(join(dirname(f.marker),'.fiction.live-lock')),{code:'ENOENT'});
+ // V3 durable manager marker and global lock prevent even a fresh CAS
+ // after project-lock release uncertainty; independent recovery required.
+ const marker=join(dirname(f.marker),'.global-release-pending.json');const release=JSON.parse(readFileSync(marker));assert.equal(release.journal_sha256,head);assert.equal(release.authority,'none');assert.ok(lstatSync(join(dirname(f.marker),'.global-live-lock')).isDirectory());
+ assert.throws(()=>api.appendPrivateLiveEvent(input));
+ assert.throws(()=>api.appendPrivateLiveEvent({...input,expectedJournalSha256:head,event:seq(j,id,'observed',{proof_sha256:H('recovery-observation')})}));
+ assert.equal(H(readFileSync(path)),head);
+});
+
+async function secondProject(f){const source=join(f.base,'second-source');mkdirSync(source);write(join(source,'package.json'),'{}');const {attachProject}=await import(pathToFileURL(join(f.repo,prefix,'scripts/lib/project-attachment.mjs')));const {control_root:control}=attachProject({repo:f.repo,id:'other',source,name:'Other',provider:'codex',context:fullContext});json(join(control,f.prep),f.draft);return {...f,project:'other',source,control,marker:join(dirname(f.marker),'other')};}
+test('same manager concurrent reservations across two projects have one winner and persistent uniqueness',async t=>{
+ const f=await fixture(t),g=await secondProject(f),a=await prepareFile(f),b=await prepareFile(g);
+ rmSync(f.marker,{recursive:true});rmSync(g.marker,{recursive:true});const api=await writer(f);
+ const make=(project,j)=>({project,preparationFile:f.prep,expectedReadSetSha256:j.header.read_set_sha256,policySha256:j.header.policy_sha256,event:seq(j,j.header.sources[0].source_id,'reserved')});
+ const inputs=[make('fiction',a.j),make('other',b.j)];
+ const {spawn}=await import('node:child_process');const run=input=>new Promise((res,rej)=>{const script="import{initializePrivateLiveReservation as a}from "+JSON.stringify(writerPath(f))+";try{a("+JSON.stringify(input)+");process.exitCode=0}catch{process.exitCode=42}";const c=spawn(process.execPath,['--input-type=module','-e',script],{stdio:'ignore'});c.on('exit',res);c.on('error',rej)});
+ const results=await Promise.all(inputs.map(run));assert.deepEqual([...results].sort(),[0,42]);const winner=results.indexOf(0),loser=1-winner;
+ const path=join(winner===0?f.marker:g.marker,'live-journal.json'),before=H(readFileSync(path));
+ assert.throws(()=>api.initializePrivateLiveReservation(inputs[loser]));assert.equal(H(readFileSync(path)),before);
+ assert.throws(()=>lstatSync(loser===0?f.marker:g.marker),{code:'ENOENT'});
+});
+test('cross-project proof/result/nonce collisions rejected even against historical stale read-set',async t=>{
+ const f=await fixture(t),g=await secondProject(f),a=await prepareFile(f),b=await prepareFile(g),api=await writer(f);
+ // Both manually prepared R2 journals originally have identical reservation.
+ // Replace the second with distinct valid historical identity before V3 begins.
+ const id=b.j.header.sources[0].source_id,first=a.j.events[0];
+ Object.assign(b.j.events[0],{request_id:H('other-id').slice(0,32),nonce:H('other-nonce'),request_sha256:H('other-request')});writeFileSync(b.path,wire(b.j));
+ const append=(project,j,path,type,extra={})=>{const prior=j.events[0];return api.appendPrivateLiveEvent({project,expectedJournalSha256:H(readFileSync(path)),expectedReadSetSha256:j.header.read_set_sha256,event:{...seq(j,id,type),request_id:prior.request_id,nonce:prior.nonce,request_sha256:prior.request_sha256,...extra}})};
+ append('fiction',a.j,a.path,'dispatching');const proof=H('global-proof');append('fiction',a.j,a.path,'observed',{proof_sha256:proof});append('fiction',a.j,a.path,'consuming',{proof_sha256:proof});const result=H('global-result');append('fiction',a.j,a.path,'consumed',{proof_sha256:proof,result_sha256:result});
+ // Historical uniqueness must remain, despite changed context of first project.
+ let ctx=JSON.parse(readFileSync(join(f.control,'references/business-context.json')));ctx.problem+=' updated';json(join(f.control,'references/business-context.json'),ctx);
+ append('other',b.j,b.path,'dispatching');const head=H(readFileSync(b.path));
+ for(const x of [proof,result,first.nonce,first.request_sha256]){assert.throws(()=>append('other',b.j,b.path,'observed',{proof_sha256:x}));assert.equal(H(readFileSync(b.path)),head);}
+ const newProof=H('other-proof');append('other',b.j,b.path,'observed',{proof_sha256:newProof});append('other',b.j,b.path,'consuming',{proof_sha256:newProof});
+ const consuming=H(readFileSync(b.path));assert.throws(()=>append('other',b.j,b.path,'consumed',{proof_sha256:newProof,result_sha256:result}));assert.equal(H(readFileSync(b.path)),consuming);
+});
+test('global release uncertainty after global rmdir leaves durable pending marker for all projects',async t=>{
+ const f=await fixture(t),g=await secondProject(f),{j,path}=await prepareFile(f),id=j.header.sources[0].source_id;
+ const input={project:'fiction',expectedJournalSha256:H(readFileSync(path)),expectedReadSetSha256:j.header.read_set_sha256,event:seq(j,id,'dispatching')};
+ const script="import fs from 'node:fs';import{syncBuiltinESMExports}from 'node:module';const sync=fs.fsyncSync,remove=fs.rmdirSync;let removed=false;fs.rmdirSync=p=>{const v=remove(p);if(String(p).endsWith('.global-live-lock'))removed=true;return v};fs.fsyncSync=fd=>{if(removed&&fs.readlinkSync('/proc/self/fd/'+fd).endsWith('/public-source-observations'))throw Error('test_global_release_sync_failure');return sync(fd)};syncBuiltinESMExports();const {appendPrivateLiveEvent:a}=await import("+JSON.stringify(writerPath(f))+");try{console.log(JSON.stringify(a("+JSON.stringify(input)+")))}catch{process.exitCode=42}";
+ const c=spawnSync(process.execPath,['--input-type=module','-e',script],{encoding:'utf8',timeout:5000});assert.equal(c.status,0,c.stderr);
+ const r=JSON.parse(c.stdout),head=H(readFileSync(path));assert.equal(r.status,'committed_release_uncertain');assert.equal(r.journal_sha256,head);assert.equal(r.dispatch_authorized,false);
+ const root=dirname(f.marker),marker=join(root,'.global-release-pending.json');assert.throws(()=>lstatSync(join(root,'.global-live-lock')),{code:'ENOENT'});
+ assert.equal(JSON.parse(readFileSync(marker)).journal_sha256,head);assert.equal(lstatSync(marker).mode&0o777,0o600);
+ const reader=await import(pathToFileURL(join(f.repo,prefix,'scripts/lib/public-observation-live-journal.mjs')));
+ assert.equal(reader.inspectManagerLiveObservationJournal({project:'fiction'}).status,'blocked');
+ assert.equal(reader.inspectManagerLiveObservationJournal({project:'other'}).status,'blocked');
+ const sel=await import(pathToFileURL(join(f.repo,prefix,'scripts/lib/current-capability-check.mjs')));
+ assert.equal(sel.currentCapabilityCheck({repo:f.repo,project:'other',preparationFile:g.prep}).status,'blocked');
+ const api=await writer(f);assert.throws(()=>api.appendPrivateLiveEvent({...input,expectedJournalSha256:head,event:seq(j,id,'observed',{proof_sha256:H('new')})}));assert.equal(H(readFileSync(path)),head);assert.equal(JSON.parse(readFileSync(marker)).journal_sha256,head);
+});
+test('global lock without pending marker blocks all direct and journal projections',async t=>{
+ const f=await fixture(t),g=await secondProject(f);mkdirSync(dirname(f.marker),{mode:0o700});mkdirSync(join(dirname(f.marker),'.global-live-lock'),{mode:0o700});
+ const reader=await import(pathToFileURL(join(f.repo,prefix,'scripts/lib/public-observation-live-journal.mjs')));
+ assert.equal(reader.inspectManagerLiveObservationJournal({project:'other'}).status,'blocked');
+ const sel=await import(pathToFileURL(join(f.repo,prefix,'scripts/lib/current-capability-check.mjs')));
+ assert.equal(sel.currentCapabilityCheck({repo:f.repo,project:'other',preparationFile:g.prep}).status,'blocked');
+});
+test('individually reused reservation identities and cross-role digests rejected; distinct second reservation succeeds',async t=>{
+ const f=await fixture(t),g=await secondProject(f),a=await prepareFile(f),b=await prepareFile(g),api=await writer(f);
+ const first=a.j.events[0],id=b.j.header.sources[0].source_id;rmSync(g.marker,{recursive:true});
+ const distinct={...seq(b.j,id,'reserved'),request_id:H('second-id').slice(0,32),nonce:H('second-nonce'),request_sha256:H('second-request')};
+ const request=event=>api.initializePrivateLiveReservation({project:'other',preparationFile:g.prep,expectedReadSetSha256:b.j.header.read_set_sha256,policySha256:b.j.header.policy_sha256,event});
+ for(const collision of [{request_id:first.request_id},{nonce:first.nonce},{request_sha256:first.request_sha256},{nonce:first.request_sha256},{request_sha256:first.nonce}]){
+  assert.throws(()=>request({...distinct,...collision}));assert.throws(()=>lstatSync(g.marker),{code:'ENOENT'});
+ }
+ const valid=request(distinct);assert.equal(valid.events,1);assert.equal(valid.dispatch_authorized,false);
+});
+test('global registry does not admit a reservation beyond bounded project capacity',async t=>{
+ const f=await fixture(t),g=await secondProject(f),a=await prepareFile(f),b=await prepareFile(g),api=await writer(f);rmSync(g.marker,{recursive:true});
+ const parent=dirname(f.marker);
+ // Exact canonical historical OFF rows are retained; no current read-set
+ // claims for these fictional historical records. At capacity, no marker.
+ for(let i=0;i<63;i++){const project='history-'+i,j=journal({...a.j.header,project_id:project});const dir=join(parent,project);mkdirSync(dir,{mode:0o700});writeFileSync(join(dir,'live-journal.json'),wire(j),{mode:0o600});}
+ const id=b.j.header.sources[0].source_id,distinct={...seq(b.j,id,'reserved'),request_id:H('capacity-id').slice(0,32),nonce:H('capacity-nonce'),request_sha256:H('capacity-request')};
+ assert.throws(()=>api.initializePrivateLiveReservation({project:'other',preparationFile:g.prep,expectedReadSetSha256:b.j.header.read_set_sha256,policySha256:b.j.header.policy_sha256,event:distinct}));
+ assert.throws(()=>lstatSync(g.marker),{code:'ENOENT'});
+});
+test('observed other-project journal drift before rename blocks current commit and retains uncertainty',async t=>{
+ const f=await fixture(t),g=await secondProject(f),a=await prepareFile(f),b=await prepareFile(g),id=a.j.header.sources[0].source_id;
+ Object.assign(b.j.events[0],{request_id:H('drift-id').slice(0,32),nonce:H('drift-nonce'),request_sha256:H('drift-request')});writeFileSync(b.path,wire(b.j));
+ const otherBefore=H(readFileSync(b.path)),prior=b.j.events[0];b.j.events.push({...prior,seq:2,previous_sha256:H(wire(prior)),type:'dispatching'});
+ const changed=wire(b.j).toString('base64'),input={project:'fiction',expectedJournalSha256:H(readFileSync(a.path)),expectedReadSetSha256:a.j.header.read_set_sha256,event:seq(a.j,id,'dispatching')};
+ // Deliberate noncooperating fixture writer mutates the actual other journal
+ // when current pending bytes are fsynced, before its own atomic rename.
+ const script="import fs from 'node:fs';import{syncBuiltinESMExports}from 'node:module';const sync=fs.fsyncSync;let changed=false;fs.fsyncSync=fd=>{const v=sync(fd);if(!changed&&fs.readlinkSync('/proc/self/fd/'+fd).endsWith('/live-journal.pending')){changed=true;fs.writeFileSync("+JSON.stringify(b.path)+",Buffer.from("+JSON.stringify(changed)+",'base64'))}return v};syncBuiltinESMExports();const {appendPrivateLiveEvent:a}=await import("+JSON.stringify(writerPath(f))+");try{a("+JSON.stringify(input)+");process.exitCode=0}catch{process.exitCode=42}";
+ const c=spawnSync(process.execPath,['--input-type=module','-e',script],{encoding:'utf8',timeout:5000});assert.equal(c.status,42,c.stderr);
+ assert.equal(H(readFileSync(a.path)),input.expectedJournalSha256);assert.notEqual(H(readFileSync(b.path)),otherBefore);assert.equal(H(readFileSync(b.path)),H(wire(b.j)));
+ assert.ok(lstatSync(join(f.marker,'live-journal.pending')).isFile());assert.ok(lstatSync(join(dirname(f.marker),'.global-live-lock')).isDirectory());
+});
+for(const stage of ['marker-fsync','global-rmdir']) test('observed current-head drift during '+stage+' preserves release marker and blocks reentry',async t=>{
+ const f=await fixture(t),{j,path}=await prepareFile(f),id=j.header.sources[0].source_id;
+ const input={project:'fiction',expectedJournalSha256:H(readFileSync(path)),expectedReadSetSha256:j.header.read_set_sha256,event:seq(j,id,'dispatching')};
+ const intended=structuredClone(j);add(intended,id,'collect','dispatching');const intendedHead=H(wire(intended));add(intended,id,'collect','observed');const external=wire(intended);
+ // Actual noncooperating fixture write at one of two release boundaries.
+ const script="import fs from 'node:fs';import{syncBuiltinESMExports}from 'node:module';const sync=fs.fsyncSync,remove=fs.rmdirSync;let changed=false;const mutate=()=>{if(!changed){changed=true;fs.writeFileSync("+JSON.stringify(path)+",Buffer.from("+JSON.stringify(external.toString('base64'))+",'base64'))}};fs.fsyncSync=fd=>{const v=sync(fd);if("+JSON.stringify(stage)+"==='marker-fsync'&&fs.readlinkSync('/proc/self/fd/'+fd).endsWith('/.global-release-pending.json'))mutate();return v};fs.rmdirSync=p=>{const v=remove(p);if("+JSON.stringify(stage)+"==='global-rmdir'&&String(p).endsWith('.global-live-lock'))mutate();return v};syncBuiltinESMExports();const {appendPrivateLiveEvent:a}=await import("+JSON.stringify(writerPath(f))+");try{console.log(JSON.stringify(a("+JSON.stringify(input)+")))}catch{process.exitCode=42}";
+ const c=spawnSync(process.execPath,['--input-type=module','-e',script],{encoding:'utf8',timeout:5000});assert.equal(c.status,0,c.stderr);const r=JSON.parse(c.stdout);
+ assert.equal(r.status,'committed_release_uncertain');assert.equal(r.chain_state,'recovery_required');assert.equal(r.journal_sha256,intendedHead);assert.equal(r.dispatch_authorized,false);
+ assert.equal(H(readFileSync(path)),H(external));assert.notEqual(H(external),intendedHead);
+ const marker=join(dirname(f.marker),'.global-release-pending.json');assert.equal(JSON.parse(readFileSync(marker)).journal_sha256,intendedHead);
+ const reader=await import(pathToFileURL(join(f.repo,prefix,'scripts/lib/public-observation-live-journal.mjs')));assert.equal(reader.inspectManagerLiveObservationJournal({project:'fiction'}).status,'blocked');
+});

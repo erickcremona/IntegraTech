@@ -1,0 +1,16 @@
+"""Test-only historical parser and raw precision rejection against actual local V3.2 packet."""
+import sys,json,base64
+import transport as v3
+import timing_v31 as v31
+import timing_v32 as v32
+x=json.loads(sys.stdin.buffer.read(3*1024*1024));d=lambda s:base64.b64decode(s,validate=True)
+q={k:d(x[k]) for k in ('request','descriptor','ciphertext','envelope','dsse')};raw={k:d(s) for k,s in x['official_raw'].items()};hashes={k:v3.sha(b) for k,b in raw.items()};req=json.loads(q['request']);binding={'nonce':req['nonce'],'request_sha256':v3.sha(q['request']),'alias':req['source']['alias'],'purpose':req['purpose']}
+assert v32.inspect_timed_envelope(**q,official_raw=raw,expected_clock_sha256=hashes,expected_request_sha256=binding['request_sha256'])['authority']=='none'
+try:v3.payloads(binding,{'body_descriptor':q['descriptor'],'ciphertext':q['ciphertext'],'envelope':q['envelope'],'bundle':q['dsse']});raise AssertionError('old V3 unexpectedly accepted')
+except v3.TransportError:pass
+try:v31.inspect_timed_envelope(**q,official={},expected_request_sha256=binding['request_sha256']);raise AssertionError('old V3.1 unexpectedly accepted')
+except v31.TimingError:pass
+m=json.loads(raw['manager_window']);m['issued_at']=m['issued_at'].replace('Z','.000000Z');raw['manager_window']=v3.canonical(m);hashes={k:v3.sha(b) for k,b in raw.items()}
+try:v32.inspect_timed_envelope(**q,official_raw=raw,expected_clock_sha256=hashes,expected_request_sha256=binding['request_sha256']);raise AssertionError('padded raw unexpectedly accepted')
+except v31.TimingError:pass
+print('actual local V3.2 accepted structural only; V3/V3.1 and rehashed padded seconds rejected')

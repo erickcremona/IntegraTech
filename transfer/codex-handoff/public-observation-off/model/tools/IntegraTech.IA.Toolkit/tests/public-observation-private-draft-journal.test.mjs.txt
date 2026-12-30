@@ -1,0 +1,107 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,cpSync,rmSync,readdirSync,realpathSync,symlinkSync,lstatSync} from 'node:fs';
+import {join,dirname} from 'node:path';
+import {tmpdir} from 'node:os';
+import {pathToFileURL,fileURLToPath} from 'node:url';
+import {spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {fullContext,preparationFor} from './domain-fixture.mjs';
+const prefix='tools/IntegraTech.IA.Toolkit',baseModel=fileURLToPath(new URL('../../../',import.meta.url));
+const hash=b=>createHash('sha256').update(b).digest('hex');
+const write=(p,b)=>{mkdirSync(dirname(p),{recursive:true});writeFileSync(p,b)};
+const json=(p,v)=>write(p,JSON.stringify(v,null,2)+'\n');
+const inventory=root=>{const out={};function walk(p,rel=''){for(const e of readdirSync(p,{withFileTypes:true})){const at=join(p,e.name),id=rel+e.name;if(e.isDirectory())walk(at,id+'/');else if(e.isFile())out[id]=hash(readFileSync(at));else out[id]='nonregular';}}walk(root);return out;};
+async function fixture(t){
+ const base=mkdtempSync(join(realpathSync(tmpdir()),'public-draft-journal-')),repo=join(base,'manager'),source=join(base,'source');
+ t.after(()=>rmSync(base,{recursive:true,force:true}));mkdirSync(repo);mkdirSync(source);
+ for(const p of ['project.json',prefix+'/scripts',prefix+'/fabrica'])cpSync(join(baseModel,p),join(repo,p),{recursive:true});
+ write(join(source,'package.json'),'{}');const {attachProject}=await import(pathToFileURL(join(repo,prefix,'scripts/lib/project-attachment.mjs')));
+ const {control_root:control}=attachProject({repo,id:'fiction',source,name:'Fiction',provider:'codex',context:fullContext});const draft=preparationFor();for(const s of draft.sources)delete s.receipt;
+ const prep='references/current-draft.json';json(join(control,prep),draft);
+ const modulePath=join(repo,prefix,'scripts/lib/public-observation-private-draft-journal.mjs');
+ const api=await import(pathToFileURL(modulePath));
+ const marker=join(repo,'.integratech/public-source-observations/fiction');
+ return {repo,source,control,base,draft,prep,api,marker,modulePath};
+}
+const input=f=>({project:'fiction',preparationFile:f.prep,purpose:'collect'});
+test('actual private manager durable draft, separate process readback, no v1 authority or source change',async t=>{
+ if(process.platform!=='linux')return t.skip('Linux fsync only');const f=await fixture(t),before=inventory(f.base);
+ const result=f.api.stagePrivateObservationDraft(input(f));assert.equal(result.status,'draft_staged');assert.equal(result.dispatch_authorized,false);assert.equal(result.gate_effect,'none');assert.equal(result.requests.length,2);
+ for(const q of result.requests){
+  assert.deepEqual(Object.keys(q).sort(),['expires_at','issued_at','nonce','purpose','request_id','schema','source'].sort());
+  assert.deepEqual(Object.keys(q.source).sort(),['alias','allowed_final_urls','max_bytes','requested_url'].sort());
+  assert.equal(q.purpose,'collect');assert.equal(Date.parse(q.expires_at)-Date.parse(q.issued_at),1800000);
+ }
+ assert.equal(new Set(result.requests.map(q=>q.nonce)).size,2);
+ assert.equal(lstatSync(f.marker).mode&0o777,0o700);assert.equal(lstatSync(join(f.marker,'draft.json')).mode&0o777,0o600);
+ const after=inventory(f.base);assert.deepEqual(Object.keys(after).filter(k=>!Object.hasOwn(before,k)),['manager/.integratech/public-source-observations/fiction/draft.json']);for(const k in before)assert.equal(after[k],before[k]);
+ const view=f.api.inspectPrivateObservationDraft({project:'fiction'});assert.equal(view.status,'draft_staged');assert.equal(view.batch_sha256,result.batch_sha256);assert.equal(view.dispatch_authorized,false);
+ const script="import{inspectPrivateObservationDraft as i}from "+JSON.stringify(pathToFileURL(f.modulePath).href)+";console.log(JSON.stringify(i({project:'fiction'})));";
+ const child=spawnSync(process.execPath,['--input-type=module','-e',script],{encoding:'utf8',timeout:5000});assert.equal(child.status,0,child.stderr);assert.deepEqual(JSON.parse(child.stdout),view);
+ const {currentCapabilityCheck}=await import(pathToFileURL(join(f.repo,prefix,'scripts/lib/current-capability-check.mjs')));assert.equal(currentCapabilityCheck({repo:f.repo,project:'fiction',preparationFile:f.prep}).status,'blocked');
+ assert.throws(()=>f.api.stagePrivateObservationDraft(input(f)));assert.deepEqual(inventory(f.base),after);
+});
+test('draft journal stale context and malformed record fail closed across exact manager, no cleanup',async t=>{
+ if(process.platform!=='linux')return t.skip('Linux fsync only');const f=await fixture(t),r=f.api.stagePrivateObservationDraft(input(f));assert.equal(r.status,'draft_staged');
+ const ctx=join(f.control,'references/business-context.json'),v=JSON.parse(readFileSync(ctx));v.problem+=' altered';json(ctx,v);
+ const before=inventory(f.base);assert.equal(f.api.inspectPrivateObservationDraft({project:'fiction'}).status,'blocked');assert.deepEqual(inventory(f.base),before);
+ assert.throws(()=>f.api.stagePrivateObservationDraft(input(f)));
+ const journal=join(f.marker,'draft.json');write(journal,'{"authority":"verified"}\n');const corrupt=inventory(f.base);assert.equal(f.api.inspectPrivateObservationDraft({project:'fiction'}).status,'blocked');assert.deepEqual(inventory(f.base),corrupt);
+});
+test('orphan, foreign and symlink project marker never removed or used as permission',async t=>{
+ if(process.platform!=='linux')return t.skip('Linux fsync only');const f=await fixture(t);mkdirSync(f.marker,{recursive:true,mode:0o700});assert.equal(f.api.inspectPrivateObservationDraft({project:'fiction'}).status,'blocked');assert.throws(()=>f.api.stagePrivateObservationDraft(input(f)));
+ write(join(f.marker,'foreign'),'keep me');const before=inventory(f.base);assert.equal(f.api.inspectPrivateObservationDraft({project:'fiction'}).status,'blocked');assert.deepEqual(inventory(f.base),before);
+ rmSync(f.marker,{recursive:true});symlinkSync(f.source,f.marker,'dir');assert.equal(f.api.inspectPrivateObservationDraft({project:'fiction'}).status,'blocked');assert.throws(()=>f.api.stagePrivateObservationDraft(input(f)));assert.equal(lstatSync(f.marker).isSymbolicLink(),true);
+});
+test('closed input, no alternate manager/purpose, no already-receipted draft and strict URL',async t=>{
+ if(process.platform!=='linux')return t.skip('Linux fsync only');const f=await fixture(t);assert.equal(f.api.inspectPrivateObservationDraft({project:'fiction'}).status,'absent');
+ for(const bad of [{...input(f),repo:f.source},{...input(f),purpose:'specialist-check'},{...input(f),project:'../foreign'},{...input(f),sourceId:'arbitrary'}])assert.throws(()=>f.api.stagePrivateObservationDraft(bad));
+ const receipts=preparationFor();json(join(f.control,f.prep),receipts);assert.throws(()=>f.api.stagePrivateObservationDraft(input(f)));
+ const local=structuredClone(f.draft);local.sources[0].url='https://example.org/?x=private';json(join(f.control,f.prep),local);assert.throws(()=>f.api.stagePrivateObservationDraft(input(f)));
+ assert.equal(f.api.inspectPrivateObservationDraft({project:'fiction'}).status,'absent');
+});
+test('two actual independent processes race: exactly one durable draft; other cannot overwrite or clean it',async t=>{
+ if(process.platform!=='linux')return t.skip('Linux fsync only');const f=await fixture(t);
+ const {execFile}=await import('node:child_process'),{promisify}=await import('node:util'),exec=promisify(execFile);
+ const code="import{stagePrivateObservationDraft as s}from "+JSON.stringify(pathToFileURL(f.modulePath).href)+";try{console.log(JSON.stringify(s("+JSON.stringify(input(f))+")));}catch(e){process.exitCode=2;}";
+ const rs=await Promise.allSettled([exec(process.execPath,['--input-type=module','-e',code],{timeout:5000}),exec(process.execPath,['--input-type=module','-e',code],{timeout:5000})]);
+ assert.equal(rs.filter(x=>x.status==='fulfilled').length,1);const winner=rs.find(x=>x.status==='fulfilled'),loser=rs.find(x=>x.status==='rejected');assert.equal(loser.reason.code,2);
+ const r=JSON.parse(winner.value.stdout);assert.equal(r.status,'draft_staged');assert.deepEqual(readdirSync(f.marker),['draft.json']);assert.equal(f.api.inspectPrivateObservationDraft({project:'fiction'}).batch_sha256,r.batch_sha256);
+});
+test('a builtin skill is included in exact real selection readset; skill change blocks draft',async t=>{
+ if(process.platform!=='linux')return t.skip('Linux fsync only');const f=await fixture(t),draft=structuredClone(f.draft);
+ draft.capability_recommendations.items=[{id:'integratech-planejamento',category:'skills',name:'integratech-planejamento',scope:'toolkit_builtin',decision:'recommend',rationale:'Fictional attached selection.',context_refs:['scope'],alternatives:['Review'],risks:[],source_ids:[]}];
+ const c=draft.capability_recommendations.categories.find(x=>x.category==='skills');c.item_ids=['integratech-planejamento'];c.outcome='recommend';json(join(f.control,f.prep),draft);
+ assert.equal(f.api.stagePrivateObservationDraft(input(f)).status,'draft_staged');const p=join(f.repo,prefix,'fabrica/skills/integratech-planejamento/SKILL.md');write(p,readFileSync(p,'utf8')+'\nchanged');
+ const before=inventory(f.base);assert.equal(f.api.inspectPrivateObservationDraft({project:'fiction'}).status,'blocked');assert.deepEqual(inventory(f.base),before);
+});
+test('draft copied to separate manager with same project id is not accepted',async t=>{
+ if(process.platform!=='linux')return t.skip('Linux fsync only');const a=await fixture(t),b=await fixture(t);a.api.stagePrivateObservationDraft(input(a));mkdirSync(b.marker,{recursive:true,mode:0o700});
+ // Create both private directories with their required permissions; copy exact record.
+ const parent=dirname(b.marker);(await import('node:fs')).chmodSync(parent,0o700);cpSync(join(a.marker,'draft.json'),join(b.marker,'draft.json'));
+ const before=inventory(b.base);assert.equal(b.api.inspectPrivateObservationDraft({project:'fiction'}).status,'blocked');assert.deepEqual(inventory(b.base),before);
+});
+test('world-writable manager ancestor fails closed before marker or write',async t=>{
+ if(process.platform!=='linux')return t.skip('Linux fsync only');const f=await fixture(t);
+ (await import('node:fs')).chmodSync(join(f.repo,'.integratech'),0o777);
+ const before=inventory(f.base);assert.throws(()=>f.api.stagePrivateObservationDraft(input(f)));assert.deepEqual(inventory(f.base),before);
+});
+test('private readset diagnostic sees marked draft only; direct selector cannot be switched through caller options',async t=>{
+ if(process.platform!=='linux')return t.skip('Linux fsync only');const f=await fixture(t);f.api.stagePrivateObservationDraft(input(f));
+ const mod=await import(pathToFileURL(join(f.repo,prefix,'scripts/lib/current-capability-check.mjs')));
+ const args={repo:f.repo,project:'fiction',preparationFile:f.prep};
+ assert.throws(()=>mod.inspectCurrentSelection(args,{requireReceipts:false,allowPrivateDraftMarker:true}));
+ const r=mod.inspectPrivateDraftSelection(args);assert.equal(r.status,'structural_only');assert.equal(r.approval,false);assert.equal(r.gate_effect,'none');assert.equal(Object.hasOwn(r,'bindingFor'),false);assert.equal(Object.hasOwn(r,'preparation'),false);
+});
+test('unbounded private source identity rejected before marker creation',async t=>{
+ if(process.platform!=='linux')return t.skip('Linux fsync only');const f=await fixture(t),draft=structuredClone(f.draft),old=draft.sources[0].id,long='a'.repeat(20000);draft.sources[0].id=long;
+ for(const row of [...draft.coverage,...draft.synthesis,...draft.capability_recommendations.items])row.source_ids=row.source_ids.map(x=>x===old?long:x);
+ json(join(f.control,f.prep),draft);const before=inventory(f.base);assert.throws(()=>f.api.stagePrivateObservationDraft(input(f)));assert.deepEqual(inventory(f.base),before);assert.equal(f.api.inspectPrivateObservationDraft({project:'fiction'}).status,'absent');
+});
+test('actual draft lookup absent project under unsafe or linked reserved registry blocks',async t=>{
+ if(process.platform!=='linux')return t.skip('Linux private filesystem only');const f=await fixture(t),p=dirname(f.marker),inspect=()=>f.api.inspectPrivateObservationDraft({project:'fiction'});
+ assert.equal(inspect().status,'absent');mkdirSync(p,{mode:0o700});assert.equal(inspect().status,'absent');
+ const {chmodSync}=await import('node:fs');chmodSync(p,0o777);const before=inventory(f.base);assert.equal(inspect().status,'blocked');assert.deepEqual(inventory(f.base),before);
+ rmSync(p,{recursive:true});const external=join(f.source,'empty-registry');mkdirSync(external);symlinkSync(external,p);assert.equal(inspect().status,'blocked');
+});

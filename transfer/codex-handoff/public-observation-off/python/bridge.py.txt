@@ -1,0 +1,27 @@
+"""Exact V3.2 OFF fixture bridge, no network or external source route."""
+import base64,json,os,sys,time
+import timing_v31 as old
+import timing_v32 as v32
+import transport as v3
+CAP=3*1024*1024
+def out(x):sys.stdout.write(json.dumps(x,sort_keys=True,separators=(',',':'))+'\n')
+def dec(s):return base64.b64decode(s,validate=True)
+def read_input():
+ raw=sys.stdin.buffer.read(CAP+1)
+ if not 0<len(raw)<=CAP:raise ValueError('bounds')
+ return json.loads(raw)
+try:
+ mode=sys.argv[1]
+ if mode=='measure':
+  exact=sys.stdin.buffer.read(1048577)
+  if not 0<len(exact)<=1048576:raise ValueError('bounds')
+  # Local fictional bytes already supplied over the pipe. Nonzero wait is
+  # explicit calibration, NOT source GET elapsed or official timing.
+  def reader():time.sleep(0.005);return exact
+  body,observation=old.measure_local_fixture(reader);out({'body_sha256':v3.sha(body),'observation':observation})
+ elif mode=='build':
+  x=read_input();b=v32.build_timed_envelope(dec(x['request']),dec(x['descriptor']),dec(x['ciphertext']),x['observation']);out({'envelope':base64.b64encode(b).decode()})
+ elif mode=='inspect':
+  x=read_input();args={k:dec(x[k]) for k in ('request','descriptor','ciphertext','envelope','dsse')};args['official_raw']={k:dec(b) for k,b in x['official_raw'].items()};args['expected_clock_sha256']=x['expected_clock_sha256'];args['expected_request_sha256']=x['expected_request_sha256'];out(v32.inspect_timed_envelope(**args))
+ else:raise ValueError('mode')
+except Exception:sys.exit(42)

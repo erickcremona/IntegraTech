@@ -1,0 +1,73 @@
+import base64,hashlib,json,os,pathlib,subprocess,tempfile,threading,time,unittest,http.client
+from datetime import datetime,timezone,timedelta
+from http.server import BaseHTTPRequestHandler,HTTPServer
+import transport as v3
+import timing_v31 as v
+def sha(b):return hashlib.sha256(b).hexdigest()
+def b64(b):return base64.b64encode(b).decode('ascii')
+def utc(n):return datetime.fromtimestamp(n,timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+RAW=b'Fictional local calibration; no protected source body.\n'*8
+class Handler(BaseHTTPRequestHandler):
+ def do_GET(self):
+  time.sleep(.025);self.send_response(200);self.send_header('Content-Length',str(len(RAW)));self.end_headers();self.wfile.write(RAW)
+ def log_message(self,*_):pass
+def fixture():
+ with tempfile.TemporaryDirectory(prefix='v31-fixture-') as d:
+  folder=pathlib.Path(d);key=folder/'key.pem';cert=folder/'cert.pem';pub=folder/'pub.pem';sig_file=folder/'sig.bin'
+  subprocess.run(['/usr/bin/openssl','req','-new','-x509','-newkey','rsa:3072','-nodes','-days','1','-subj','/CN=Fictional local timing calibration','-keyout',str(key),'-out',str(cert)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,timeout=20)
+  der=subprocess.check_output(['/usr/bin/openssl','x509','-in',str(cert),'-outform','DER'],stderr=subprocess.DEVNULL,timeout=5)
+  pub.write_bytes(subprocess.check_output(['/usr/bin/openssl','x509','-in',str(cert),'-pubkey','-noout'],stderr=subprocess.DEVNULL,timeout=5))
+  request=v3.canonical({'schema':'public-source-body-request-v3','request_id':'1'*32,'nonce':'2'*64,'purpose':'collect','source':{'alias':'s03','requested_url':'https://public.example.org/fictional-calibration','final_url':'https://public.example.org/fictional-calibration','max_bytes':1048576,'format':'text-utf8'},'recipient_certificate_sha256':sha(der),'recipient_certificate_der_base64':b64(der),'deadline_ms':25000})
+  server=HTTPServer(('127.0.0.1',0),Handler);thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+  try:
+   def read():
+    connection=http.client.HTTPConnection('127.0.0.1',server.server_address[1],timeout=2)
+    try:connection.request('GET','/local-fictional');response=connection.getresponse();assert response.status==200;return response.read(1048577)
+    finally:connection.close()
+   start=int(time.time());raw,observation=v.measure_local_fixture(read)
+  finally:server.shutdown();server.server_close();thread.join(timeout=2)
+  assert raw==RAW
+  inner={'schema':'public-source-body-inner-v3','request_sha256':sha(request),'recipient_certificate_sha256':sha(der),'source_url_sha256':sha(b'https://public.example.org/fictional-calibration'),'format':'text-utf8','content_sha256':sha(raw),'bytes':len(raw)};meta=v3.canonical(inner)
+  cipher=subprocess.check_output(['/usr/bin/openssl','cms','-encrypt','-binary','-aes-256-gcm','-outform','DER','-recip',str(cert),'-keyopt','rsa_padding_mode:oaep','-keyopt','rsa_oaep_md:sha256','-keyopt','rsa_mgf1_md:sha256'],input=len(meta).to_bytes(4,'big')+meta+raw,stderr=subprocess.DEVNULL,timeout=20)
+  descriptor=v3.canonical({'schema':'public-source-confidential-body-v3','scope':'public_source_ciphertext_only','algorithm':v3.ALG,**{k:x for k,x in inner.items() if k!='schema'},'ciphertext_sha256':sha(cipher),'ciphertext_bytes':len(cipher),'authority':'none','gate_effect':'none'})
+  envelope=v.build_timed_envelope(request,descriptor,cipher,observation)
+  # Synthetic official bounds around actual measured calibration. They are
+  # NOT actual remote timestamps, official responses or a TLog signature.
+  official={'issued_at':utc(start-12),'expires_at':utc(start+30),'run_created_at':utc(start-9),'job_started_at':utc(start-5),'job_completed_at':utc(start+15),'tlog_timestamp':utc(start+8),'tlog_integrated_time':str(start+8)}
+  statement=v3.canonical({'_type':'https://in-toto.io/Statement/v1','subject':[{'name':'envelope.json','digest':{'sha256':sha(envelope)}}],'predicateType':'https://example.org/local-fictional-timing-v31','predicate':{'scope':'local_fixture_only'}})
+  pae=v.dsse_pae('application/vnd.in-toto+json',statement)
+  signature=subprocess.check_output(['/usr/bin/openssl','dgst','-sha256','-sign',str(key)],input=pae,stderr=subprocess.DEVNULL,timeout=5);sig_file.write_bytes(signature)
+  verified=subprocess.run(['/usr/bin/openssl','dgst','-sha256','-verify',str(pub),'-signature',str(sig_file)],input=pae,capture_output=True,timeout=5)
+  assert verified.returncode==0 and b'Verified OK' in verified.stdout
+  invalid=subprocess.run(['/usr/bin/openssl','dgst','-sha256','-verify',str(pub),'-signature',str(sig_file)],input=pae[:-1]+b'!',capture_output=True,timeout=5)
+  assert invalid.returncode!=0
+  dsse=v3.canonical({'payloadType':'application/vnd.in-toto+json','payload':b64(statement),'signatures':[{'sig':b64(signature)}]})
+ return dict(request=request,descriptor=descriptor,ciphertext=cipher,envelope=envelope,official=official,expected_request_sha256=sha(request),dsse=dsse),observation
+class TimingTests(unittest.TestCase):
+ @classmethod
+ def setUpClass(cls):cls.f,cls.obs=fixture()
+ def test_actual_local_get_cms_and_real_local_dsse(self):
+  r=v.inspect_timed_envelope(**self.f);self.assertEqual(r['status'],'structural_timing_only');self.assertEqual(r['authority'],'none');self.assertFalse(r['source_elapsed_verified']);self.assertFalse(r['official_signature_verified']);self.assertFalse(r['tlog_verified']);self.assertGreater(int(self.obs['elapsed_ns_lower']),0)
+  print('ACTUAL local fixture elapsed ns bounds',self.obs['elapsed_ns_lower'],self.obs['elapsed_ns_upper'],'CMS bytes',len(self.f['ciphertext']),'DSSE subject',sha(self.f['envelope']))
+ def test_missing_forged_rehashed_binding(self):
+  e=json.loads(self.f['envelope'])
+  for k in ('observation','nonce','body_descriptor_sha256','ciphertext_sha256'):
+   changed=dict(e);del changed[k]
+   with self.assertRaisesRegex(v.TimingError,'v31_timing_invalid'):v.inspect_timed_envelope(**{**self.f,'envelope':v3.canonical(changed)})
+  changed={**e,'nonce':'3'*64}
+  with self.assertRaises(v.TimingError):v.inspect_timed_envelope(**{**self.f,'envelope':v3.canonical(changed)})
+ def test_timing_rejects_overlap_skew_excess_and_noncanonical(self):
+  for patch in [{'end_utc_lower':self.obs['start_utc_lower']},{'elapsed_ns_lower':'1','elapsed_ns_upper':'2'},{'elapsed_ns_upper':'25000000001'},{'elapsed_ns_lower':'-1'},{'elapsed_ns_lower':'01'},{'elapsed_ns_upper':True},{'clock_profile':'unverified'},{'future_private':'PRIVATE_SENTINEL'}]:
+   with self.subTest(patch=patch),self.assertRaises(v.TimingError):v.build_timed_envelope(self.f['request'],self.f['descriptor'],self.f['ciphertext'],{**self.obs,**patch})
+ def test_official_window_and_tlog_order_tampering(self):
+  o=self.f['official'];forgeries=[{'job_started_at':o['job_completed_at']},{'job_completed_at':o['job_started_at']},{'tlog_timestamp':o['job_started_at'],'tlog_integrated_time':str(int(o['tlog_integrated_time'])-13)},{'tlog_integrated_time':'1'},{'issued_at':o['job_completed_at']},{'expires_at':o['job_started_at']}]
+  for patch in forgeries:
+   with self.subTest(patch=patch),self.assertRaises(v.TimingError):v.inspect_timed_envelope(**{**self.f,'official':{**o,**patch}})
+ def test_old_v3_codec_cannot_accept_new_timing_envelope(self):
+  # The old codec is strict and the new schema must not be down-converted.
+  q=json.loads(self.f['request']);bind={'nonce':q['nonce'],'request_sha256':sha(self.f['request']),'alias':q['source']['alias'],'purpose':q['purpose']}
+  with self.assertRaises(v3.TransportError):v3.payloads(bind,{'body_descriptor':self.f['descriptor'],'ciphertext':self.f['ciphertext'],'envelope':self.f['envelope'],'bundle':self.f['dsse']})
+ def test_signed_subject_binding_not_reused(self):
+  ds=json.loads(self.f['dsse']);statement=json.loads(base64.b64decode(ds['payload']));statement['subject'][0]['digest']['sha256']='a'*64;ds['payload']=b64(v3.canonical(statement))
+  with self.assertRaises(v.TimingError):v.inspect_timed_envelope(**{**self.f,'dsse':v3.canonical(ds)})
+if __name__=='__main__':unittest.main(verbosity=2)

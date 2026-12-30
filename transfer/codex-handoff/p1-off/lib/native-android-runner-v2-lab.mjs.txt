@@ -1,0 +1,105 @@
+// OFF successor of installed Android observer. Only a separately qualified,
+// independently controlled disposable host may run the actual entry. No CLI,
+// profile registration, graph/gate effect, production acceptance or host attestation.
+import {createHash} from 'node:crypto';
+import {performance} from 'node:perf_hooks';
+import {observeNativeToggle} from './native-android-observer-fixture.mjs';
+const MAX_APK=100*1024*1024,MAX_XML=1024*1024,MAX_TEXT=128*1024;
+const digest=x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x);
+const hash=x=>createHash('sha256').update(x).digest('hex');
+const exact=(x,ks)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===ks.length&&ks.every(k=>Object.hasOwn(x,k));
+const fail=code=>{throw Object.assign(Error('Ensaio Android bloqueado.'),{nativeLabReason:code})};
+const need=(condition,code='invalid_contract')=>{if(!condition)fail(code)};
+const common=()=>({profile:'android-installed-observer-lab-v2',qualification:'not_established',host_attestation:'not_verified',authorization:'not_verified',network_isolation:'not_asserted',gate_effect:'none'});
+const keys=['packageName','component','versionCode','versionName','certificateSha256','apkSha256','apkBytes','serial','avdName','adbPort','resourceId','transportId','runNonce'];
+function contract(p,apk){
+ need(exact(p,keys)&&Buffer.isBuffer(apk)&&apk.length>=1&&apk.length<=MAX_APK&&Number.isSafeInteger(p.apkBytes)&&p.apkBytes===apk.length&&digest(p.apkSha256)&&digest(p.certificateSha256));
+ need(typeof p.packageName==='string'&&p.packageName.length<=160&&/^([a-z][a-z0-9_]*\.)+[a-z][a-z0-9_]*$/.test(p.packageName)&&typeof p.component==='string'&&p.component.startsWith(p.packageName+'/')&&/^[.A-Za-z][.A-Za-z0-9_$]*$/.test(p.component.slice(p.packageName.length+1)));
+ need(typeof p.resourceId==='string'&&p.resourceId.startsWith(p.packageName+':id/')&&/^[A-Za-z_][A-Za-z0-9_]{0,119}$/.test(p.resourceId.slice(p.packageName.length+4)));
+ need(Number.isSafeInteger(p.versionCode)&&p.versionCode>0&&p.versionCode<=2147483647&&typeof p.versionName==='string'&&/^[A-Za-z0-9._-]{1,80}$/.test(p.versionName)&&typeof p.serial==='string'&&/^emulator-[0-9]{4,5}$/.test(p.serial)&&typeof p.avdName==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(p.avdName)&&Number.isSafeInteger(p.adbPort)&&p.adbPort>=1024&&p.adbPort<=65535&&p.adbPort!==5037&&Number.isSafeInteger(p.transportId)&&p.transportId>0&&typeof p.runNonce==='string'&&/^[0-9a-f]{32}$/.test(p.runNonce));
+ need(hash(apk)===p.apkSha256,'apk_identity');
+}
+function text(b,max=MAX_TEXT){need(Buffer.isBuffer(b)&&b.length<=max,'output_limit');try{return new TextDecoder('utf-8',{fatal:true}).decode(b)}catch{fail('invalid_output')}}
+function commands({packet:p,apk,apkPath,run,verifyDedicatedAdb,verifyPins}){
+ contract(p,apk);need(typeof run==='function'&&typeof verifyDedicatedAdb==='function'&&typeof verifyPins==='function');
+ let installation='not_attempted',cleanup='not_needed',phase='identity',status='blocked',reason,observations=[],disposition='destroy_required';
+ const ownedXml=new Map(),uncertainXml=new Set();let installedSnapshot=null;
+ let callCount=0;const deadline=performance.now()+180000;
+ const pins=()=>need(verifyPins()===true,'source_or_tool_identity_changed');
+ const owner=()=>need(verifyDedicatedAdb()===true,'adb_ownership_lost');
+ const raw=(tool,args,{max=MAX_TEXT,allow1=false}={})=>{need(++callCount<=512&&performance.now()<deadline,'run_budget_exhausted');pins();if(tool==='adb')owner();let r;try{r=run(tool,args,max)}catch{fail('command_uncertain')}pins();if(tool==='adb')owner();need(r&&Number.isSafeInteger(r.code)&&Buffer.isBuffer(r.stdout)&&Buffer.isBuffer(r.stderr)&&r.stdout.length<=max&&r.stderr.length<=MAX_TEXT,'command_uncertain');need(r.code===0||allow1&&r.code===1,'command_failed');return r};
+ const base=['-H','127.0.0.1','-P',String(p.adbPort)],target=[...base,'-t',String(p.transportId)];
+ function binding(){
+  owner();const devices=text(raw('adb',[...base,'devices','-l']).stdout).trim().split(/\r?\n/);
+  need(devices.length===2&&devices[0]==='List of devices attached'&&devices[1].startsWith(p.serial+' device ')&&devices[1].trim().split(/\s+/).filter(t=>t.startsWith('transport_id:')).join('')==='transport_id:'+p.transportId,'transport_changed');
+  need(text(raw('adb',[...target,'get-state']).stdout).trim()==='device','transport_changed');
+  need(text(raw('adb',[...target,'emu','avd','name']).stdout).trim()===p.avdName+'\nOK'&&text(raw('adb',[...target,'shell','getprop','ro.kernel.qemu']).stdout).trim()==='1'&&text(raw('adb',[...target,'shell','getprop','sys.boot_completed']).stdout).trim()==='1','emulator_identity');
+ }
+ const adb=(args,opts)=>{binding();const result=raw('adb',[...target,...args],opts);binding();return result};
+ const path=()=>{const r=adb(['shell','pm','path',p.packageName],{allow1:true}),out=text(r.stdout).trim();if(r.code===1){need(!out&&!r.stderr.length,'identity_unknown');return null}const m=/^package:(\/data\/app\/[A-Za-z0-9_~+=.\/-]+\/base\.apk)$/.exec(out);need(m&&m[1].split('/').every(x=>x!=='.'&&x!=='..')&&m[1].split('/').some(x=>x.startsWith(p.packageName+'-')),'identity_unknown');return m[1]};
+ // A path name and prior successful command do not own future bytes. Use
+ // strict regular/no-link type, bounded stat and exact identity before/after
+ // streaming. This narrows synthetic interleaving failures, not an atomic
+ // guest unlink/uninstall guarantee. Actual route remains OFF.
+ function identity(filename,max){
+  const regular=raw('adb',[...target,'shell','test','-f',filename],{allow1:true}),link=raw('adb',[...target,'shell','test','-L',filename],{allow1:true});need(regular.code===0&&!regular.stdout.length&&!regular.stderr.length&&link.code===1&&!link.stdout.length&&!link.stderr.length,'cleanup_identity_uncertain');
+  const r=raw('adb',[...target,'shell','stat','-c','%d:%i:%f:%s',filename]);need(!r.stderr.length,'cleanup_identity_uncertain');const match=/^(0|[1-9][0-9]{0,19}):([1-9][0-9]{0,19}):([0-9a-f]{1,8}):([1-9][0-9]{0,9})\n?$/.exec(text(r.stdout,128));need(match,'cleanup_identity_uncertain');const size=Number(match[4]),mode=parseInt(match[3],16);need(Number.isSafeInteger(size)&&size<=max&&(mode&0xf000)===0x8000,'cleanup_identity_uncertain');return {device:match[1],inode:match[2],mode:match[3],size};
+ }
+ const sameIdentity=(a,b)=>a&&b&&a.device===b.device&&a.inode===b.inode&&a.mode===b.mode&&a.size===b.size;
+ const sameSnapshot=(a,b)=>a&&b&&a.filename===b.filename&&sameIdentity(a.identity,b.identity)&&a.sha256===b.sha256;
+ function snapshot(filename,max){binding();const id=identity(filename,max),r=raw('adb',[...target,'exec-out','cat',filename],{max:id.size});need(!r.stderr.length&&r.stdout.length===id.size&&sameIdentity(id,identity(filename,max)),'cleanup_identity_uncertain');binding();return {filename,identity:id,sha256:hash(r.stdout),bytes:r.stdout};}
+ function ownedInstall(expected=null){const installedPath=path();if(!installedPath)return false;const s=snapshot(installedPath,p.apkBytes);return path()===installedPath&&s.identity.size===p.apkBytes&&s.sha256===p.apkSha256&&(!expected||sameSnapshot(expected,s))?s:false;}
+
+ const foreground=()=>{const lines=text(adb(['shell','dumpsys','activity','activities']).stdout).split(/\r?\n/).filter(l=>l.includes('topResumedActivity='));need(lines.length===1&&lines[0].includes(' '+p.component+' '),'foreground_mismatch')};
+ function absentXml(path){for(const flag of ['-e','-L']){const r=adb(['shell','test',flag,path],{allow1:true});need(r.code===1&&!r.stdout.length&&!r.stderr.length,'xml_path_not_fresh')}}
+ function observe(checked,suffix){
+  foreground();const filename='/sdcard/integra-fixture-'+p.runNonce+'-'+suffix+'.xml';absentXml(filename);uncertainXml.add(filename);
+  const output=text(adb(['shell','uiautomator','dump',filename]).stdout).trim();need(output==='UI hierarchy dumped to: '+filename,'xml_dump_uncertain');
+  // Only unique absent path, successful exact writer result and same guarded
+  // transport establish ownership. A timeout leaves unknown path for destruction.
+  const snap=snapshot(filename,MAX_XML),o=observeNativeToggle(snap.bytes,p,checked);need(o.hierarchy_sha256===snap.sha256,'cleanup_identity_uncertain');foreground();uncertainXml.delete(filename);ownedXml.set(filename,snap);observations.push({checked:o.checked,hierarchy_sha256:o.hierarchy_sha256});return o;
+ }
+ try{
+  const certs=text(raw('apksigner',['verify','--print-certs',apkPath]).stdout).split(/\r?\n/).filter(l=>/^Signer #[0-9]+ certificate SHA-256 digest: /.test(l));need(certs.length===1&&certs[0]==='Signer #1 certificate SHA-256 digest: '+p.certificateSha256,'certificate_identity');
+  const pkg=text(raw('aapt',['dump','badging',apkPath]).stdout).split(/\r?\n/).filter(l=>l.startsWith('package: '));need(pkg.length===1&&pkg[0].startsWith("package: name='"+p.packageName+"' versionCode='"+p.versionCode+"' versionName='"+p.versionName+"'"),'package_identity');
+  phase='host';binding();phase='fresh_install';need(path()===null,'preexisting_package');
+  // Record BEFORE dispatch: abort, timeout or transposed transport may leave
+  // installed bytes even without a successful acknowledgement.
+  installation='attempted_uncertain';const result=text(adb(['install','--no-streaming',apkPath]).stdout);need(result.trim().split(/\r?\n/).at(-1)==='Success','installation_uncertain');
+  installedSnapshot=ownedInstall();need(installedSnapshot,'installed_identity');installation='verified_own_package';
+  phase='observation';const start=text(adb(['shell','am','start','-W','-n',p.component]).stdout);need(start.split(/\r?\n/).some(l=>l==='Status: ok')&&start.split(/\r?\n/).some(l=>l==='Activity: '+p.component),'launch_failed');
+  const before=observe(false,'before');adb(['shell','input','tap',String(before.x),String(before.y)]);observe(true,'after');status='synthetic_adapter_sequence_passed';
+ }catch(e){status='blocked';reason=e?.nativeLabReason??'command_uncertain'}
+ finally{
+  if(installation!=='not_attempted'){
+   try{
+    // No cleanup against a lost owner, changed pins or swapped transport.
+    // Independently reread installed bytes before an uninstall, including
+    // uncertain install. If unknown, do not delete a package.
+    // The actual independently controlled host has no qualified atomic
+    // exclusion guardian. Never mutate cleanup there: host destruction is
+    // mandatory. Synthetic adapter commands remain a non-native sequence.
+    binding();pins();const beforeCleanup=ownedInstall(installedSnapshot);if(!beforeCleanup){cleanup='unverified_package_left_host_destroy_required';status='blocked';reason??='installed_identity'}
+    else{
+     for(const [filename,observed] of ownedXml){const current=snapshot(filename,MAX_XML);need(sameSnapshot(observed,current),'cleanup_identity_uncertain');adb(['shell','rm','-f',filename]);absentXml(filename)}
+     // XML cleanup itself may interleave a package replacement. Reread
+     // exact package path/type/inode/size/digest after all XML cleanup.
+     need(ownedInstall(beforeCleanup),'cleanup_identity_uncertain');
+     const removed=text(adb(['uninstall',p.packageName]).stdout);need(removed.trim()==='Success'&&path()===null,'cleanup_uncertain');
+     cleanup=installation==='attempted_uncertain'||uncertainXml.size?'own_package_removed_host_destroy_required':'own_package_removed';
+    }
+   }catch(e){cleanup='unverified_package_left_host_destroy_required';status='blocked';reason??=e?.nativeLabReason??'cleanup_uncertain'}
+  }
+ }
+ // Actual external controller must destroy the disposable host even on success.
+ return {...common(),status,phase,...(reason?{reason_code:reason}:{}),native_execution:'not_performed',observations,installation,cleanup,host_disposition:disposition,apk_sha256:p.apkSha256};
+}
+const blocked=e=>({...common(),status:'blocked',native_execution:'not_performed',reason_code:e?.nativeLabReason??'invalid_contract',observations:[],installation:'not_attempted',cleanup:'not_needed',host_disposition:'not_assigned'});
+export function runSyntheticAndroidFixtureV2({packet,apk,run,verifyDedicatedAdb,verifyPins}){try{return commands({packet,apk,apkPath:'fixture.apk',run,verifyDedicatedAdb,verifyPins})}catch(e){return blocked(e)}}
+// Deliberately no live implementation or fallback: neither a boolean nor a
+// caller callback can establish independent exclusion/destruction authority.
+// The former V1/V2 executable route is private historical evidence only.
+export function runAndroidFixtureV2Lab(input){
+ const callbacks=input&&['verifyTrustedHost','verifyDedicatedAdb','verifyProtectedExecutor'].every(k=>typeof input[k]==='function');
+ return {...blocked({nativeLabReason:callbacks?'trusted_cleanup_guardian_not_qualified':'trusted_host_authority_missing'}),qualification:'not_established'};
+}

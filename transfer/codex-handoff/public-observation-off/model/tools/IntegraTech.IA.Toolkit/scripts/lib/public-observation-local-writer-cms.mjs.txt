@@ -1,0 +1,121 @@
+// Prospective local fixture integration ONLY, no CLI, policy activation,
+// remote dispatcher, official receipt, signature authority or gate effect.
+import {createHash} from 'node:crypto';
+import {lstatSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {contained} from './paths.mjs';
+import {readTechnicalFileSnapshot} from './technical-research.mjs';
+import {parseStrict} from './current-capability-check.mjs';
+import {initializePrivateLiveReservation,appendPrivateLiveEvent} from './public-observation-live-writer.mjs';
+import {inspectManagerLiveObservationJournal} from './public-observation-live-journal.mjs';
+import {inspectPublicObservationPolicy,publicObservationPolicyTrustStatus} from './public-observation-policy.mjs';
+import {createLocalObservationLab,sealLocalFixture} from './public-observation-local-causal-body-lab.mjs';
+import {retainLocalCandidateBeforeConsume,assertRetainedLocalCandidateBeforeCommit,finishRetainedLocalCandidateAfterCommit} from './public-observation-local-candidate-store.mjs';
+import {openConfidentialSourceBody} from './public-observation-confidential-body.mjs';
+import {inspectLocalObservationLease,closeLocalObservationLease} from './public-observation-causal-lease.mjs';
+const ROOT=resolve(fileURLToPath(new URL('../../../../',import.meta.url))),MAX=256*1024;
+const H=b=>createHash('sha256').update(b).digest('hex'),fail=()=>{throw Error('private_local_cms_fixture_blocked')},need=x=>{if(!x)fail()};
+const exact=(x,k)=>need(x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).length===k.length&&k.every(y=>Object.hasOwn(x,y)));
+const hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
+const stable=x=>Array.isArray(x)?x.map(stable):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,stable(x[k])])):x;
+const wire=x=>Buffer.from(JSON.stringify(stable(x))+'\n');
+const states=new WeakMap();
+const flags=Object.freeze({authority:'none',approval:false,business_authorized:false,execution_authorized:false,dispatch_authorized:false,retry_allowed:false,gate_effect:'none'});
+const noAuthority=r=>Object.entries(flags).every(([k,v])=>r[k]===v);
+function checkWriterResult(r){need(r?.status==='structural_only'&&r.policy==='not_installed'&&r.durability==='fsync_observed'&&hex(r.journal_sha256)&&noAuthority(r));}
+function journal(s,head){
+ const r=inspectManagerLiveObservationJournal({project:s.project});
+ need(r.status==='structural_only'&&r.policy==='not_installed'&&r.journal_sha256===head&&noAuthority(r));
+ const p=contained(ROOT,'.integratech/public-source-observations/'+s.project+'/live-journal.json');
+ const st=lstatSync(p);need(st.isFile()&&!st.isSymbolicLink()&&st.nlink===1&&st.uid===process.getuid()&&(st.mode&0o077)===0);
+ const snap=readTechnicalFileSnapshot(p,MAX);need(snap.identity.dev===st.dev&&snap.identity.ino===st.ino&&H(snap.bytes)===head);
+ const j=parseStrict(snap.bytes),h=j.header;
+ need(h.project_id===s.project&&h.preparation_path===s.preparationFile&&h.read_set_sha256===s.expectedReadSetSha256&&h.policy_sha256===s.policySha&&h.sources.length===s.policySources.length);
+ // Policy aliases bind positional exact URL digests; no private source IDs
+ // are exported. For this local lab only s01 is supported.
+ for(let i=0;i<h.sources.length;i++)need(s.policySources[i].alias==='s'+String(i+1).padStart(2,'0')&&h.sources[i].url_sha256===H(s.policySources[i].url));
+ need(h.sources[0].source_id===s.sourceId);
+ const last=j.events.at(-1);need(last&&['source_id','purpose','request_id','nonce','request_sha256'].every(k=>last[k]===s.identity[k]));
+ const after=inspectManagerLiveObservationJournal({project:s.project});need(after.status==='structural_only'&&after.journal_sha256===head&&noAuthority(after));
+ return {j,last};
+}
+function advance(s,type,proof=null,result=null,reason=null){
+ journal(s,s.head);
+ const r=appendPrivateLiveEvent({project:s.project,expectedJournalSha256:s.head,expectedReadSetSha256:s.expectedReadSetSha256,event:{...s.identity,type,proof_sha256:proof,result_sha256:result,reason}});
+ // A known durable final commit can outlive failed release/readback.
+ // Surface exact head but never return candidate or authorize retry.
+ if(type==='consumed'&&r?.status==='committed_release_uncertain'&&hex(r.journal_sha256)&&noAuthority(r))return r;
+ checkWriterResult(r);
+ try{const {last}=journal(s,r.journal_sha256);need(last.type===type&&last.proof_sha256===proof&&last.result_sha256===result);}
+ catch{if(type==='consumed')return Object.freeze({...r,status:'committed_readback_uncertain',chain_state:'recovery_required'});fail();}
+ s.head=r.journal_sha256;return r;
+}
+function poison(s){if(!s)return;states.delete(s.handle);try{closeLocalObservationLease({handle:s.handle,requestBytes:s.requestBytes})}catch{}}
+function fresh(s){inspectLocalObservationLease({handle:s.handle,requestBytes:s.requestBytes});}
+export function issuePrivateLocalCmsFixture(input){
+ let s;try{
+  exact(input,['project','preparationFile','expectedReadSetSha256','sourceId','alias','purpose','policyBytes','certificateBytes']);
+  need(process.platform==='linux'&&publicObservationPolicyTrustStatus().status==='disabled'&&typeof input.project==='string'&&/^[a-z0-9][a-z0-9-]{0,59}$/.test(input.project)&&hex(input.expectedReadSetSha256)&&typeof input.sourceId==='string'&&input.alias==='s01'&&input.purpose==='collect');
+  need(Buffer.isBuffer(input.policyBytes)&&input.policyBytes.length<=65536&&Buffer.isBuffer(input.certificateBytes)&&input.certificateBytes.length<=2048);
+  const bytes=Buffer.from(input.policyBytes),policy=inspectPublicObservationPolicy(bytes),p=parseStrict(bytes);
+  need(policy.status==='structural_policy_only'&&policy.authority==='none'&&policy.approval===false&&policy.route==='remote-ciphertext'&&policy.policy_sha256===H(bytes));
+  need(p.policy_id==='public-observation-fixture'&&p.sources[0].alias==='s01'&&p.sources[0].url==='https://example.edu/public/sample'&&p.sources[0].format==='text-utf8'&&p.sources[0].max_bytes===1048576);
+  s={project:input.project,preparationFile:input.preparationFile,expectedReadSetSha256:input.expectedReadSetSha256,sourceId:input.sourceId,policySha:policy.policy_sha256,policySources:p.sources,certificateBytes:Buffer.from(input.certificateBytes)};
+  const lab=createLocalObservationLab({writeIntent:e=>{
+   need(e.type==='reserved'&&e.alias==='s01'&&e.purpose==='collect');
+   s.identity={source_id:s.sourceId,purpose:e.purpose,request_id:e.request_id,nonce:e.nonce,request_sha256:e.request_sha256};
+   const r=initializePrivateLiveReservation({project:s.project,preparationFile:s.preparationFile,expectedReadSetSha256:s.expectedReadSetSha256,policySha256:s.policySha,event:{...s.identity,type:'reserved',proof_sha256:null,result_sha256:null,reason:null}});
+   checkWriterResult(r);need(r.events===1);const {last}=journal(s,r.journal_sha256);need(last.type==='reserved');s.head=r.journal_sha256;
+   // Adapt the pre-existing lab's intention interface ONLY after actual
+   // local writer fsync and manager-bound durable readback.
+   return {status:'private_local_intent_only',durability:r.durability,authority:r.authority,request_sha256:last.request_sha256};
+  }});
+  const issued=lab.begin({alias:'s01',purpose:'collect',certificateBytes:s.certificateBytes});
+  need(issued.authority==='none'&&H(issued.requestBytes)===s.identity.request_sha256);
+  s.handle=issued.handle;s.requestBytes=Buffer.from(issued.requestBytes);s.stage='reserved';
+  fresh(s);states.set(s.handle,s);
+  return Object.freeze({handle:s.handle,requestBytes:Buffer.from(s.requestBytes),status:'private_local_fixture_reserved',...flags});
+ }catch{poison(s);fail();}
+}
+export function sealPrivateLocalCmsFixture(input){
+ let s;try{
+  s=states.get(input?.handle);need(s&&s.stage==='reserved');exact(input,['handle','body']);need(Buffer.isBuffer(input.body)&&input.body.length>0&&input.body.length<=1048576);
+  fresh(s);
+  // Actual local fixture invocation, not a remote transport or public
+  // source fetch. The OFF chain type names are unchanged.
+  advance(s,'dispatching');s.stage='dispatching';
+  const sealed=sealLocalFixture({requestBytes:s.requestBytes,body:Buffer.from(input.body),certificateBytes:s.certificateBytes});
+  fresh(s);s.descriptorSha=H(sealed.descriptorBytes);s.cipherSha=H(sealed.ciphertext);
+  s.proof=H(wire({schema:'private-local-cms-proof-v3',request_sha256:s.identity.request_sha256,descriptor_sha256:s.descriptorSha,ciphertext_sha256:s.cipherSha}));
+  advance(s,'observed',s.proof);s.stage='observed';
+  return Object.freeze({descriptorBytes:Buffer.from(sealed.descriptorBytes),ciphertext:Buffer.from(sealed.ciphertext)});
+ }catch{poison(s);fail();}
+}
+export function consumePrivateLocalCmsFixture(input){
+ let s,verified;try{
+  s=states.get(input?.handle);need(s&&s.stage==='observed');states.delete(s.handle);
+  exact(input,['handle','requestBytes','descriptorBytes','ciphertext','privateKey']);
+  need(Buffer.isBuffer(input.requestBytes)&&input.requestBytes.equals(s.requestBytes)&&Buffer.isBuffer(input.descriptorBytes)&&input.descriptorBytes.length<=8192&&H(input.descriptorBytes)===s.descriptorSha&&Buffer.isBuffer(input.ciphertext)&&input.ciphertext.length<=1064960&&H(input.ciphertext)===s.cipherSha);
+  fresh(s);advance(s,'consuming',s.proof);s.stage='consuming';fresh(s);
+  // Use the exact recovered CMS helper, not the original composite's
+  // early-closing consume wrapper. The integration owns one-shot state and
+  // must keep its actual causal lease live through durable final readback.
+  verified=openConfidentialSourceBody({requestBytes:s.requestBytes,descriptorBytes:Buffer.from(input.descriptorBytes),ciphertext:Buffer.from(input.ciphertext),certificateBytes:s.certificateBytes,privateKey:input.privateKey});
+  need(verified.status==='untrusted_body_bytes_only'&&verified.authority==='none'&&verified.semantic_review===false&&verified.gate_effect==='none'&&Buffer.isBuffer(verified.body)&&H(verified.body)===verified.content_sha256);fresh(s);
+  const receipt=Object.freeze({schema:'private-public-observation-local-candidate-receipt-v3',scope:'fictional_local_cms_only',policy_status:'structural_policy_only',policy_sha256:s.policySha,request_sha256:s.identity.request_sha256,proof_sha256:s.proof,content_sha256:verified.content_sha256,format:verified.format,bytes:verified.body.length,cms_verified:true,source_verified:false,signature_verified:false,semantic_review:false,...flags});
+  fresh(s);const retained=retainLocalCandidateBeforeConsume({project:s.project,receipt,expectedHead:s.head});
+  need(retained.status==='retained_structural_candidate_only'&&retained.result_sha256===H(wire(receipt))&&noAuthority(retained));
+  fresh(s);assertRetainedLocalCandidateBeforeCommit({handle:retained.handle,project:s.project,receipt,expectedHead:s.head});
+  const result=advance(s,'consumed',s.proof,retained.result_sha256);
+  if(result.status!=='structural_only'){poison(s);return Object.freeze({status:result.status,chain_state:'recovery_required',journal_sha256:result.journal_sha256,...flags});}
+  try{finishRetainedLocalCandidateAfterCommit({handle:retained.handle,project:s.project,receipt,expectedHead:result.journal_sha256});}
+  catch{poison(s);return Object.freeze({status:'committed_candidate_uncertain',chain_state:'recovery_required',journal_sha256:result.journal_sha256,...flags});}
+  // Closing re-observes the actual clock after the verified durable write
+  // and manager readback; expiry cannot return candidate bytes. Never undo
+  // a known committed chain or reconstruct authority from its digest.
+  try{closeLocalObservationLease({handle:s.handle,requestBytes:s.requestBytes});}
+  catch{return Object.freeze({status:'committed_lease_uncertain',chain_state:'recovery_required',journal_sha256:result.journal_sha256,...flags});}
+  return Object.freeze({status:'private_local_candidate_receipt_only',receipt,journal_sha256:result.journal_sha256,...flags});
+ }catch{poison(s);fail();}finally{verified?.body?.fill(0);}
+}
