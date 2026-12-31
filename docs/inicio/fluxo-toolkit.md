@@ -38,6 +38,8 @@ O toolkit aproveita o que já foi respondido e pergunta o que faltar. Se `projec
 
 Após a adoção (`is_model=false`), avalie pelo contexto e pela decisão técnica a necessidade de Playwright, Supabase, Strix, SkillUI e Context7. Instale somente os que o escopo aprovado justificar, depois de conferir fontes oficiais, compatibilidade e permissões; registre os que forem adiados e qualquer bloqueio de instalação. Veja [adoção](adotar-projeto.md).
 
+Antes da pesquisa oficial ou especialista de um sistema anexado, oriente a escolha da [gestão privada persistente](especialista-dominio.md#escolher-a-gestão-antes-da-coleta-oficial). Host descartável permite apenas estudo prospectivo público. Explique a diferença entre continuidade não comprovada e perda de gestão, sem prometer recuperação ou recriar vínculos para forçar o fluxo.
+
 ## 2. Prepare a cópia e escolha a base no momento certo
 
 Em uma cópia nova, use `adoption-start` para registrar nome, problema e provedor; `--dry-run` só mostra a prévia. O registro local permite retomar pelo `onboarding` sem gerar relatórios ou exigir uma arquitetura antecipada. `is_model` continua verdadeiro e não há autorização para implementar o produto. Na descoberta, recomende a alternativa mais simples sustentada pelos requisitos; módulos, camadas ou distribuição exigem justificativa e aceite antes de aplicar. Projetos existentes seguem o fluxo de vínculo, sem reorganização implícita.

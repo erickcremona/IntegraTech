@@ -172,9 +172,46 @@ O diagnóstico confere localmente a gestão, vínculo, contexto, preparação e 
 Nenhum resultado autoriza pesquisa, execução, instalação ou aprovação. Recibos e fontes externas não são autenticados por esta conferência. O catálogo, manifesto e baseline locais podem ser alterados coerentemente; os hashes observados não autenticam o Git ou a identidade do aprovador. A preparação atual v1 vincula-se ao contexto, não à identidade de quem a produziu: documentos copiados entre contextos semanticamente idênticos podem corresponder estruturalmente, sem provar origem ou atualidade. Verificações de leitura e reobservação não são uma transação, proteção anti-replay ou garantia contra escritores externos que alterem e restaurem insumos simultaneamente. O estado é observado somente nesta execução; este comando não modifica consumidores nem gates.
 
 
+## Escolher a gestão antes da coleta oficial
+
+O agente explica ao usuário, **antes de coletar fontes ou preparar o especialista**, onde ficarão os registros e as evidências para poder continuar depois.
+
+- **Gestão privada persistente (recomendada):** para pesquisa oficial, especialista, consultas, relatórios e histórico. Confirme acesso durável e autorizado ao mesmo toolkit, gestão e fonte, custódia, caminhos, permissões/ACLs e exclusividade. Mantenha backups originais restritos e retenção apropriada, nunca em artefatos de CI públicos. Não publique gestão, manifestos privados, recibos ou credenciais.
+- **Host descartável:** estudos auxiliares com fontes e perguntas estritamente públicas. Não transfira gestão, contexto privado, dados pessoais, credenciais ou recibos. Estudo prospectivo não equivale à coleta/revalidação oficial, mesmo quando as fontes são públicas.
+
+Se houver pausa planejada, preserve a gestão e registros originais. Na retomada, confira a mesma instalação, vínculo de fonte, contexto, preparação, catálogo e versão de toolkit. Um checkout do fonte não materializa a gestão. Se ela foi perdida ou deliberadamente apagada na limpeza de um host temporário, `attach-project` cria outro vínculo/identidade local quando o ID não existe; `restore-adoption` recupera journals previstos, não recria a gestão anexada apagada. Não confunda isso com falha de hash, nem prometa recuperação. Se houver snapshot original, revise custódia, integridade, permissão e procedimento de recuperação separadamente. Não restaure automaticamente, não refaça vínculo para forçar continuidade, não edite companions ou hashes, nem use modo independente como desvio.
+
+### Auxiliar consultivo de continuidade
+
+O agente pode usar o helper read-only `scripts/lib/research-continuity-preflight.mjs` da própria instalação (não é comando novo da CLI nem gate). O responsável confirma previamente custódia privada, acesso, permanência do host, caminhos e exclusividade; se incertos, não inspecione a gestão. Essas são avaliações humanas reais, não verificações de ACL efetuadas pelo helper. `captureResearchContinuity(input)` observa seleção estrutural atual e devolve uma observação para custódia privada. `researchContinuityPreflight({...input, previous: observacaoAnterior})` compara essa observação anterior preservada, não recriada retrospectivamente. Exemplo conceitual para o agente:
+
+```javascript
+// preencha os valores de revisão somente após as verificações humanas reais
+const input = {
+  repo: caminhoDaInstalacao, project: idRegistrado,
+  preparationFile: 'references/current-input.json', stage: 'prepared',
+  host: {kind:'persistent', custody:'private_reviewed', access:'reviewed',
+         exclusivity:'reviewed', continuity:'reviewed', data_scope:'public_only'}
+};
+const antes = captureResearchContinuity(input); // observation sob custódia privada
+// Após pausa, nova conferência humana do host:
+const resultado = researchContinuityPreflight({...input, previous: antes.observation});
+```
+
+Use `stage:'prepared'` somente em preparação sem recibos ou companion; para coleção existente, `stage:'collected'` e o arquivo com seu vínculo oficial. O helper usa o checker oficial do par, sem recolher/revalidar rede. Recibo ou companion órfão não vira rascunho por renomeação. Para escopo privado autorizado exclusivamente local, exija avaliação explícita `private_local_reviewed`; `private_or_unknown` permanece incerto. O host descartável com escopo público não abre a gestão.
+
+| Estado | Significado e orientação |
+| --- | --- |
+| `same_management_ready` | A observação privada anterior e a seleção local atual coincidem estruturalmente, incluindo vínculo, contexto, preparação, catálogo, baseline, conjunto de leitura e identidades locais de diretórios. Não autoriza nenhuma ação; revise pendências e siga as etapas oficiais. |
+| `consultative_only` | Host descartável e escopo público; apenas estudo prospectivo, sem recibos oficiais. |
+| `continuity_unverified` | Falta observação anterior ou revisão real de custódia, acesso, exclusividade, continuidade; há divergência ou incerteza. Preservar registros e revisar seleção. |
+| `recovery_requires_review` | Seleção indisponível e existência de snapshot original informada pelo responsável. Não comprova integridade: conferir custódia e eventual recuperação separadamente, sem restaurar pelo helper. |
+
+Não grava estado, não abre backups, não cria vínculos, não consulta rede, não registra consultas, não executa comandos, não modifica autorização, ACL, gates ou materialização. A correspondência é estrutural local, não autenticação do host, vínculo, backup, origem ou operador. Identidades de diretório não são prova criptográfica; conteúdo do código fonte não é inventariado. Use armazenamento estável, exclusivo e confiável: não é sandbox nem proteção anti-replay ou contra alterações concorrentes adversariais. A revalidação oficial de rede e gates de especialista, relatório, consulta, plano e aprovação mantêm-se obrigatórios. Mudança de contexto/seleção requer revisão oficial, sem reutilizar a observação antiga para liberar o fluxo.
+
 ## Continuar a pesquisa atual pelo fluxo oficial (gestão anexada)
 
-Se ocorreu uma mudança de catálogo, de contexto ou de pesquisa, mantenha os
+Antes da coleta, escolha a [forma de continuidade](#escolher-a-gestão-antes-da-coleta-oficial). Se ocorreu uma mudança de catálogo, de contexto ou de pesquisa, mantenha os
 registros anteriores. Na instalação que administra o projeto, o toolkit
 confere a seleção atual antes de consultar fontes e impede que uma preparação
 histórica vire uma aprovação nova por renomeação. O agente conduz os passos
