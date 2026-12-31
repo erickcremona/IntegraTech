@@ -116,3 +116,27 @@ Consulte [arquitetura contextual](arquitetura-contextual.md) para escolher o men
 O system design é avaliado pelos riscos registrados na especificação; quando necessário, seu registro integrado cobre componentes, dados, integrações, falhas, segurança, observabilidade, validação e pontos de UX e fica coberto pelo aceite do plano. Consulte [system design](system-design.md).
 
 Tarefas SDD com alteração apenas documental continuam executando os testes previstos e as revisões exigidas pelo plano, pois o contrato SDD requer prova dos testes vinculada ao candidato. O atalho de snapshot documental permanece para tarefas fora do SDD quando aplicável. Se a criação de uma execução ficar incompleta, `loop-recover` preserva o diretório parcial em quarentena após confirmar ausência de escritor ativo e reclamação exclusiva da criação, permitindo retomar a identidade canônica sem apagar a evidência parcial.
+
+
+## Diagnóstico consultivo de mudança de contexto/época (projeto adotado independente)
+
+Quando o objetivo ou escopo do produto mudar, preserve o contexto canônico em `references/business-context.json`, o plano, os aceites, o histórico e as evidências. A adoção não é reaplicada. Este diagnóstico é **somente leitura**, não cria uma nova época, não existe operação de ativação/aplicação, e não modifica qualquer gate. Mudanças futuras exigirão uma tarefa de evolução própria, novo contexto, pesquisa/especialista/consultas, plano e aceites vinculados aos hashes aplicáveis; não altere manualmente os registros antigos ou o caminho canônico para liberar a implementação.
+
+O agente pode usar o helper local `scripts/lib/context-epoch-check.mjs` da instalação, apenas com autorização para ler os documentos locais necessários. É destinado a projetos standalone adotados (não ao modelo, projetos anexados ou copiados sem prova de identidade). Antes, revise a custódia, acesso, escopo e exclusividade/estabilidade da cópia. Indique um documento proposto separado, `references/context-proposals/IDENTIFICADOR.json`, e os SHA-256 literais dos bytes atual e proposto registrados previamente sob custódia privada, sem substituir o contexto atual. Exemplo conceitual, para o agente:
+
+```javascript
+const diagnostico = contextEpochCheck({
+  repo: raizAutorizada, proposedContextFile: 'references/context-proposals/evolucao.json',
+  expectedCurrentSha256: hashAtualRegistrado,
+  expectedProposedSha256: hashPropostoRegistrado,
+  localReview: 'exclusive_stable_reviewed' // só após avaliação humana real
+});
+```
+
+O auxiliar valida ambos os documentos com o contrato oficial de contexto, verifica hashes e reobserva identidade/conjunto limitado de leitura. Lê apenas identidade, estado, dois contextos e metadados delimitados de writer, runs, loops e recibos; não inventaria código fonte, não executa Git ou outras ferramentas, não abre arquivos de evidências/recibos para inferir qualidade, não contata modelos/dispatcher, não cria, recupera, remove ou altera locks/sidecars/estado. O relatório não apresenta conteúdo, caminhos absolutos, nomes de tarefas ou evidências privadas; mantém somente hashes e contagens agregadas. Não publique o relatório ou contextos sem revisão e custódia apropriadas.
+
+- `inputs_observed`: somente os documentos locais declarados foram observados em cenário sem plano ou histórico observado; não prova prontidão operacional nem autoriza transição.
+- `review_required`: há plano/aceite ou histórico declarado; falta a revisão formal de consistência SDD. A fase informada é apenas a declaração do estado atual, não fase derivada ou verificada.
+- `unverified`: falta evidência, há divergência, contexto inválido, escopo/identidade incertos ou indícios de writer/run/transfer/lock pendentes. Preserve registros e consulte a avaliação oficial autorizada, sem tentar recuperar ou contornar.
+
+A contagem de registros `completed_recorded` é de status declarado de run, não de tarefas aprovadas; `pending_recorded` e `incomplete_recorded` são metadados observados, inclusive execução pronta para entrega ainda não comprovada por checkpoint. `receipt_records` indica apenas nomes de arquivos observados, não valida recibos ou confirma conclusão. Nenhuma promoção de histórico é realizada. A checagem não autentica origem, não garante ausência de outros processos, não verifica ACL ou exclusividade por si, não é transação/lease e não impede alterações concorrentes adversariais. A ausência de indício não prova quiescência. Consulte separadamente os diagnósticos oficiais SDD e de retomada quando autorizados; eles não são substituídos por este helper. Se houver mudança de arquitetura/tecnologia ou contexto, prepare a proposta formal preservando evidências e todos os gates atuais. Não há `apply` ou `activate` nesta etapa.
