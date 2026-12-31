@@ -55,7 +55,7 @@ Não crie outra aplicação só para adotar o toolkit. Se seu projeto ainda não
 
 O agente analisa o sistema, mantém sua origem e separa a gestão de cada produto. Não deve alterar código na etapa de vínculo. A implementação futura depende do plano e da autorização aplicáveis. Se já usa o IntegraTech, peça apenas a retomada, mantendo contexto, planos e aceites.
 
-[Como trabalhar com sistemas existentes](docs/inicio/sistemas-existentes.md)
+[Como trabalhar com sistemas existentes](docs/inicio/sistemas-existentes.md) · [Preservar pesquisa e especialista entre sessões](docs/inicio/especialista-dominio.md#escolher-a-gestão-antes-da-coleta-oficial)
 
 ## E quando eu não souber o que fazer?
 
