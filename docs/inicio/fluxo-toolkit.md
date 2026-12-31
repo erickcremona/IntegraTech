@@ -71,6 +71,8 @@ O aceite técnico da base não aprova funcionalidades. O agente registra o aceit
 
 O agente principal atua como CTO: encaminha análise, implementação, QA, revisão e rastreabilidade aos papéis adequados. A implementação ocorre na sessão nativa da ferramenta escolhida. O loop assistido registra o candidato e vincula testes e pareceres à mesma versão do código; não é um executor automático de implementação.
 
+Se um handoff incluir testes que dependem de arquivos históricos, peça ao agente um manifesto explícito desses insumos e o diagnóstico manual `fixture-preflight` antes de preparar a suíte. Ele aponta ausências e divergências sem executar, alterar ou recuperar arquivos; os testes originais e seus resultados são preservados. Consulte [fixtures históricas](loop-engenharia.md#diagnóstico-consultivo-das-fixtures-históricas).
+
 O grafo conecta relações explícitas entre contexto, requisitos, decisões, tarefas, componentes, testes, evidências e aceites. O agente de rastreabilidade sincroniza dados existentes e aponta vínculos que precisam de revisão. Relações ambíguas são propostas, não inventadas. Veja [grafo e impacto](grafo-rastreabilidade.md).
 
 Peça status em linguagem comum:

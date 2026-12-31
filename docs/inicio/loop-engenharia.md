@@ -51,6 +51,26 @@ Código e segurança são revisados em paralelo sobre o mesmo candidato, aguarda
 Troca de custo/tempo: as duas revisões são iniciadas, mesmo se uma delas identificar bloqueio. Isso pode consumir mais chamadas que o fluxo sequencial que interrompia antes da segunda. O limite é de dois revisores simultâneos; as respostas de cada lote são consolidadas e o próximo lote só começa quando o anterior aprova. Cada parecer é reservado individualmente e recebe identidade própria. Os testes de concorrência verificam o protocolo com revisores simulados, não demonstram ganho real de latência/custo de provedores.
 
 
+## Diagnóstico consultivo das fixtures históricas
+
+Ao retomar um handoff, um teste pode depender de uma fixture, fonte auxiliar ou metadado de uma versão anterior que não chegou junto com o checkout. Antes de iniciar uma suíte que depende desses arquivos, peça ao agente o inventário de dependências explícitas, origem e hashes registrados na transferência autorizada. Não troque o oráculo, não ajuste os hashes para coincidir com arquivos divergentes e não confunda um simulador local com a interface ou dispositivo real.
+
+O agente pode preparar um staging **exclusivo, confiável, imóvel durante a inspeção** dentro do repositório, contendo somente os arquivos de teste declarados, e manter o manifesto JSON separado. Não use arquivos de produção, credenciais ou dados pessoais reais. Caminhos de dependência são relativos ao staging; referências fora dele ou sem declaração são inválidas. Exemplo do contrato (substitua tamanho/hash pelos valores exatos do handoff):
+
+```json
+{"schema":1,"sourceEpoch":"versao-historica-ficticia","files":[{"path":"base/fixture.txt","size":3,"sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}],"tests":[{"id":"migracao","requires":["base/fixture.txt"]}]}
+```
+
+Na CLI, informe o SHA-256 **literal dos bytes do manifesto**, previamente registrado na origem autorizada:
+
+```powershell
+npm run toolkit -- fixture-preflight --repo . --staging .scratch/fixtures-staging --manifest-file .scratch/fixtures-manifest.json --manifest-sha256 HASH_REGISTRADO
+```
+
+O relatório confronta tamanho e SHA-256 de arquivos declarados, informa faltantes, divergentes ou extras e identifica casos cujas dependências declaradas estão presentes. Não percorre diretórios extras; eles são sinalizados. O manifesto tem até 1 MiB, máximo de 10.000 arquivos e testes, 512 MiB por arquivo, 2 GiB de insumos declarados e 100.000 referências de dependência. Não aceita links/junctions ou hardlinks declarados. O diagnóstico não descobre imports dinâmicos ou dependências transitivas por conta própria, não é sandbox contra alterações concorrentes, não autentica a origem e não prova completude de uma suíte além da declaração. A autoridade e o efeito sobre os gates são sempre `none`, e `testExecutionAuthorized=false`.
+
+Se `status=blocked` (código de saída 2), preserve o ambiente e recupere somente as fontes/fixtures da versão autorizada, confira os hashes e reavalie a preparação. Um caso `ready_for_review` isolado não autoriza execução, mesmo se faltarem arquivos de outro caso. Se `status=fixture_ready` (código 0), o inventário local confere com o manifesto; valide a origem, o plano, o executor e as aprovações. Nada é lançado, baixado, copiado ou apagado pelo comando. O fluxo normal de QA e o loop continuam independentes; uma espera por subprocesso sem sinal de prontidão deve ser diagnosticada com a evidência real, sem declarar aprovação ou repetir automaticamente.
+
 ## Perfil opcional: preparar validação .NET sem depender do checkout anterior
 
 Esta seção é aplicável exclusivamente a produtos cujo plano aprovado selecionou esse perfil; não é uma etapa geral de adoção.

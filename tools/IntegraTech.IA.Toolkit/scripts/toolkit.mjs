@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import {planProofReview,proofReviewFailure} from './lib/plan-proof-review.mjs';
+import {fixturePreflight} from './lib/fixture-preflight.mjs';
 import {nativeInventoryCommand,nativeInventoryFailure} from './lib/native-inventory.mjs';
 import {nativeQualificationCommand,nativeQualificationFailure} from './lib/native-qualification.mjs';
 import {inspectProductTools} from './lib/product-tools.mjs';
@@ -78,6 +79,7 @@ const help = `IntegraTech Toolkit — Node.js >=24.14.0
   attached-projects [--repo TOOLKIT]
   project-status --project ID [--repo TOOLKIT]
   plan-proof-review --repo PATH --plan-file RELATIVE --specification-file RELATIVE [--declarations-file RELATIVE]
+  fixture-preflight --repo PATH --staging RELATIVE --manifest-file RELATIVE --manifest-sha256 HASH
   sdd-plan-check --plan-file PATH [--repo PATH] [--project ID]
   sdd-plan [--dry-run] [--repo PATH]
   sdd-task --id TASK_ID [--repo PATH]
@@ -210,6 +212,7 @@ export async function main(argv, services = {}) {
     'product-status':['repo','id','stage','provider'],'release-preflight':['repo','plan-file'],
     'release-init':['repo','id'],'release-check':['repo','id','stage'],'release-deploy':['repo','id','stage','approval-file','dry-run'],'release-validate':['repo','id','stage','evidence-file'],'release-reconcile':['repo','id','receipt-file','evidence-file','dry-run'],
     'plan-proof-review':['repo','plan-file','specification-file','declarations-file'],
+    'fixture-preflight':['repo','staging','manifest-file','manifest-sha256'],
     'sdd-plan-check':['repo','plan-file'],'sdd-plan':['repo','dry-run'],'sdd-task':['repo','id'],'sdd-status':['repo'],'sdd-complete':['repo','id','run-id'],
     'capability-status':['repo'],'capability-report':['repo','preparation-file'],
     'attach-project':['repo','id','source','name','provider','context-file','dry-run'], 'attached-projects':['repo'], 'project-status':['repo','project'],
@@ -238,6 +241,7 @@ export async function main(argv, services = {}) {
   for(const name of projectCommands)allowed[name].push('project');
   if (!Object.hasOwn(allowed, command) || Object.keys(options).some(key => !allowed[command].includes(key))) throw new Error('comando/opção desconhecido');
   if(command==='plan-proof-review')return planProofReview(options);
+  if(command==='fixture-preflight')return fixturePreflight(options);
   if(command==='current-capability-check')return currentCapabilityCheck({repo:options.repo,project:options.project,preparationFile:options['preparation-file']});
   if(['research-diagnose','research-collect','specialist-check'].includes(command)){
     if(options.project){if(options['context-file']!==undefined&&options['context-file']!=='references/business-context.json')throw Error('O contexto deve ser o da gestão anexada.');const input={repo:options.repo,project:options.project,preparationFile:options['preparation-file'],request:services.researchRequest};if(command==='research-collect')return collectAttachedResearch({...input,output:options.output});if(command==='research-diagnose')return diagnoseAttachedResearch({...input,offline:options.offline});return checkAttachedSpecialist(input);}
