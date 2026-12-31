@@ -106,6 +106,8 @@ O IntegraTech ajuda a organizar esses passos, mas publicação externa, compras,
 
 Os testes verificam o funcionamento do toolkit em situações controladas. Cada projeto ainda precisa das suas próprias verificações no ambiente e nas ferramentas escolhidas.
 
+Se uma retomada depender de arquivos de teste de versões anteriores, peça ao agente para conferir as dependências e seus hashes antes da suíte. O diagnóstico manual de [fixtures históricas](docs/inicio/loop-engenharia.md#diagnóstico-consultivo-das-fixtures-históricas) explica o que está faltando, sem executar testes, recuperar arquivos automaticamente ou substituir aprovações.
+
 - [Exemplo Atendimento](docs/exemplos/atendimento/README.md): jornada reproduzível com dados fictícios, sem modelos pagos; distingue simulação de teste observado.
 - [Experiências reais e métricas de adoção](docs/validacao/adocao-e-metricas.md): evidências e limitações, não garantias universais.
 - [Matriz de ambientes e provedores](docs/inicio/confiabilidade.md#matriz-de-capacidades): saiba o que está implementado e o que precisa de prova adicional.
