@@ -179,3 +179,5 @@ A pesquisa externa é assíncrona de ponta a ponta: a CLI aguarda DNS, HTTPS e r
 `verify-model.mjs` usa relatório TAP exclusivo por execução e só publica evidência se o hash do toolkit permanecer igual do início ao fim. Criação exige validação atual, como adoção. No loop, falha confirmada ao iniciar o executor de validação não consome tentativa. Pareceres verificam política e disponibilidade antes de reservar o lote; depois da reserva, resultado incerto continua sem replay.
 
 Para atualizar um projeto adotado, siga [o roteiro de atualização segura](atualizar-toolkit.md); não repita a adoção nem substitua o histórico.
+
+Se o contexto de um projeto adotado mudar, consulte o [diagnóstico consultivo de contexto/época](sdd.md#diagnóstico-consultivo-de-mudança-de-contextoépoca-projeto-adotado-independente) antes de propor novo ciclo; preserve contexto canônico, estado, aceites e histórico. A transição não é uma operação disponível neste diagnóstico.

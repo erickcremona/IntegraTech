@@ -125,3 +125,5 @@ O system design é avaliado pelos riscos registrados na especificação; quando 
 Pesquisa HTTPS, preparação do especialista, criação/adoção e atualização de recomendações aguardam as operações assíncronas de DNS e rede antes de validar evidências ou gravar. A verificação do modelo mantém TAP isolado por execução e invalida a evidência se o toolkit mudar durante a suíte.
 
 Se uma distribuição local for interrompida, use `release-reconcile --id ID --receipt-file PATH --dry-run` para conferir o recibo e o destino sem redistribuir. Após prova sanitizada e confirmação do encerramento da tentativa, `--evidence-file PATH` registra resolução imutável. Resultado incerto ou lock ativo continua bloqueado; não edite recibos nem reinicie a distribuição para corrigir o estado.
+
+Mudança de contexto/época em projeto adotado independente: [diagnóstico consultivo somente leitura](../../docs/inicio/sdd.md#diagnóstico-consultivo-de-mudança-de-contextoépoca-projeto-adotado-independente), sem ativação, recuperação, alteração de registros ou autorização.
